@@ -1,0 +1,144 @@
+[
+  {
+    "t": "texto",
+    "texto": "FARMACIA DE PRUEBA",
+    "alinear": "centro",
+    "negrita": true
+  },
+  {
+    "t": "texto",
+    "texto": "EMPRESA DE PRUEBA S.A.",
+    "alinear": "centro"
+  },
+  {
+    "t": "texto",
+    "texto": "RUC: 80069563-1",
+    "alinear": "centro"
+  },
+  {
+    "t": "texto",
+    "texto": "Avda. de Prueba 123 - ASUNCION (DISTRITO)",
+    "alinear": "centro"
+  },
+  {
+    "t": "texto",
+    "texto": "Tel. 0981000000",
+    "alinear": "centro"
+  },
+  {
+    "t": "separador"
+  },
+  {
+    "t": "texto",
+    "texto": "COMPROBANTE INTERNO N° 0000123",
+    "negrita": true
+  },
+  {
+    "t": "texto",
+    "texto": "Fecha: 20/12/2026 11:05"
+  },
+  {
+    "t": "texto",
+    "texto": "Cajero: Cajero Uno"
+  },
+  {
+    "t": "texto",
+    "texto": "Cliente: Sin nombre"
+  },
+  {
+    "t": "texto",
+    "texto": "RUC/CI: Innominado"
+  },
+  {
+    "t": "separador"
+  },
+  {
+    "t": "par",
+    "izq": "2× Paracetamol 500 mg (Blíster x 10)",
+    "der": "Gs. 19.000"
+  },
+  {
+    "t": "texto",
+    "texto": "  Lote PA-2029 · Vto 12/2029"
+  },
+  {
+    "t": "texto",
+    "texto": "  Paracetamol 500 mg"
+  },
+  {
+    "t": "par",
+    "izq": "1× Alcohol 70 % 250 ml (Frasco 250 ml)",
+    "der": "Gs. 8.500"
+  },
+  {
+    "t": "texto",
+    "texto": "Cantidad de artículos: 3"
+  },
+  {
+    "t": "separador"
+  },
+  {
+    "t": "par",
+    "izq": "TOTAL",
+    "der": "Gs. 27.500",
+    "negrita": true
+  },
+  {
+    "t": "par",
+    "izq": "Efectivo",
+    "der": "Gs. 27.500"
+  },
+  {
+    "t": "par",
+    "izq": "  Entregado",
+    "der": "Gs. 30.000"
+  },
+  {
+    "t": "par",
+    "izq": "  Vuelto",
+    "der": "Gs. 2.500"
+  },
+  {
+    "t": "separador"
+  },
+  {
+    "t": "texto",
+    "texto": "LIQUIDACIÓN IVA",
+    "negrita": true
+  },
+  {
+    "t": "par",
+    "izq": "Gravada 10%",
+    "der": "Gs. 25.000"
+  },
+  {
+    "t": "par",
+    "izq": "IVA 10%",
+    "der": "Gs. 2.500"
+  },
+  {
+    "t": "par",
+    "izq": "Total IVA",
+    "der": "Gs. 2.500"
+  },
+  {
+    "t": "separador"
+  },
+  {
+    "t": "texto",
+    "texto": "SIN VALOR FISCAL - No es una factura",
+    "alinear": "centro",
+    "negrita": true
+  },
+  {
+    "t": "espacio"
+  },
+  {
+    "t": "texto",
+    "texto": "¡Gracias por su compra!",
+    "alinear": "centro"
+  },
+  {
+    "t": "corte"
+  }
+]

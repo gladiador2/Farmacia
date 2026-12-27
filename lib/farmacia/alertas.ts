@@ -1,0 +1,76 @@
+// Alertas de vencimiento y stock bajo (SPEC 6.5).
+import { consultar, pool } from '../pos/db.ts'
+import type { Ejecutor } from '../pos/db.ts'
+import { contextoLotes } from '../inventario/lotes.ts'
+import type { EstadoLote } from './fefo.ts'
+import { nivelVencimiento } from './vencimientos.ts'
+
+export interface LoteAlerta {
+    loteId: number
+    articuloId: number
+    articulo: string
+    sku: string
+    esControlado: boolean
+    requiereCadenaFrio: boolean
+    numero: string
+    vencimiento: string
+    dias: number
+    saldo: number
+    estado: EstadoLote
+}
+
+export interface StockBajo {
+    articuloId: number
+    articulo: string
+    sku: string
+    saldoVendible: number
+    stockMinimo: number
+    requiereCadenaFrio: boolean
+}
+
+export interface Alertas {
+    hoy: string
+    umbrales: readonly [number, number, number]
+    vencidos: LoteAlerta[]
+    criticos: LoteAlerta[]
+    alertas: LoteAlerta[]
+    avisos: LoteAlerta[]
+    stockBajo: StockBajo[]
+}
+
+export async function obtenerAlertas(ejecutor: Ejecutor = pool, ahora: Date = new Date()): Promise<Alertas> {
+    const ctx = await contextoLotes(ejecutor, ahora)
+    const lotes = await consultar<{
+        id: number; articulo_id: number; articulo: string; sku: string; es_controlado: boolean; requiere_cadena_frio: boolean
+        numero: string; vencimiento: string; saldo: number; estado: EstadoLote
+    }>(
+        `SELECT l.id, l.articulo_id, a.nombre_comercial AS articulo, a.sku, a.es_controlado, a.requiere_cadena_frio, l.numero,
+                to_char(l.vencimiento, 'YYYY-MM-DD') AS vencimiento, l.saldo, l.estado
+         FROM pos.lotes l JOIN pos.articulos a ON a.id = l.articulo_id
+         WHERE l.saldo > 0 AND l.vencimiento IS NOT NULL AND l.vencimiento <= $1::date + $2::int
+         ORDER BY l.vencimiento, l.id`,
+        [ctx.hoy, ctx.umbrales[0]],
+        ejecutor
+    )
+    const r: Alertas = { hoy: ctx.hoy, umbrales: ctx.umbrales, vencidos: [], criticos: [], alertas: [], avisos: [], stockBajo: [] }
+    for (const l of lotes) {
+        const { nivel, dias } = nivelVencimiento(l.vencimiento, ctx.hoy, ctx.umbrales)
+        const item: LoteAlerta = {
+            loteId: l.id, articuloId: l.articulo_id, articulo: l.articulo, sku: l.sku, esControlado: l.es_controlado,
+            requiereCadenaFrio: l.requiere_cadena_frio, numero: l.numero, vencimiento: l.vencimiento, dias: dias ?? 0, saldo: l.saldo, estado: l.estado,
+        }
+        if (nivel === 'vencido') r.vencidos.push(item)
+        else if (nivel === 'critico') r.criticos.push(item)
+        else if (nivel === 'alerta') r.alertas.push(item)
+        else if (nivel === 'aviso') r.avisos.push(item)
+    }
+    const bajos = await consultar<{ id: number; nombre_comercial: string; sku: string; saldo_vendible: number; stock_minimo: number; requiere_cadena_frio: boolean }>(
+        `SELECT a.id, a.nombre_comercial, a.sku, s.saldo_vendible, a.stock_minimo, a.requiere_cadena_frio
+         FROM pos.articulos a JOIN pos.v_stock_articulos s ON s.articulo_id = a.id
+         WHERE a.activo AND s.saldo_vendible < a.stock_minimo ORDER BY a.nombre_comercial`,
+        [],
+        ejecutor
+    )
+    r.stockBajo = bajos.map((b) => ({ articuloId: b.id, articulo: b.nombre_comercial, sku: b.sku, saldoVendible: b.saldo_vendible, stockMinimo: b.stock_minimo, requiereCadenaFrio: b.requiere_cadena_frio }))
+    return r
+}

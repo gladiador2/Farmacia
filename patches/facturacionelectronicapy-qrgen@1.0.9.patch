@@ -1,0 +1,13 @@
+diff --git a/dist/QRGen.js b/dist/QRGen.js
+index f2dd96c442543bc6bfb1ee676968011957e2cf92..2a2ce6f296a6a56e8c087ce0e9e1110e579a2b02 100644
+--- a/dist/QRGen.js
++++ b/dist/QRGen.js
+@@ -81,7 +81,7 @@ class QRGen {
+             qr += "DigestValue=" + digestValue + "&";
+             qr += "IdCSC=" + idCSC;
+             const valueForHash = qr;
+-            let valueHashed = sha256_1.default(valueForHash + CSC);
++            const valueHashed = sha256_1.default(valueForHash + (CSC || "")).toString();
+             qr += "&cHashQR=" + valueHashed;
+             obj["rDE"]["gCamFuFD"]["dCarQR"] = {
+                 _: qrLink + qr,

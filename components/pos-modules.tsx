@@ -1,22 +1,13 @@
 'use client'
 
-import { type FormEvent, useRef, useState } from 'react'
-import { Boxes, Download, FileJson2, FlaskConical, Plus, Save, Trash2, Upload, X } from 'lucide-react'
-import type { PosModules, Product, ProductModule, ProductPresentation } from '@/lib/pos-types'
-import { money } from '@/lib/pos-data'
+import { useCallback, useEffect, useState } from 'react'
+import { Boxes, FileJson2, FlaskConical, Plus } from 'lucide-react'
+import type { ArticuloCatalogo, PosModules } from '@/lib/pos-types'
+import { ErrorApiPos, llamarApi } from '@/lib/api-cliente'
+import PosArticuloForm from './pos-articulo-form'
+import { useSesion } from './pos-sesion-provider'
+import { money } from '@/lib/format'
 import styles from './pos-workspace.module.css'
-
-const blankProduct = (): Product => ({ id: '', name: '', sku: '', barcode: '', category: 'General', price: 0, cost: 0, vat: 10, stock: 0, minimumStock: 5, color: 'mint', icon: '◈', module: 'general', baseUnit: 'unidad' })
-const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)
-const isProduct = (value: unknown): value is Product => {
-  if (!isRecord(value)) return false
-  const isNonNegativeNumber = (item: unknown) => typeof item === 'number' && Number.isFinite(item) && item >= 0
-  const isOptionalString = (item: unknown) => item === undefined || typeof item === 'string'
-  const presentationsValid = value.presentations === undefined || (Array.isArray(value.presentations) && value.presentations.every(item => isRecord(item) && typeof item.label === 'string' && typeof item.factor === 'number' && Number.isInteger(item.factor) && item.factor > 0 && isNonNegativeNumber(item.price)))
-  const lotsValid = value.lots === undefined || (Array.isArray(value.lots) && value.lots.every(item => isRecord(item) && typeof item.id === 'string' && typeof item.expiry === 'string' && typeof item.quantity === 'number' && Number.isInteger(item.quantity) && item.quantity >= 0 && ['available', 'soon', 'expired'].includes(String(item.status))))
-  return typeof value.id === 'string' && value.id.length > 0 && typeof value.name === 'string' && value.name.trim().length > 0 && typeof value.sku === 'string' && value.sku.trim().length > 0 && typeof value.category === 'string' && value.category.trim().length > 0 && typeof value.barcode === 'string' && typeof value.color === 'string' && typeof value.icon === 'string' && isNonNegativeNumber(value.price) && (value.cost === undefined || isNonNegativeNumber(value.cost)) && [0, 5, 10].includes(Number(value.vat)) && Number.isInteger(value.stock) && Number(value.stock) >= 0 && Number.isInteger(value.minimumStock) && Number(value.minimumStock) >= 0 && isOptionalString(value.baseUnit) && isOptionalString(value.laboratory) && isOptionalString(value.activeIngredient) && ['general', 'pharmacy', 'warehouse', undefined].includes(value.module as string | undefined) && ['Venta libre', 'Bajo receta', 'Controlado', undefined].includes(value.saleCondition as string | undefined) && presentationsValid && lotsValid
-}
-const isProductArray = (value: unknown): value is Product[] => Array.isArray(value) && value.length <= 5000 && value.every(isProduct) && new Set(value.map(product => product.id)).size === value.length && new Set(value.map(product => product.sku.toLowerCase())).size === value.length
 
 export function ModuleSettingsView({ modules, onChange }: { modules: PosModules; onChange: (next: PosModules) => void }) {
   return <div className={styles.contentView}>
@@ -29,60 +20,32 @@ export function ModuleSettingsView({ modules, onChange }: { modules: PosModules;
   </div>
 }
 
-export function ProductManager({ products, modules, onSave, onImport, onDelete }: { products: Product[]; modules: PosModules; onSave: (product: Product) => void; onImport: (products: Product[]) => void; onDelete: (productId: string) => void }) {
-  const [editing, setEditing] = useState<Product | null>(null)
+export function ProductManager() {
+  const { tiene } = useSesion()
+  const [articulos, setArticulos] = useState<ArticuloCatalogo[]>([])
+  const [editando, setEditando] = useState<ArticuloCatalogo | 'nuevo' | null>(null)
   const [query, setQuery] = useState('')
-  const fileInput = useRef<HTMLInputElement>(null)
-  const filtered = products.filter(product => `${product.name} ${product.sku} ${product.barcode}`.toLowerCase().includes(query.toLowerCase()))
-  const exportJson = () => {
-    const blob = new Blob([JSON.stringify(products, null, 2)], { type: 'application/json' })
-    const url = URL.createObjectURL(blob)
-    const link = document.createElement('a')
-    link.href = url
-    link.download = 'nexopos-productos.json'
-    link.click()
-    URL.revokeObjectURL(url)
-  }
-  const importJson = async (file?: File) => {
-    if (!file) return
+  const [error, setError] = useState<string | null>(null)
+  const puedeEditar = tiene('articulos.editar')
+  const cargar = useCallback(async (q: string) => {
     try {
-      const parsed: unknown = JSON.parse(await file.text())
-      if (!isProductArray(parsed)) throw new Error('Formato no válido')
-      onImport(parsed)
-    } catch {
-      window.alert('El JSON no tiene el formato esperado. Se requiere un arreglo de productos con id, nombre, SKU, precio y stock.')
+      const r = await llamarApi<{ items: ArticuloCatalogo[] }>('GET', `/api/articulos?q=${encodeURIComponent(q)}&inactivos=1`)
+      setArticulos(r.items)
+      setError(null)
+    } catch (e) {
+      setError(e instanceof ErrorApiPos ? e.message : 'No se pudo cargar el catálogo.')
     }
-    if (fileInput.current) fileInput.current.value = ''
-  }
+  }, [])
+  useEffect(() => {
+    const t = window.setTimeout(() => void cargar(query), 250)
+    return () => window.clearTimeout(t)
+  }, [query, cargar])
+  const ivaTexto = (a: ArticuloCatalogo) => a.ivaTipo === 3 ? 'Exento' : a.ivaTipo === 2 ? 'Exonerado' : a.ivaTipo === 4 ? `IVA ${a.ivaTasa}% (${a.ivaBase}%)` : `IVA ${a.ivaTasa}%`
   return <div className={styles.contentView}>
-    <div className={styles.sectionTitle}><div><span className={styles.eyebrow}>CATÁLOGO · DATOS JSON</span><h1>Productos</h1><p>Administra artículos, costos, existencias y datos de cada rubro.</p></div><button className={styles.primarySmall} onClick={() => setEditing(blankProduct())}><Plus size={16}/> Crear producto</button></div>
-    <div className={styles.productToolbar}><div className={`${styles.searchBox} ${styles.managerSearch}`}><span>⌕</span><input value={query} onChange={event => setQuery(event.target.value)} placeholder="Buscar por nombre, SKU o código de barras" aria-label="Buscar productos"/></div><div className={styles.jsonActions}><button className={styles.secondaryButton} onClick={() => fileInput.current?.click()}><Upload size={15}/> Importar JSON</button><input ref={fileInput} type="file" accept="application/json,.json" className={styles.visuallyHidden} onChange={event => void importJson(event.target.files?.[0])}/><button className={styles.secondaryButton} onClick={exportJson}><Download size={15}/> Exportar JSON</button></div></div>
-    <div className={styles.productTablePanel}><div className={styles.tableWrap}><table className={styles.dataTable}><thead><tr><th>PRODUCTO</th><th>RUBRO</th><th>PRECIO BASE</th><th>STOCK</th><th>IVA</th><th></th></tr></thead><tbody>{filtered.map(product => <tr key={product.id}><td><b>{product.name}</b><small>{product.sku} · {product.barcode}</small></td><td><span className={styles.moduleTag}>{product.module === 'pharmacy' ? 'Farmacia' : product.module === 'warehouse' ? 'Bodega' : 'General'}</span></td><td className={styles.numeric}>Gs. {money(product.price)}</td><td className={styles.numeric}>{money(product.stock)} {product.baseUnit ?? 'uds.'}</td><td>IVA {product.vat}%</td><td><div className={styles.productRowActions}><button className={styles.editProductButton} onClick={() => setEditing(product)}>Editar</button><button className={styles.deleteProductButton} onClick={() => { if (window.confirm(`¿Eliminar ${product.name} del catálogo?`)) onDelete(product.id) }} aria-label={`Eliminar ${product.name}`}><Trash2 size={14}/></button></div></td></tr>)}</tbody></table>{filtered.length === 0 && <p className={styles.noProducts}>No hay productos para esta búsqueda.</p>}</div></div>
-    <div className={styles.moduleNotice}><FileJson2 size={17}/><span>El catálogo vive en memoria durante esta sesión. Exporta el JSON para guardarlo o impórtalo para volver a cargarlo. No hay persistencia ni base de datos.</span></div>
-    {editing && <ProductFormModal product={editing} modules={modules} onClose={() => setEditing(null)} onSave={product => { const duplicate = products.find(item => item.id !== product.id && item.sku.toLowerCase() === product.sku.toLowerCase()); if (duplicate) { window.alert(`El SKU ${product.sku} ya pertenece a ${duplicate.name}.`); return } onSave(product); setEditing(null) }}/ >}
+    <div className={styles.sectionTitle}><div><span className={styles.eyebrow}>CATÁLOGO</span><h1>Productos</h1><p>Artículos, presentaciones, principios activos y datos farmacéuticos.</p></div>{puedeEditar && <button className={styles.primarySmall} onClick={() => setEditando('nuevo')}><Plus size={16}/> Crear artículo</button>}</div>
+    <div className={styles.productToolbar}><div className={`${styles.searchBox} ${styles.managerSearch}`}><span>⌕</span><input value={query} onChange={event => setQuery(event.target.value)} placeholder="Buscar por nombre, principio activo, laboratorio o SKU" aria-label="Buscar productos"/></div></div>
+    {error && <p className={styles.logoError} role="alert">{error}</p>}
+    <div className={styles.productTablePanel}><div className={styles.tableWrap}><table className={styles.dataTable}><thead><tr><th>ARTÍCULO</th><th>CONDICIÓN</th><th>PRESENTACIONES</th><th>STOCK</th><th>IVA</th><th></th></tr></thead><tbody>{articulos.map(a => <tr key={a.id}><td><b>{a.nombreComercial}</b><small>{a.sku}{a.laboratorio ? ` · ${a.laboratorio}` : ''}{a.principios.length ? ` · ${a.principios.map(p => `${p.nombre}${p.concentracion ? ` ${p.concentracion}` : ''}`).join(' + ')}` : ''}</small></td><td><span className={`${styles.moduleTag} ${a.esControlado ? styles.tagControlado : a.condicionVenta === 'venta_libre' ? styles.tagLibre : styles.tagReceta}`}>{a.esControlado ? 'Controlado' : a.condicionVenta === 'venta_libre' ? 'Venta libre' : 'Bajo receta'}</span>{a.requiereCadenaFrio && <small>Cadena de frío</small>}{!a.activo && <small>Inactivo</small>}</td><td>{a.presentaciones.filter(p => p.activo).map(p => `${p.nombre} · Gs. ${money(p.precio)}${p.precioLista ? ` (lista ${money(p.precioLista)})` : ''}`).join(' / ')}</td><td className={styles.numeric}>{money(a.saldoVendible)} {a.unidadBase}</td><td>{ivaTexto(a)}</td><td>{puedeEditar && <div className={styles.productRowActions}><button className={styles.editProductButton} onClick={() => setEditando(a)}>Editar</button></div>}</td></tr>)}</tbody></table>{articulos.length === 0 && !error && <p className={styles.noProducts}>No hay artículos para esta búsqueda.</p>}</div></div>
+    {editando && <PosArticuloForm articulo={editando === 'nuevo' ? null : editando} onClose={() => setEditando(null)} onGuardado={() => { setEditando(null); void cargar(query) }}/>}
   </div>
-}
-
-function ProductFormModal({ product, modules, onClose, onSave }: { product: Product; modules: PosModules; onClose: () => void; onSave: (product: Product) => void }) {
-  const [draft, setDraft] = useState<Product>(() => ({ ...product, presentations: product.presentations?.map(presentation => ({ ...presentation })) ?? [] }))
-  const isPharmacy = draft.module === 'pharmacy' && modules.pharmacy
-  const isWarehouse = draft.module === 'warehouse' && modules.warehouse
-  const update = <K extends keyof Product>(key: K, value: Product[K]) => setDraft(current => ({ ...current, [key]: value }))
-  const updatePresentation = (index: number, key: keyof ProductPresentation, value: string) => update('presentations', (draft.presentations ?? []).map((item, itemIndex) => itemIndex === index ? { ...item, [key]: key === 'label' ? value : Number(value) } : item))
-  const save = (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault()
-    if (draft.module === 'pharmacy' && modules.pharmacy && (!draft.laboratory || !draft.activeIngredient)) return
-    const productToSave = { ...draft, id: draft.id || `p-${crypto.randomUUID()}`, color: draft.color || 'mint', icon: draft.icon || '◈', price: Number(draft.price), cost: Number(draft.cost), stock: Number(draft.stock), minimumStock: Number(draft.minimumStock), vat: Number(draft.vat) as Product['vat'], presentations: draft.presentations?.filter(item => item.label.trim() && item.factor > 0 && item.price >= 0) }
-    if (draft.module === 'pharmacy' && modules.pharmacy && (!productToSave.lots || productToSave.lots.length === 0)) productToSave.lots = [{ id: `L-${Date.now()}`, expiry: new Date().toISOString().slice(0, 10), quantity: productToSave.stock, status: 'available' }]
-    onSave(productToSave)
-  }
-  const addPresentation = () => update('presentations', [...(draft.presentations ?? []), { label: '', factor: 1, price: 0 }])
-  const removePresentation = (index: number) => update('presentations', (draft.presentations ?? []).filter((_, itemIndex) => index !== itemIndex))
-  return <div className={styles.modalBackdrop} role="presentation" onMouseDown={event => { if (event.target === event.currentTarget) onClose() }}><section className={`${styles.productModal} ${styles.managerModal}`} role="dialog" aria-modal="true" aria-labelledby="product-form-title"><div className={styles.modalHeading}><div><span className={styles.eyebrow}>{product.id ? 'EDITAR ARTÍCULO' : 'NUEVO ARTÍCULO'}</span><h2 id="product-form-title">{product.id ? 'Editar producto' : 'Crear producto'}</h2></div><button onClick={onClose} type="button" aria-label="Cerrar"><X size={19}/></button></div>
-    <form onSubmit={save} className={styles.productForm}>
-      <fieldset className={styles.formSection}><legend>Datos generales</legend><div className={styles.formGrid}><label>Nombre del producto<input required maxLength={100} value={draft.name} onChange={event => update('name', event.target.value)} placeholder="Ej. Agua mineral 500ml"/></label><label>SKU / código interno<input required maxLength={40} value={draft.sku} onChange={event => update('sku', event.target.value)} placeholder="BEB-001"/></label><label>Código de barras<input value={draft.barcode} maxLength={32} onChange={event => update('barcode', event.target.value)} placeholder="EAN / UPC"/></label><label>Categoría<input required value={draft.category} maxLength={50} onChange={event => update('category', event.target.value)} placeholder="Categoría"/></label><label>Rubro<select aria-label="Rubro del producto" value={draft.module ?? 'general'} onChange={event => { const module = event.target.value as ProductModule; update('module', module); if (module !== 'pharmacy' && module !== 'warehouse') return; if (!(draft.presentations?.length)) update('presentations', [{ label: module === 'pharmacy' ? 'Caja' : 'Unidad', factor: 1, price: Number(draft.price) }]) }}><option value="general">General</option><option value="pharmacy" disabled={!modules.pharmacy}>Farmacia{!modules.pharmacy ? ' · activar primero' : ''}</option><option value="warehouse" disabled={!modules.warehouse}>Bodega / bebidas{!modules.warehouse ? ' · activar primero' : ''}</option></select></label><label>Unidad base<input required maxLength={24} value={draft.baseUnit ?? 'unidad'} onChange={event => update('baseUnit', event.target.value)} placeholder="botella, tableta, unidad"/></label><label>Precio base (Gs.)<input required type="number" min="0" step="1" value={draft.price} onChange={event => update('price', Number(event.target.value))}/></label><label>Costo unitario CPP (Gs.)<input type="number" min="0" step="1" value={draft.cost ?? 0} onChange={event => update('cost', Number(event.target.value))}/></label><label>Stock actual<input required type="number" min="0" step="1" value={draft.stock} onChange={event => update('stock', Number(event.target.value))}/></label><label>Alerta bajo mínimo<input required type="number" min="0" step="1" value={draft.minimumStock} onChange={event => update('minimumStock', Number(event.target.value))}/></label><label>IVA<select aria-label="Impuesto IVA" value={draft.vat} onChange={event => update('vat', Number(event.target.value) as Product['vat'])}><option value={10}>10%</option><option value={5}>5%</option><option value={0}>Exento</option></select></label></div></fieldset>
-      {(isPharmacy || isWarehouse) && <fieldset className={styles.formSection}><legend>{isPharmacy ? 'Datos farmacéuticos' : 'Presentaciones de bodega'}</legend>{isPharmacy && <div className={styles.formGrid}><label>Laboratorio<input required value={draft.laboratory ?? ''} onChange={event => update('laboratory', event.target.value)} placeholder="Laboratorio"/></label><label>Principio activo<input required value={draft.activeIngredient ?? ''} onChange={event => update('activeIngredient', event.target.value)} placeholder="Principio activo"/></label><label>Condición de venta<select value={draft.saleCondition ?? 'Venta libre'} onChange={event => update('saleCondition', event.target.value as Product['saleCondition'])}><option>Venta libre</option><option>Bajo receta</option><option>Controlado</option></select></label></div>}{isPharmacy && <div className={styles.lotFields}><label>Lote<input value={draft.lots?.[0]?.id ?? ''} onChange={event => update('lots', [{ id: event.target.value, expiry: draft.lots?.[0]?.expiry ?? '', quantity: Number(draft.lots?.[0]?.quantity ?? draft.stock), status: 'available' }])} placeholder="Lote proveedor"/></label><label>Vencimiento<input type="date" value={draft.lots?.[0]?.expiry ?? ''} onChange={event => update('lots', [{ id: draft.lots?.[0]?.id ?? `L-${Date.now()}`, expiry: event.target.value, quantity: Number(draft.lots?.[0]?.quantity ?? draft.stock), status: 'available' }])}/></label></div>}
-        <div className={styles.presentationHeading}><span>Presentaciones · factor a unidad base · precio (Gs.)</span><button type="button" className={styles.addPresentation} onClick={addPresentation}><Plus size={14}/> Agregar</button></div><div className={styles.presentationFormList}>{(draft.presentations ?? []).map((presentation, index) => <div className={styles.presentationEditor} key={index}><input aria-label={`Nombre presentación ${index + 1}`} value={presentation.label} onChange={event => updatePresentation(index, 'label', event.target.value)} placeholder={isPharmacy ? 'Caja x 20 / Blíster / Unidad' : 'Pack x6 / Caja x24'}/><input aria-label={`Factor presentación ${index + 1}`} type="number" min="1" value={presentation.factor} onChange={event => updatePresentation(index, 'factor', event.target.value)} title="Unidades base por presentación"/><input aria-label={`Precio presentación ${index + 1}`} type="number" min="0" value={presentation.price} onChange={event => updatePresentation(index, 'price', event.target.value)}/><button type="button" className={styles.removePresentation} onClick={() => removePresentation(index)} aria-label="Quitar presentación"><Trash2 size={14}/></button></div>)}</div></fieldset>}
-      <div className={styles.formActions}><button type="button" className={styles.secondaryButton} onClick={onClose}>Cancelar</button><button type="submit" className={styles.primarySmall}><Save size={15}/> Guardar en JSON</button></div>
-    </form></section></div>
 }

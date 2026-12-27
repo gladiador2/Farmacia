@@ -5,6 +5,11 @@
 
 # next.js
 /.next/
+/.next-e2e/
+
+# pruebas E2E (Playwright): informes y rastros
+/test-results/
+/playwright-report/
 /out/
 
 # production
@@ -30,3 +35,10 @@ next-env.d.ts
 # amplify (artefactos locales de la CLI)
 amplify/.temp/
 amplify/.build/
+
+# facturación electrónica: certificado materializado, caché y logs de lib/sifen (SIFEN_DATA_DIR)
+/datos/
+
+# Claude Code: configuración local con tokens (no subir)
+/.claude/settings.json
+/.claude/settings.local.json

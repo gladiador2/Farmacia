@@ -1,84 +1,191 @@
-export type VatRate = 10 | 5 | 0
 export type SifenState = 'approved' | 'contingency' | 'rejected'
 export type PosMode = 'touch' | 'keyboard'
-
-export type ProductModule = 'general' | 'pharmacy' | 'warehouse'
-
-export interface ProductPresentation {
-  label: string
-  factor: number
-  price: number
-}
 
 export interface PosModules {
   pharmacy: boolean
   warehouse: boolean
 }
 
-export interface BatchLot {
-  id: string
-  expiry: string
-  quantity: number
-  status: 'available' | 'soon' | 'expired'
+// ---------- Catálogo farmacéutico (SPEC 6.1; esquema pos) ----------
+export type CondicionVenta = 'venta_libre' | 'bajo_receta' | 'receta_archivada' | 'controlado_psicotropico' | 'controlado_estupefaciente'
+export type EstadoLote = 'disponible' | 'cuarentena' | 'bloqueado' | 'retirado'
+
+export interface PresentacionCatalogo {
+  id: number
+  nombre: string
+  factor: number
+  /** Lo que se cobra (Gs., IVA incluido). */
+  precio: number
+  /** Precio de la caja (sugerido por el laboratorio); null = sin descuento predeterminado. Siempre mayor que `precio`. */
+  precioLista: number | null
+  codigoItem: string
+  unidadMedidaSifen: number
+  esBase: boolean
+  vendible: boolean
+  activo: boolean
+  orden: number
+  codigosBarra: string[]
 }
 
-export interface Product {
-  id: string
-  name: string
+export interface PrincipioCatalogo {
+  id: number
+  nombre: string
+  concentracion: string | null
+}
+
+export interface LoteCatalogo {
+  id: number
+  numero: string
+  vencimiento: string | null
+  saldo: number
+  estado: EstadoLote
+  motivoEstado: string | null
+  esGenerico: boolean
+  recibidoEn: string
+  costoUnitario: number
+}
+
+export interface ArticuloCatalogo {
+  id: number
   sku: string
-  barcode: string
-  category: string
-  price: number
-  vat: VatRate
-  stock: number
-  minimumStock: number
+  nombreComercial: string
+  categoria: string
+  rubro: 'general' | 'farmacia' | 'bodega'
+  laboratorio: string | null
+  unidadBase: string
+  controlaLote: boolean
+  condicionVenta: CondicionVenta
+  esControlado: boolean
+  listaControl: string | null
+  maxUnidadesPorReceta: number | null
+  requiereCadenaFrio: boolean
+  temperaturaMin: number | null
+  temperaturaMax: number | null
+  ivaTipo: 1 | 2 | 3 | 4
+  ivaTasa: 0 | 5 | 10
+  ivaBase: number
+  stockMinimo: number
   color: string
-  icon: string
-  module?: ProductModule
-  baseUnit?: string
-  cost?: number
-  laboratory?: string
-  activeIngredient?: string
-  saleCondition?: 'Venta libre' | 'Bajo receta' | 'Controlado'
-  presentations?: ProductPresentation[]
-  lots?: BatchLot[]
+  icono: string
+  activo: boolean
+  principios: PrincipioCatalogo[]
+  presentaciones: PresentacionCatalogo[]
+  saldoTotal: number
+  saldoVendible: number
+  proximoVencimiento: string | null
+  lotes: LoteCatalogo[]
 }
 
-export interface CartItem {
-  lineId: string
-  product: Product
-  quantity: number
-  presentation?: ProductPresentation
-  batchLotId?: string
-}
+// ---------- Ventas (SPEC 4.7 y 9; esquema pos) ----------
+export type EstadoVenta = 'confirmada' | 'anulacion_pendiente' | 'anulada'
+export type EstadoDocumentoVenta =
+  | 'pendiente' | 'enviando' | 'en_lote' | 'aprobado' | 'aprobado_observacion'
+  | 'rechazado' | 'cancelado' | 'inutilizado' | 'error'
 
-export interface KardexEntry {
-  id: string
-  date: string
-  kind: 'Entrada' | 'Salida'
-  detail: string
-  quantity: number
-  unitCost: number
-  balance: number
-}
-
-export interface PurchaseEntry {
-  id: string
-  supplier: string
-  product: string
-  presentation: string
-  baseUnits: number
-  total: number
-  date: string
-}
-
-export interface SifenDocument {
-  id: string
-  state: SifenState
+export interface DocumentoVenta {
+  id: number
+  numero: string
   cdc: string
-  number: string
-  customer: string
-  ruc: string
+  estado: EstadoDocumentoVenta
+  estadoEtiqueta: string
   total: number
-  date: string
+  mensajeRespuesta: string | null
+  aprobadoEn: string | null
+}
+
+export interface VentaResumen {
+  id: number
+  fecha: string
+  estado: EstadoVenta
+  total: number
+  cantidadItems: number
+  usuario: string
+  cliente: string | null
+  referencia: string | null
+  documentoId: number | null
+  documento: DocumentoVenta | null
+}
+
+export interface VentaItemDetalle {
+  id: number
+  linea: number
+  articuloId: number
+  presentacionId: number
+  loteId: number
+  codigoItem: string
+  descripcion: string
+  presentacionNombre: string
+  numeroLote: string
+  vencimiento: string | null
+  factor: number
+  cantidad: number
+  cantidadBase: number
+  precioUnitario: number
+  /** Descuento por unidad: el predeterminado (precio de lista) más el manual. */
+  descuento: number
+  /** Parte de `descuento` que viene del precio de lista. */
+  descuentoLista: number
+  total: number
+  ivaTipo: number
+  ivaTasa: number
+  ivaBase: number
+  condicionVenta: CondicionVenta
+  esControlado: boolean
+  requiereCadenaFrio: boolean
+  principios: string | null
+  recetaNumero: string | null
+  loteSugeridoId: number | null
+  loteSugeridoNumero: string | null
+  motivoCambioLote: string | null
+  autorizadoCambioLotePor: string | null
+  autorizadoDispensaPor: string | null
+  /** Unidades de la presentación ya devueltas (devoluciones confirmadas o en curso). */
+  devuelto: number
+}
+
+export interface VentaPagoDetalle {
+  tipo: string
+  monto: number
+  entregado: number | null
+  vuelto: number | null
+  descripcion: string | null
+}
+
+export interface DevolucionResumen {
+  id: number
+  estado: 'borrador' | 'confirmada' | 'fallida'
+  motivo: string
+  total: number
+  creadaEn: string
+  documentoNcId: number | null
+  error: string | null
+}
+
+export interface AccionVenta {
+  permitido: boolean
+  motivo: string | null
+}
+
+export interface VentaDetalle extends VentaResumen {
+  descuentoTotal: number
+  gravada10: number
+  iva10: number
+  gravada5: number
+  iva5: number
+  exenta: number
+  totalIva: number
+  items: VentaItemDetalle[]
+  pagos: VentaPagoDetalle[]
+  devoluciones: DevolucionResumen[]
+  anuladaEn: string | null
+  motivoAnulacion: string | null
+  anulacionError: string | null
+  acciones: { reimprimir: AccionVenta; kude: AccionVenta; anular: AccionVenta; devolver: AccionVenta }
+}
+
+export interface ResultadoVenta {
+  venta: VentaResumen
+  yaExistia: boolean
+  documento: DocumentoVenta | null
+  advertencias: string[]
 }

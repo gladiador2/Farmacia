@@ -1,0 +1,126 @@
+# lib/sifen — motor de facturación electrónica
+
+Copia del motor SIFEN de **BackendApp** (`C:\Users\jukyl\Desktop\proyectos\BackendApp`, carpeta `src/`, commit
+`0dc913c` del 2026-12-14), adaptada para correr dentro de Next.js. La guía de uso (configuración, API, emisión desde
+el POS) está en [docs/SIFEN.md](../../docs/SIFEN.md). Este archivo es para quien mantenga el motor.
+
+## Regla principal
+
+**Cambiar lo menos posible los archivos copiados.** Así, cuando BackendApp corrija algo, se trae con
+`corepack pnpm sifen:comparar-origen` y una copia. Todo cambio propio de farmacia va marcado al principio del archivo
+o junto al cambio con uno de estos comentarios:
+
+- `NUEVO en farmacia`: no existe en BackendApp.
+- `REEMPLAZO para farmacia` / `REESCRITO para farmacia`: mismo nombre que en BackendApp, contenido distinto.
+- `ADAPTADO para farmacia`: copia con cambios puntuales (el comentario explica cuál).
+
+Dentro de `lib/sifen` se sigue el estilo de BackendApp (punto y coma, nombres en español, imports relativos con
+extensión `.ts`) y sus reglas de tipos, más estrictas que las del resto de farmacia: `corepack pnpm sifen:tipos`
+(usa `lib/sifen/tsconfig.json`).
+
+## Qué se copió y cómo quedó
+
+| Tipo | Archivos |
+|---|---|
+| Copias idénticas (salvo `.js` → `.ts` en los imports) | `completado/*` (menos `documento.ts`), `correo/*`, `domain/*` (menos `catalogos.ts` y `esquemas.ts`), `kude/kude.ts`, `nucleo/{conciliacion,contexto,emision,posproceso}.ts`, `repositorios/*`, `seguridad/cifrado.ts`, `servicios/*` (menos `sistema.ts`), `sifen/{libConfig,respuestas,semaforo}.ts`, `utils/{describirError,xml}.ts` |
+| Copias con `from 'express'` → `from '../http/express.ts'` | `rutas/{catalogos,configuracion,documentos,numeracion,plantillas,respuesta,sifen,sistema}.ts` |
+| Adaptadas | ver la tabla siguiente |
+| Nuevas | `arranque.ts`, `http/express.ts`, `utils/global.ts`, `utils/interop.ts`, `pruebas/flujo-completo.test.ts`, `pruebas/configurar.ts`, `tsconfig.json` |
+| No copiadas | usuarios, sesiones, tokens de integración, auditoría por API, el asistente de consultas (SQLCoder/Ollama), la CLI y el servidor Express (`app.ts`, `servidor.ts`) |
+
+| Archivo adaptado | Cambio |
+|---|---|
+| `config/env.ts` | Solo variables `SIFEN_*` y `RESEND_*`; se leen al usarlas (sin `SIFEN_CLAVE_CIFRADO` el POS arranca igual) |
+| `config/paths.ts` | Raíz = `process.cwd()`; datos en `SIFEN_DATA_DIR` (por defecto `datos/sifen`) |
+| `config/configuracion.ts`, `sifen/credenciales.ts`, `sifen/parches.ts`, `sifen/simulador.ts`, `sifen/cliente.ts`, `nucleo/{cola,envio,lotes,eventos}.ts` | Estado de módulo movido a `globalThis` (ver «Estado global») |
+| `nucleo/{generacion,firma,eventos}.ts`, `domain/catalogos.ts`, `sifen/cliente.ts` | Export por defecto de las librerías CommonJS con `utils/interop.ts` |
+| `db/pool.ts` | `DATABASE_URL` con `search_path=sifen,public`; lectores de tipos propios del pool; un pool por proceso |
+| `db/migraciones.ts` | Usa `scripts/sifen-migrar.mjs` con `import(/* webpackIgnore: true */ ...)` |
+| `sifen/parches.ts` | `import(/* webpackIgnore: true */ ...)` del script de verificación |
+| `seguridad/autenticar.ts`, `seguridad/requerirCapacidad.ts` | Actor = usuario de la sesión del POS (`req.sesion`); cada capacidad exige un permiso del POS (SPEC 7.1); `verificarPeticion` sigue contra CSRF y DNS rebinding |
+| `rutas/index.ts` | Monta las rutas bajo `/api/sifen`, atiende el `Request` de Next.js y recibe la sesión del POS |
+| `rutas/salud.ts`, `servicios/sistema.ts` | Comentarios y datos del servidor (no hay host/puerto propios ni `AUTH_MODE`) |
+| `utils/logger.ts` | Sin el registro de peticiones de Express; el logger no falla si falta la carpeta |
+| `domain/esquemas.ts`, `completado/documento.ts` | El ítem acepta `lote`, `vencimiento` (gRasMerc), `ivaTipo` e `ivaBase` (gravado parcial, exonerado) — SPEC 8.6 |
+| `kude/kudeGenerador.ts` | `turbopackIgnore` en un `path.resolve` (si no, `next build` arrastra todo el proyecto) |
+
+## Piezas propias de farmacia
+
+- **`http/express.ts`**: el subconjunto de Express que usan las rutas copiadas (Router con `get/post/put/delete/use`,
+  `req.params/query/body`, `res.status/json/send/type/setHeader/locals`) y `despachar()`, que convierte el `Request`
+  de Next.js en ese formato: lee el JSON (límite 2 MB, errores como body-parser) y la consulta (claves repetidas →
+  arreglo).
+- **`app/api/sifen/[...ruta]/route.ts`**: entrega todo `/api/sifen/*` a `rutas/index.ts`.
+- **`arranque.ts`** + **`instrumentation.ts`** (raíz del proyecto): al iniciar el servidor verifican migraciones y
+  parches, recuperan documentos y eventos interrumpidos y arrancan la cola, la consulta de lotes y la recuperación de
+  eventos. Nunca lanzan: si algo falta, queda en el log y la ruta reintenta (como mucho cada 30 s).
+- **Estado global (`utils/global.ts`)**: Next.js carga `instrumentation.ts` y las rutas en capas distintas, cada una
+  con su copia de los módulos. Lo que tiene que ser uno solo por proceso (pool, cola, temporizadores, cachés de
+  configuración y credenciales, estado de parches, simulador, logger) vive en `globalThis.__sifenFarmacia`. Así, una
+  ruta que emite despierta a la cola que arrancó `instrumentation.ts`, y un cambio de configuración invalida la caché
+  que usa la cola. Al agregar estado de módulo nuevo, usar `estadoGlobal()`.
+- **Interop CommonJS (`utils/interop.ts`)**: las librerías `facturacionelectronicapy-*` exportan `exports.default =
+  new Clase()`. Node entrega la instancia en `.default` del export por defecto; el empaquetador de Next.js, directo.
+  `instanciaPorDefecto()` / `objetoPorDefecto()` funcionan en los dos casos.
+- **`next.config.mjs` → `serverExternalPackages`**: las librerías SIFEN, pdfkit (lee fuentes del disco), node-forge,
+  qrcode, xml2js, winston y resend se cargan de `node_modules` sin empaquetar.
+
+## Base de datos
+
+- Esquema `sifen` de la base de `DATABASE_URL`. El SQL copiado nombra las tablas sin esquema: el pool fija
+  `search_path=sifen,public` y el migrador aplica cada migración con `SET LOCAL search_path TO sifen, public`.
+- `db/sifen/0001_*.sql` y `0002_*.sql` son copias **idénticas** de BackendApp. Las de BackendApp se copian con su
+  número; las propias de farmacia van de `1001` en adelante (`1001_farmacia_search_path.sql` fija el `search_path` de
+  las funciones de los disparadores). `0003_asistente.sql` de BackendApp no se copió (es del asistente).
+- `scripts/sifen-migrar.mjs` (adaptado de BackendApp `scripts/migrar-base.mjs`) registra cada migración con su sha256
+  en `sifen.schema_migraciones`. **Una migración aplicada no se edita**: los cambios van en un archivo nuevo.
+- Acceder a las tablas SIFEN solo desde `lib/sifen` (o con `sifen.` delante); para cambiar datos, usar la API o los
+  servicios: guardan historial y auditoría y respetan los disparadores (por ejemplo, la numeración nunca baja).
+
+## Parches de las librerías
+
+BackendApp corrige errores de `facturacionelectronicapy-setapi` 1.0.38 (respuestas de SIFEN con BOM o declaración
+XML) y de `facturacionelectronicapy-qrgen` 1.0.9 (hash del QR) escribiendo en `node_modules` al instalar. En farmacia
+eso lo hace **pnpm** con `patches/*.patch` (`patchedDependencies` en `pnpm-workspace.yaml`): nunca se escribe en
+`node_modules` a mano (con pnpm apunta al almacén compartido).
+
+- Verificar: `corepack pnpm sifen:verificar-parches` (el motor también lo verifica al arrancar y no envía a SIFEN si
+  falta un cambio obligatorio).
+- La lista de cambios es la de BackendApp: `scripts/parches-sifen-lib.mjs` (copia idéntica; aquí solo se usa en modo
+  verificación).
+- Al actualizar una de esas librerías: `corepack pnpm patch <paquete>@<versión>`, aplicar en la carpeta que indica los
+  cambios de `CAMBIOS` en `scripts/parches-sifen-lib.mjs`, `corepack pnpm patch-commit <carpeta>` y verificar. Ver
+  también BackendApp `parches-librerias/LEEME.md`.
+
+## Traer cambios de BackendApp
+
+1. `corepack pnpm sifen:comparar-origen` (o `-- --origen <carpeta>`). Lista copias desactualizadas, archivos
+   adaptados cuyo original cambió y archivos o migraciones nuevos. Si BackendApp está en otra versión de Git, mirar
+   `git log -p -- src/<archivo>` allá.
+2. Copias: volver a copiar el archivo y cambiar `.js` por `.ts` en los imports relativos (en `rutas/`, además,
+   `'express'` → `'../http/express.ts'`).
+3. Adaptados: portar el cambio a mano conservando la adaptación; después actualizar su sha256 en `ADAPTADOS` de
+   `scripts/sifen-comparar-origen.mjs` (sha256 del archivo de BackendApp con fin de línea LF).
+4. Migraciones nuevas: copiarlas idénticas a `db/sifen/` y correr `corepack pnpm sifen:migrar`.
+5. Verificar: `corepack pnpm sifen:tipos`, `corepack pnpm sifen:prueba` y `corepack pnpm sifen:prueba:next`.
+
+## Seguridad pendiente
+
+Farmacia no tiene usuarios: `seguridad/autenticar.ts` devuelve siempre el actor «sistema» y
+`seguridad/requerirCapacidad.ts` deja pasar todo. Las rutas conservan la capacidad que exigen en BackendApp
+(`documentos:emitir`, `configuracion:editar`, ...) para cuando exista el inicio de sesión: entonces solo hay que
+reemplazar esos dos archivos. Mientras tanto `verificarPeticion` acepta solo pedidos locales (ver docs/SIFEN.md §9).
+
+## Problema conocido: gravado parcial y redondeo SEDECO
+
+Con un ítem de gravado parcial (`ivaTipo: 4`), xmlgen suma `dBasGravIVA + dLiqIVAItem + dBasExe` en coma flotante y
+`redondeoSedeco` recibe, por ejemplo, 30999,9999 en vez de 31000: `dRedon` sale 50 y `dTotGralOpe` 30950. Mientras no
+se corrija en la librería (sería un parche de pnpm), el POS no ofrece gravado parcial en la venta con
+`emision.redondeoSedeco` activo, o desactiva ese ajuste. Lo cubre `I-SIF-01` en `pruebas/flujo-completo.test.ts`.
+
+## Puente con el POS (`pos-puente.ts`, NUEVO)
+
+Único punto por donde el POS usa el motor (SPEC 8.6.4): `emitirFacturaEnTransaccion` (dentro de la transacción de la
+venta), `despuesDeConfirmar`, `snapshotEmisor`, `logoVigente`, `qrDeDocumento`, `cancelarFactura`, `inutilizarFactura`,
+`nominarFactura`, `emitirNotaCredito` y `estadoDocumento`. Su prueba (`pos-puente.test.ts`) corre con `pnpm test` (base
+del POS) y usa `configurarSifenPrueba` de `pruebas/configurar.ts`; queda fuera de `sifen:tipos` porque importa el POS.

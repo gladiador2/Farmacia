@@ -1,0 +1,75 @@
+'use client'
+
+import { useCallback, useEffect, useState } from 'react'
+import { ErrorApiPos, llamarApi } from '@/lib/api-cliente'
+import type { Alertas, LoteAlerta } from '@/lib/farmacia/alertas'
+import { useSesion } from './pos-sesion-provider'
+import styles from './pos-workspace.module.css'
+
+export function totalAlertas(a: Alertas): number {
+  return a.vencidos.length + a.criticos.length + a.stockBajo.length
+}
+
+function Franja({ titulo, lotes, onCambio, soloFrio, tono }: { titulo: string; lotes: LoteAlerta[]; onCambio: (aviso: string) => void; soloFrio: boolean; tono?: 'panelPeligro' | 'panelAviso' }) {
+  const { tiene } = useSesion()
+  const [error, setError] = useState<string | null>(null)
+  const visibles = soloFrio ? lotes.filter((l) => l.requiereCadenaFrio) : lotes
+  async function cuarentena(l: LoteAlerta) {
+    const motivo = window.prompt(`Motivo de la cuarentena del lote ${l.numero}`, 'Próximo a vencer: revisión del regente')
+    if (!motivo) return
+    try {
+      await llamarApi('PUT', `/api/lotes/${l.loteId}/estado`, { estado: 'cuarentena', motivo })
+      onCambio(`Lote ${l.numero} en cuarentena`)
+    } catch (e) { setError(e instanceof ErrorApiPos ? e.message : 'No se pudo cambiar el estado.') }
+  }
+  async function baja(l: LoteAlerta) {
+    if (!window.confirm(`¿Dar de baja ${l.saldo} unidades del lote ${l.numero} de ${l.articulo}?`)) return
+    try {
+      await llamarApi('POST', '/api/inventario/ajustes', { loteId: l.loteId, tipo: 'baja_vencimiento', cantidad: l.saldo, motivo: `Baja por vencimiento (${l.vencimiento})` })
+      onCambio(`Baja registrada del lote ${l.numero}`)
+    } catch (e) { setError(e instanceof ErrorApiPos ? e.message : 'No se pudo registrar la baja.') }
+  }
+  const puedeBaja = (l: LoteAlerta) => tiene('stock.ajustar') && (!l.esControlado || tiene('farmacia.controlados.ajustar'))
+  return <section className={`${styles.tablePanel} ${tono ? styles[tono] ?? '' : ''}`} aria-label={titulo}>
+    <h2 className={styles.panelTitulo}>{titulo} <small>{visibles.length}</small></h2>
+    {error && <p className={styles.logoError} role="alert">{error}</p>}
+    {visibles.length === 0 ? <p className={styles.noProducts}>Sin lotes en esta franja.</p> : <div className={styles.tableWrap}><table className={styles.dataTable}><thead><tr><th>ARTÍCULO</th><th>LOTE</th><th>VENCE</th><th>DÍAS</th><th>SALDO</th><th>ESTADO</th><th></th></tr></thead>
+      <tbody>{visibles.map((l) => <tr key={l.loteId}><td><b>{l.articulo}</b><small>{l.sku}{l.esControlado ? ' · controlado' : ''}{l.requiereCadenaFrio ? ' · cadena de frío' : ''}</small></td><td>{l.numero}</td><td>{l.vencimiento}</td><td className={styles.numeric}>{l.dias}</td><td className={styles.numeric}>{l.saldo}</td><td>{l.estado}</td>
+        <td className={styles.productRowActions}>
+          {tiene('lotes.cambiar_estado') && l.estado === 'disponible' && <button type="button" className={styles.rowAction} onClick={() => void cuarentena(l)}>Cuarentena</button>}
+          {puedeBaja(l) && <button type="button" className={styles.rowAction} onClick={() => void baja(l)}>Baja por vencimiento</button>}
+        </td></tr>)}</tbody></table></div>}
+  </section>
+}
+
+export default function PosAlertasVencimiento({ onTotal }: { onTotal?: (n: number) => void }) {
+  const [a, setA] = useState<Alertas | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  const [aviso, setAviso] = useState('')
+  const [soloFrio, setSoloFrio] = useState(false)
+  const cargar = useCallback(async () => {
+    try {
+      const r = await llamarApi<Alertas>('GET', '/api/farmacia/alertas')
+      setA(r)
+      onTotal?.(totalAlertas(r))
+      setError(null)
+    } catch (e) { setError(e instanceof ErrorApiPos ? e.message : 'No se pudieron cargar las alertas.') }
+  }, [onTotal])
+  useEffect(() => { void cargar() }, [cargar])
+  const cambio = (t: string) => { setAviso(t); void cargar() }
+  return <div className={styles.contentView}>
+    <div className={styles.sectionTitle}><div><span className={styles.eyebrow}>ALERTAS</span><h1>Vencimientos y stock bajo</h1><p>Lotes con saldo por franja de vencimiento{a ? ` (${a.umbrales.join(' / ')} días)` : ''} y artículos bajo el mínimo.</p></div>
+      <label className={styles.checkLabel}><input type="checkbox" checked={soloFrio} onChange={(e) => setSoloFrio(e.target.checked)}/> Solo cadena de frío</label></div>
+    {aviso && <p className={styles.moduleNotice} role="status">{aviso}</p>}
+    {error && <p className={styles.logoError} role="alert">{error}</p>}
+    {a && <>
+      <Franja titulo="Vencidos con saldo" tono="panelPeligro" lotes={a.vencidos} onCambio={cambio} soloFrio={soloFrio}/>
+      <Franja titulo={`Críticos (≤ ${a.umbrales[2]} días)`} tono="panelPeligro" lotes={a.criticos} onCambio={cambio} soloFrio={soloFrio}/>
+      <Franja titulo={`Alerta (≤ ${a.umbrales[1]} días)`} tono="panelAviso" lotes={a.alertas} onCambio={cambio} soloFrio={soloFrio}/>
+      <Franja titulo={`Aviso (≤ ${a.umbrales[0]} días)`} lotes={a.avisos} onCambio={cambio} soloFrio={soloFrio}/>
+      <section className={styles.tablePanel} aria-label="Stock bajo"><h2 className={styles.panelTitulo}>Stock bajo <small>{a.stockBajo.filter((s) => !soloFrio || s.requiereCadenaFrio).length}</small></h2>
+        <div className={styles.tableWrap}><table className={styles.dataTable}><thead><tr><th>ARTÍCULO</th><th>VENDIBLE</th><th>MÍNIMO</th></tr></thead>
+          <tbody>{a.stockBajo.filter((s) => !soloFrio || s.requiereCadenaFrio).map((s) => <tr key={s.articuloId}><td><b>{s.articulo}</b><small>{s.sku}</small></td><td className={styles.numeric}>{s.saldoVendible}</td><td className={styles.numeric}>{s.stockMinimo}</td></tr>)}</tbody></table></div></section>
+    </>}
+  </div>
+}

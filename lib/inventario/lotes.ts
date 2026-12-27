@@ -1,0 +1,98 @@
+// Lotes: estado y vista para la venta (SPEC 5.1, 5.3, 6.5).
+import { z } from 'zod'
+import { consultar, enTransaccion, pool } from '../pos/db.ts'
+import type { Ejecutor } from '../pos/db.ts'
+import { ErrorPos } from '../pos/errores.ts'
+import { registrarBitacora } from '../pos/bitacora.ts'
+import { leerAjustes } from '../pos/ajustes.ts'
+import { hoyParaguay } from '../pos/fechas.ts'
+import { motivoNoVendible, ordenarFefo } from '../farmacia/fefo.ts'
+import type { ContextoFefo, EstadoLote, LoteFefo, MotivoNoVendible } from '../farmacia/fefo.ts'
+import { nivelVencimiento } from '../farmacia/vencimientos.ts'
+import type { NivelVencimiento } from '../farmacia/vencimientos.ts'
+
+export interface ContextoLotes extends ContextoFefo {
+    umbrales: readonly [number, number, number]
+}
+
+export interface LoteVenta extends LoteFefo {
+    articuloId: number
+    esGenerico: boolean
+    motivoEstado: string | null
+    motivoNoVendible: MotivoNoVendible | null
+    nivelVencimiento: NivelVencimiento
+    dias: number | null
+}
+
+/** hoy (Asunción), días de bloqueo previo y umbrales de alerta, desde los ajustes del POS. */
+export async function contextoLotes(ejecutor: Ejecutor = pool, ahora: Date = new Date()): Promise<ContextoLotes> {
+    const a = await leerAjustes(ejecutor)
+    const umbrales = a['farmacia.alertasVencimientoDias'] as [number, number, number]
+    return { hoy: hoyParaguay(ahora), diasBloqueo: Number(a['farmacia.bloqueoVentaDiasAntesVencimiento']), umbrales }
+}
+
+/** Lotes de los artículos (con saldo o genéricos), en orden FEFO, con motivo de no vendible y nivel de vencimiento. */
+export async function lotesDeArticulos(c: Ejecutor, articuloIds: readonly number[], ctx: ContextoLotes): Promise<Map<number, LoteVenta[]>> {
+    const resultado = new Map<number, LoteVenta[]>(articuloIds.map((id) => [id, []]))
+    if (articuloIds.length === 0) return resultado
+    const filas = await consultar<{
+        id: number; articulo_id: number; numero: string; vencimiento: string | null; saldo: number; estado: EstadoLote
+        recibido_en: Date; es_generico: boolean; motivo_estado: string | null; controla_lote: boolean
+    }>(
+        `SELECT l.id, l.articulo_id, l.numero, to_char(l.vencimiento, 'YYYY-MM-DD') AS vencimiento, l.saldo, l.estado, l.recibido_en,
+                l.es_generico, l.motivo_estado, a.controla_lote
+         FROM pos.lotes l JOIN pos.articulos a ON a.id = l.articulo_id
+         WHERE l.articulo_id = ANY($1::int[]) AND (l.saldo > 0 OR (l.es_generico AND NOT a.controla_lote))`,
+        [[...articuloIds]],
+        c
+    )
+    for (const f of filas) {
+        // Un artículo que pasó a controlar lote no vende de su lote genérico.
+        if (f.es_generico && f.controla_lote) continue
+        const base: LoteFefo = { id: f.id, numero: f.numero, vencimiento: f.vencimiento, saldo: f.saldo, estado: f.estado, recibidoEn: f.recibido_en.toISOString() }
+        const nivel = nivelVencimiento(f.vencimiento, ctx.hoy, ctx.umbrales)
+        resultado.get(f.articulo_id)?.push({
+            ...base,
+            articuloId: f.articulo_id,
+            esGenerico: f.es_generico,
+            motivoEstado: f.motivo_estado,
+            motivoNoVendible: motivoNoVendible(base, ctx),
+            nivelVencimiento: nivel.nivel,
+            dias: nivel.dias,
+        })
+    }
+    for (const [id, lotes] of resultado) resultado.set(id, ordenarFefo(lotes) as LoteVenta[])
+    return resultado
+}
+
+export const esquemaEstadoLote = z
+    .object({
+        estado: z.enum(['disponible', 'cuarentena', 'bloqueado', 'retirado']),
+        motivo: z.string().trim().max(200).nullish(),
+    })
+    .refine((d) => d.estado === 'disponible' || (d.motivo !== null && d.motivo !== undefined && d.motivo.length >= 5), {
+        message: 'Indique el motivo (5 a 200 caracteres)',
+        path: ['motivo'],
+    })
+
+/** PUT /api/lotes/{id}/estado: cuarentena, bloqueo, retiro o volver a disponible. */
+export async function cambiarEstadoLote(loteId: number, datos: z.input<typeof esquemaEstadoLote>, usuarioId: number): Promise<void> {
+    const r = esquemaEstadoLote.safeParse(datos)
+    if (!r.success) throw new ErrorPos('VALIDACION', r.error.issues.map((i) => i.message).join('; '))
+    const d = r.data
+    await enTransaccion(async (c) => {
+        const [lote] = await consultar<{ estado: EstadoLote; articulo_id: number }>('SELECT estado, articulo_id FROM pos.lotes WHERE id = $1', [loteId], c)
+        if (!lote) throw new ErrorPos('NO_ENCONTRADO', 'No existe el lote')
+        // Mismo orden de bloqueo que las ventas.
+        await c.query('SELECT id FROM pos.articulos WHERE id = $1 FOR UPDATE', [lote.articulo_id])
+        await c.query('UPDATE pos.lotes SET estado = $2, motivo_estado = $3 WHERE id = $1', [loteId, d.estado, d.estado === 'disponible' ? null : d.motivo])
+        await registrarBitacora(c, {
+            accion: 'lote.cambiar_estado',
+            exito: true,
+            usuarioId,
+            entidad: 'lote',
+            entidadId: String(loteId),
+            detalle: { de: lote.estado, a: d.estado, motivo: d.motivo ?? null },
+        })
+    })
+}

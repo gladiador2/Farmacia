@@ -2,117 +2,156 @@
 
 ## 📋 Descripción General
 
-Aplicación web de **Sistema de Punto de Venta (POS)** para farmacia. Desarrollada como template de v0.app con Next.js, React y Tailwind CSS.
+Aplicación web de **Sistema de Punto de Venta (POS)** para farmacia en Paraguay. Nació como template de v0.app con
+Next.js, React y Tailwind CSS; hoy tiene PostgreSQL, usuarios y permisos, catálogo con lotes, venta con FEFO y
+factura electrónica SIFEN, medicamentos controlados, comprobantes y pruebas E2E.
 
-**Estado:** Plantilla inicial sin lógica de negocio implementada.
+**Estado:** `SPEC_TECNICO.md` (T01–T56) reemplazó las fases 8–11 de `PLAN.md`; están hechas todas (detalle al final
+de este archivo). Lo que sigue es la fase 12 de `PLAN.md` (certificado real y SIFEN de producción).
+Contexto en `CONTEXT.md`; operación de la farmacia en `docs/FARMACIA.md`; facturación en `docs/SIFEN.md`; base de
+datos en `DB-CONNECTION.md`; reglas de código en `PROGRAMMING-RULES.md`.
 
 ## 🛠️ Stack Tecnológico
 
-- **Framework:** Next.js 16.4.6
-- **Runtime:** React 19 + TypeScript 5.7.3
+- **Framework:** Next.js 16.4.6 (App Router, Turbopack)
+- **Runtime:** React 19 + TypeScript 5.7.3 (strict) + Node.js 22
 - **Styling:** Tailwind CSS 4.3.3 + Tailwind Merge
 - **UI Components:** shadcn, Base UI (lucide-react para iconos)
-- **Package Manager:** pnpm 12.3.4
+- **Base de datos:** PostgreSQL 17 (`pg`), base `farmacia` (esquemas `pos` y `sifen`; `public` quedó vacío en T56)
+- **Facturación electrónica:** librerías `facturacionelectronicapy-*` (xmlgen, xmlsign, qrgen, setapi), pdfkit, zod
+- **Pruebas:** `node:test` (capa de datos) y Playwright con el Chrome del sistema (E2E)
+- **Package Manager:** pnpm 12.3.4 — en esta PC no está en el PATH: usar `corepack pnpm <comando>`
 - **Analytics:** Vercel Analytics
 
 ## 📁 Estructura del Proyecto
 
 ```
 farmacia/
-├── app/                           # App directory de Next.js
-│   ├── layout.tsx                 # Layout raíz
-│   ├── page.tsx                   # Página principal (PosWorkspace)
-│   └── globals.css                # Estilos globales
-├── components/                    # Componentes React
-│   ├── pos-*.tsx                  # Componentes POS (workspace, modules, etc)
-│   ├── ui/                        # Componentes reutilizables
-│   └── *.module.css               # Estilos modulares por componente
-├── lib/                           # Utilidades y lógica
-│   ├── pos-data.ts                # Datos demo del POS
-│   ├── pos-types.ts               # Types/Interfaces del POS
-│   ├── billing-demo-data.ts       # Datos demo de facturación
-│   └── utils.ts                   # Funciones auxiliares
-├── public/                        # Assets estáticos
-│   ├── placeholder-*.{png,jpg,svg} # Imágenes placeholder
-│   └── icon-*.png                 # Iconos de favicon
-├── package.json                   # Dependencias
-├── tsconfig.json                  # Configuración TypeScript
-├── next.config.mjs                # Configuración Next.js
-└── components.json                # Configuración shadcn
-
+├── app/
+│   ├── page.tsx, login/           # page.tsx exige sesión (SesionProvider + PosWorkspace)
+│   └── api/                       # route.ts que solo reexportan de lib/<módulo>/rutas.ts; sifen/[...ruta] (motor)
+├── components/                    # pos-*.tsx (venta, historial, libro, bitácora, usuarios…), billing-dashboard.tsx, ui/
+│   └── *.module.css               # pos-workspace (el POS), pos-login, pos-apariencia: todo sale de los tokens
+├── lib/
+│   ├── pos/                       # db, errores, respuesta, fechas, ajustes, bitácora; pruebas/ (fixtures, matriz, estáticas)
+│   ├── auth/                      # permisos, claves, usuarios, sesiones, guardas (conPermiso), autorizaciones
+│   ├── catalogo/, inventario/     # artículos, búsqueda; lotes y movimientos
+│   ├── farmacia/                  # FEFO, vencimientos, recetas, alertas, libro de controlados
+│   ├── comprobantes/, ventas/     # impuestos, ticket, plantillas, KuDE histórico; venta, anulación, devoluciones
+│   ├── sifen/                     # Motor SIFEN copiado de BackendApp (ver lib/sifen/LEEME.md); pos-puente.ts
+│   ├── apariencia.ts              # Sistema de apariencia: tema, claro/oscuro, densidad, tamaño, bordes, contraste
+│   ├── api-cliente.ts, sifen-api.ts  # clientes del navegador
+│   └── pos-types.ts               # Tipos del dominio del POS
+├── db/
+│   ├── pos/                       # Migraciones del esquema pos (0001–0008) y semillas/demo.sql
+│   └── sifen/                     # Migraciones del esquema sifen
+├── docs/                          # FARMACIA.md (operación), SIFEN.md (facturación)
+├── tests/e2e/                     # Specs de Playwright (playwright.config.ts en la raíz)
+├── tests/capturas/                # Capturas de pantalla para revisar el diseño (playwright.capturas.config.ts)
+├── scripts/                       # pos-*, sifen-* (migrar, pruebas, crear-admin, semilla, e2e, capturas…)
+├── patches/                       # Parches de pnpm a librerías SIFEN (no editar node_modules)
+├── proxy.ts                       # Chequeo optimista de la cookie de sesión
+├── instrumentation.ts             # Arranca la cola SIFEN y el conciliador de ventas
+└── datos/                         # (ignorado) certificado materializado, caché y logs de SIFEN
 ```
 
-## 🎯 Componentes Principales
+## 📝 Características
 
-- **PosWorkspace:** Componente principal que agrupa toda la interfaz
-- **PosModules:** Módulos/secciones del sistema
-- **PosPersonalization:** Personalización del workspace
-- **BillingDashboard:** Dashboard de facturación
-- **UI Components:** Botones y componentes reutilizables
-
-## 📝 Características Iniciales (Plantilla)
-
-✅ Interfaz UI responsive  
-✅ Componentes POS básicos  
-✅ Dashboard de facturación demo  
-✅ Datos de ejemplo integrados  
-✅ Sistema de tipos TypeScript  
-❌ Backend/API (no implementado)  
-❌ Autenticación (no implementada)  
-❌ Base de datos (no implementada)  
-❌ Lógica de negocio real (no implementada)  
+✅ Usuarios, roles y permisos; sesión con expiración; autorizaciones del regente  
+✅ Catálogo farmacéutico, lotes, ingreso de mercadería, kardex y alertas de vencimiento  
+✅ Venta con FEFO, recetas, controlados y factura electrónica real (simulador en desarrollo)  
+✅ Historial con anulación y devolución con nota de crédito al mismo lote  
+✅ Libro de controlados (exportar, verificar), bitácora, ticket versionado y KuDE histórico  
+✅ Pantallas de configuración SIFEN, de ticket/KuDE y de ajustes del POS; descuentos por línea con tope  
+✅ Apariencia configurable por terminal (6 temas, claro/oscuro/automático, densidad, tamaño, bordes, contraste)  
+❌ Certificado real y SIFEN de producción (`PLAN.md` fase 12)  
 
 ## 🚀 Comandos Disponibles
 
 ```bash
-pnpm dev      # Iniciar servidor de desarrollo (localhost:3000)
-pnpm build    # Compilar para producción
-pnpm start    # Iniciar servidor de producción
+corepack pnpm dev                     # Servidor de desarrollo (localhost:3000)
+corepack pnpm build                   # Compilar para producción
+corepack pnpm start                   # Servidor de producción
+corepack pnpm test [palabra…]         # Pruebas del POS (base temporal `farmacia_pos_test`); con palabras, solo esos archivos
+corepack pnpm test:e2e                # E2E con Playwright y Chrome del sistema (compila en .next-e2e, base `farmacia_e2e_test`)
+corepack pnpm capturas                # Capturas del diseño en 6 resoluciones y 6 variantes de apariencia → datos/capturas/
+corepack pnpm pos:migrar              # Crear/actualizar el esquema pos (después de sifen:migrar)
+corepack pnpm pos:verificar-migraciones
+corepack pnpm pos:crear-admin -- --usuario admin --nombre "…"   # Primer administrador (clave temporal)
+corepack pnpm pos:semilla-demo        # Catálogo demo (escribe en la base de DATABASE_URL: preguntar antes en `farmacia`)
+corepack pnpm pos:datos-prueba        # SIFEN simulado + usuarios demo_<rol> (clave temporal) + semilla demo; aditivo, exige SIFEN_SIMULADO=true
+corepack pnpm sifen:migrar            # Crear/actualizar el esquema sifen
+corepack pnpm sifen:prueba            # Prueba de punta a punta de SIFEN (simulador, base temporal)
+corepack pnpm sifen:prueba:next       # La misma prueba contra un servidor Next.js real (compila antes)
+corepack pnpm sifen:tipos             # Revisión estricta de tipos de lib/sifen
+corepack pnpm sifen:verificar-parches # Parches de las librerías SIFEN aplicados
+corepack pnpm sifen:comparar-origen   # Qué cambió en BackendApp desde la copia
+corepack pnpm sifen:generar-clave     # Nueva SIFEN_CLAVE_CIFRADO
 ```
+
+`next.config.mjs` tiene `typescript.ignoreBuildErrors: true`: revisar tipos aparte con
+`node node_modules/typescript/bin/tsc --noEmit -p tsconfig.json`.
 
 ## 💡 Pautas de Desarrollo
 
 ### Principios Generales
-- Mantener la plantilla modular y escalable
-- Componentes pequeños y reutilizables
-- Types definidos en `lib/pos-types.ts`
-- Datos demo en `lib/pos-data.ts` y `lib/billing-demo-data.ts`
+- Mantener el código modular y escalable; componentes pequeños y reutilizables
+- Types del POS en `lib/pos-types.ts`; tipos de SIFEN en `lib/sifen/domain/contratos.ts`
+- Reglas completas en `PROGRAMMING-RULES.md` y en `SPEC_TECNICO.md` §0 (sin `any`, errores en español, sin DDL
+  destructivo sin confirmación)
+- **El servidor decide** precios, impuestos, lotes y permisos; la interfaz solo arma el pedido
 
 ### Estilo de Código
 - TypeScript strict (tipos explícitos)
-- Tailwind CSS para estilos (preferir utilidades a CSS personalizado)
-- Nombres en kebab-case para archivos componentes
-- Nombres en PascalCase para componentes React
+- Color, espaciado, redondeo y tipografía salen **siempre** del sistema de diseño de `app/globals.css`
+  (`var(--acento)`, `var(--superficie)`, `var(--texto)`, `var(--radio)`, `var(--alto-control)`…): un color literal
+  no cambia con el tema ni con el modo oscuro. Lo controla `lib/pos/pruebas/estilos-tokens.test.ts` (U-EST-01)
+- Reusar las clases que ya existen (`pos-workspace.module.css`); lo nuevo, en su propio `*.module.css` con tokens
+- Nombres en kebab-case para archivos componentes y PascalCase para componentes React
+- Código de farmacia sin punto y coma y con comillas simples; en `lib/` imports relativos con `.ts`, `import type`,
+  sin enum, namespace, parameter properties, `next/*` ni `server-only`
+- `lib/sifen/` sigue el estilo de BackendApp (punto y coma, imports `.ts`): cambiar lo mínimo los archivos copiados
+  y marcar los cambios propios con `// ADAPTADO para farmacia: …` (ver `lib/sifen/LEEME.md`)
+
+### Rutas y seguridad
+- Cada `app/api/**/route.ts` solo reexporta handlers de `lib/<módulo>/rutas.ts`, y cada handler va envuelto en
+  `conPermiso('permiso' | 'sesion' | 'publica', …)`. Lo controla `lib/pos/pruebas/rutas-protegidas.test.ts`
+- Toda ruta nueva entra en la matriz `lib/pos/pruebas/matriz-acceso.test.ts` (y en `tests/e2e/permisos-api.spec.ts`)
+- Los permisos están en `lib/auth/catalogo-permisos.ts` y `db/pos/0003_permisos_iniciales.sql`; uno nuevo va en una
+  migración nueva
+
+### Base de datos
+- Toda consulta califica el esquema (`pos.`, `sifen.`): `sifen.lotes` existe y es otra cosa. Lo controla
+  `lib/pos/pruebas/sql-calificado.test.ts`. Siempre parametrizadas
+- El stock cambia solo por `pos.registrar_movimiento`; movimientos, libro, bitácora y recetas no se editan ni se borran
+- Nunca editar una migración aplicada: los cambios van en `db/pos/00NN_*.sql` nuevo
+- Bloqueos: el `FOR UPDATE` en una sentencia y lo demás en otra; orden artículos → lotes, por `id`
+
+### Facturación electrónica (SIFEN)
+- `lib/sifen/pos-puente.ts` es el único punto de contacto entre el POS y el motor; desde la UI, `lib/sifen-api.ts`
+  (nunca escribir directo en las tablas del esquema `sifen`)
+- En desarrollo, siempre `SIFEN_SIMULADO=true` en `.env`: nunca enviar a SIFEN real desde una PC de desarrollo
+- `SIFEN_CLAVE_CIFRADO`, el `.p12` y `datos/` son secretos: nunca al repositorio
+- Guía: `docs/SIFEN.md`
 
 ### Testing/Validación
-- No hay tests configurados actualmente (agregable cuando sea necesario)
+- Mínimo después de cada cambio: `tsc` y `corepack pnpm test`; si se tocó `lib/sifen`, también `sifen:tipos` y
+  `sifen:prueba`; si se tocó una pantalla, `corepack pnpm test:e2e`
 - Validar cambios en `localhost:3000` durante desarrollo
-- Revisar tipos con TypeScript antes de compilar
-
-### CSS y Styling
-- Usar Tailwind CSS utilities
-- Módulos CSS solo para estilos complejos o scoped
-- Mantener variables CSS en globals.css si es necesario
-
-## 🔄 Modelo de Datos
-
-### Tipos Principales (en `lib/pos-types.ts`)
-- Product: Productos farmacéuticos
-- Transaction: Transacciones/Ventas
-- Billing: Información de facturación
-
-### Datos Demo
-- Ubicados en `lib/pos-data.ts`
-- Usados para populación de UI
-- Preparados para ser reemplazados por datos reales
 
 ## 📌 Consideraciones Importantes
 
-1. **Modelo Gratuito:** Se usará para desarrollo, posible limitación en capacidades avanzadas
-2. **Sin Base de Datos:** Actualmente usa datos hardcoded (demo)
-3. **Sin Backend:** Será necesario agregar API/servidor cuando se requiera persistencia
-4. **Sin Autenticación:** Implementar después de definir requisitos de seguridad
-5. **Responsive First:** Diseñado con mobile-first approach
+1. **Modelo Gratuito:** se usará para desarrollo; seguir `SPEC_TECNICO.md` tarea por tarea
+2. **Base de datos:** solo tocar la base `farmacia`; para pruebas, bases temporales `*_test` que los corredores crean
+   y borran solos. No tocar otras bases del servidor. La base `farmacia` tiene los datos de prueba (2026-12-23, a pedido
+   del usuario): SIFEN simulado con la empresa de prueba, usuarios `admin` y `demo_<rol>`, y la semilla demo. Lo que se
+   vende ahí queda para siempre (kardex, libro, bitácora): para la operación real hay que recrear la base
+3. **Seguridad:** todo `/api` exige sesión y permiso; además, solo se aceptan pedidos de `localhost` o de los hosts de
+   `SIFEN_HOSTS_PERMITIDOS` (hace falta para usar el POS desde otras PC de la red)
+4. **Despliegue:** la cola SIFEN y el conciliador necesitan un proceso Node permanente (`next start`), no hosting
+   serverless. Publicado en AWS Amplify (GitHub `gladiador2/Farmacia`, rama `main`) con PostgreSQL en Neon: ver
+   `DEPLOYMENT.md` y sus limitaciones
+5. **Git:** no hacer commit si el usuario no lo pide; mensajes en español, en imperativo
 
 ## 🎨 Convenciones de Nomenclatura
 
@@ -121,18 +160,118 @@ pnpm start    # Iniciar servidor de producción
 - Archivos de datos: `*-data.ts`
 - Archivos de tipos: `*-types.ts`
 - Módulos de CSS: `*.module.css`
-
-## 🔗 Próximos Pasos Recomendados
-
-1. Definir modelos de datos finales
-2. Crear tipos TypeScript completos
-3. Implementar lógica de negocio básica
-4. Agregar componentes interactivos faltantes
-5. Integrar con backend/API (cuando esté listo)
-6. Implementar autenticación y autorización
-7. Agregar persistencia de datos
+- Pruebas: `*.test.ts` junto al módulo; E2E en `tests/e2e/*.spec.ts`
 
 ---
 
-**Última actualización:** 2026-12-18  
+**Última actualización:** 2026-12-22  
 **Versión del Stack:** Next.js 16.4.6, React 19, TypeScript 5.7.3
+
+## Progreso de SPEC_TECNICO (T01–T56 hechos)
+
+- T01: `db/pos/0001_base.sql` + `scripts/pos-migrar.mjs`.
+- T02: `scripts/pos-pruebas.mjs` + `lib/pos/pruebas/migraciones.test.ts`.
+- T03: `lib/pos/{db,errores,respuesta,fechas}.ts` + pruebas.
+- T04: `lib/pos/{ajustes,bitacora}.ts` + `ajustes.test.ts`.
+- T05: `db/pos/0002_seguridad.sql`.
+- T06: `db/pos/0003_permisos_iniciales.sql`, `lib/auth/catalogo-permisos.ts` (+`catalogo-permisos.test.ts`), I-MIG-02 en `migraciones.test.ts`.
+- T07: `lib/auth/claves.ts` (+`claves.test.ts`).
+- T08: `lib/auth/usuarios.ts` (+`usuarios.test.ts`), `lib/pos/pruebas/fixtures.ts`.
+- T09: `lib/auth/{sesiones,sesiones-reglas,cookies,limite-intentos}.ts` + pruebas (U-AUTH-03/04, I-SES-01..04).
+- T10: `lib/auth/guardas.ts` (+`guardas.test.ts`, I-ACC-02).
+- T11: `lib/auth/rutas.ts` (+`rutas.test.ts`) y `app/api/auth/{login,logout,sesion,sesion/renovar,cambiar-clave}/route.ts`.
+- T12: `scripts/pos-crear-admin.mjs` (`pos:crear-admin`).
+- T13: sesión y permisos en el motor (`lib/sifen/{http/express,seguridad/*,rutas/index}.ts`, `app/api/sifen/[...ruta]/route.ts`), `lib/sifen/pruebas/configurar.ts`; `sifen:prueba` desde template0 con usuarios de prueba.
+- T14: rutas viejas protegidas con `conPermiso`; `lib/pos/pruebas/matriz-acceso.test.ts` (I-ACC-01, se amplía con cada ruta).
+- T15: `proxy.ts`, `app/login/page.tsx`, `components/pos-login-form.tsx`, `lib/api-cliente.ts`, `app/page.tsx` con sesión.
+- T16: `components/pos-{sesion-provider,requiere-permiso}.tsx`; navegación por permisos, usuario real y «Salir».
+- T17: usuarios y roles (`lib/auth/usuarios.ts`, `lib/auth/rutas.ts`, `app/api/{usuarios,roles}/**`, `components/pos-usuarios.tsx`).
+- T18: `db/pos/0004_catalogo.sql` (ya aplicada; idéntica a la spec).
+- T19: `lib/catalogo/{esquemas,articulos}.ts` + prueba; `datosArticulo` en fixtures; `traducirErrorPg` con 23505 y 23514 de triggers.
+- T20: `lib/catalogo/busqueda.ts` + prueba (U-BUS-01).
+- T21: `lib/catalogo/rutas.ts`, `app/api/articulos/**`, tipos `ArticuloCatalogo` en `lib/pos-types.ts`, `lib/pos/http.ts`.
+- T22: `components/pos-articulo-form.tsx`; `ProductManager` sobre `/api/articulos` (sin JSON ni lotes en el formulario).
+- T23: `db/pos/0005_inventario.sql` (ya aplicada; idéntica a la spec); I-MIG-03 en `migraciones.test.ts`, I-INV-02 en `lib/inventario/movimientos.test.ts`.
+- T24: `lib/inventario/{lotes,movimientos}.ts` + pruebas (I-INV-01/02, I-LIB-01..03); `lib/farmacia/fefo.ts` (funciones puras; sus pruebas U-FEFO van en T37).
+- T25: `lib/farmacia/vencimientos.ts` + prueba (U-VTO-*).
+- T26: `lib/{inventario,farmacia}/rutas.ts`, `lib/farmacia/alertas.ts`, `app/api/{lotes,inventario,farmacia/alertas}/**`.
+- T27: `components/pos-{ingreso-mercaderia,alertas-vencimiento,kardex}.tsx`, `db/pos/semillas/demo.sql`, `scripts/pos-semilla-demo.mjs` (`pos:semilla-demo`).
+- T28: `lib/comprobantes/impuestos.ts` + prueba (U-IVA-01..04), port de karu.
+- T29: motor ADAPTADO (`domain/esquemas.ts`, `completado/documento.ts`: lote, vencimiento, ivaTipo, ivaBase); I-SIF-01 en `flujo-completo.test.ts`. Problema conocido de xmlgen con gravado parcial + redondeo SEDECO (ver `lib/sifen/LEEME.md`).
+- T30: `lib/sifen/pos-puente.ts` + `pos-puente.test.ts`; `configurarSifenPrueba` en `lib/sifen/pruebas/configurar.ts`.
+- T31: `lib/comprobantes/plantillas.ts` + prueba (versiones inmutables, logos archivados).
+- T32: `lib/comprobantes/ticket.ts`, `fixtures/ticket-interno.json` + prueba (U-TCK-01..04).
+- T33: `lib/comprobantes/rutas.ts`, `app/api/comprobantes/**`, `components/pos-{ticket-preview,comprobantes-config}.tsx`.
+- T34: `lib/comprobantes/kude-historico.ts` + prueba.
+- T35: `components/pos-sifen-settings.tsx`, funciones de configuración en `lib/sifen-api.ts`, `lib/pos/rutas.ts` + `app/api/ajustes` (no estaba asignada a ninguna tarea).
+- T36: `db/pos/0007_ventas.sql` (ya estaba aplicada).
+- T37: `lib/farmacia/fefo.test.ts` (U-FEFO-01..09).
+- T38: `lib/farmacia/recetas.ts` + prueba (U-REC-01..06).
+- T39: `lib/auth/autorizaciones.ts` + prueba (I-AUT-01/02), `POST /api/autorizaciones`; `comprobarCredenciales` sale de `entrar` en `lib/auth/sesiones.ts`.
+- T40: `lib/ventas/{esquemas,documento-sifen}.ts` + prueba (U-DOC-01).
+- T41–T42: `lib/ventas/{preparar-venta,crear-venta,consultas,rutas}.ts`, `app/api/ventas/**` + `crear-venta.test.ts` (I-VEN-01..10). Un parcialmente gravado con `emision.redondeoSedeco` → ESTADO_NO_PERMITE (problema de xmlgen).
+- T43: `lib/ventas/concurrencia.test.ts` (I-CON-01..05).
+- T44–T45: `lib/ventas/carrito.ts` (+prueba), `components/pos-{venta,lote-combobox,receta-dialog,autorizacion-dialog}.tsx`; la sección «Punto de venta» de `pos-workspace.tsx` es `PosVenta` (sin `/api/products` ni `finishSale`).
+- T46: `lib/ventas/{anular-venta,conciliar}.ts` + prueba (I-ANU-01..04); el conciliador arranca en `instrumentation.ts`.
+- T47: `lib/ventas/devoluciones.ts` + prueba (I-DEV-01/02, I-CON-06); `app/api/ventas/[id]/{anular,devoluciones}`, `app/api/devoluciones/[id]/reintentar`.
+- T48: `components/pos-{ventas-historial,devolucion-dialog}.tsx`; la sección «Ventas» (id `documents`, permiso `ventas.ver`) es el historial; `billing-dashboard.tsx` lista con `listarDocumentos()` y el mapa de PLAN 8.3 (grupo `annulled` nuevo en su CSS). La interfaz ya no usa `/api/sifens` (retirarla es T56).
+- T49: `lib/farmacia/libro.ts` + prueba (U-LIB-01/02, I-LIB-04..07); `app/api/farmacia/libro/{,exportar,verificar}` (permiso `farmacia.controlados.auditar`). `GET /api/farmacia/libro` devuelve `{ articulos, libro }` (libro null sin `articuloId`); CSV con BOM, `;`, CRLF y textos tipo fórmula con `'` delante.
+- T50: `components/pos-{libro-controlados,bitacora}.tsx` (secciones `libro` y `bitacora` del menú); `listarBitacora` en `lib/pos/bitacora.ts` (+`bitacora.test.ts`), `GET /api/bitacora` (`auditoria.ver`; `accion` exacta o grupo, `usuarioId`, `desde`, `hasta`, `fallidas=1`, `pagina`). «Verificar» da íntegro con la semilla demo (probado en una base `_test`).
+- T51: `@playwright/test` (dev), `playwright.config.ts` (channel chrome, puerto 3200, se niega sin base `*_test`), `scripts/pos-e2e.mjs` (`test:e2e`; `-- --sin-compilar` reusa `.next-e2e`; otras opciones o filtros van a Playwright), `tests/e2e/{preparar-base,utils,humo.spec}.ts`; `next.config.mjs` con `distDir: NEXT_DIST_DIR`. Usuarios E2E `e2e_<rol>` (administrador, regente, cajero, auxiliar, auditor) + semilla demo + SIFEN simulado. Quien tiene `ventas.crear` entra al punto de venta.
+- T52: `tests/e2e/{acceso,permisos-api,venta-fefo,cambio-lote,controlados,anulacion-devolucion,comprobantes,concurrencia}.spec.ts` (13 pruebas, ~1 min). `utils.ts`: `test` propio que da a cada prueba su X-Forwarded-For (el login limita 30 intentos/15 min por IP), `crearArticulo` (artículo y lotes propios por SQL: cada spec no depende del stock de otro; solo venta-fefo usa el Paracetamol y controlados el Clonazepam de la semilla), `apiComo(rol)`, pasos de venta. Usuario extra `e2e_bloqueo` (cajero) para el bloqueo por intentos. Arreglos que salieron del E2E: `lib/api-cliente.ts` ya no cierra la sesión con el 401 de una clave mal escrita en `/api/autorizaciones` o `/api/auth/cambiar-clave` (antes, una clave mal del regente sacaba al cajero y vaciaba el carrito); `refrescarArticulos` conserva el número del lote agotado en el aviso. El cajero ve «Factura electrónica» en solo lectura (tiene `facturacion_electronica.ver`): E2E-ACC-03 comprueba que no la puede editar.
+- T53: `lib/pos/pruebas/rutas-protegidas.test.ts` (I-ACC-03: cada `app/api/**/route.ts` solo reexporta de `lib/<módulo>/rutas.ts`; todo `export const` de un rutas.ts es `conPermiso('regla', …)`; `'publica'` solo en `auth/login` y `auth/sesion`; las rutas viejas, con `conPermiso` en su archivo hasta T56 (lista `RUTAS_VIEJAS`); cada ruta de `lib/sifen/rutas/*.ts` empieza con `requerirCapacidad`, salvo `GET /salud`) y `lib/pos/pruebas/sql-calificado.test.ts` (después de FROM/JOIN/INTO/UPDATE/TABLE en literales SQL de `lib/{pos,auth,catalogo,inventario,farmacia,comprobantes,ventas}` va `pos.`/`sifen.`, una subconsulta, un CTE del mismo literal o una función de tabla conocida; una interpolación `${…}` como tabla no pasa). Las dos traen casos que tienen que marcar, para que el analizador no pase vacío.
+- T54: documentación: `docs/FARMACIA.md` (nuevo: operación, roles, lotes, FEFO, recetas, controlados, anulación, ajustes), `docs/SIFEN.md` (§1–4 con la venta y el puente, §4.1 `lote`/`vencimiento`/`ivaTipo`, §9 seguridad con sesión y permisos), `DB-CONNECTION.md` (esquema `pos`), `CONTEXT.md` (§9 estado), `PLAN.md` (fases 8–11 → SPEC, hechas), `.env.example` (`SIFEN_HOSTS_PERMITIDOS`) y este archivo.
+- T55: revisión final (2026-12-22): `tsc`, `test` 196/196, `sifen:tipos`, `sifen:prueba` 15/15, `sifen:prueba:next` 15/15, `sifen:verificar-parches`, `sifen:comparar-origen` (79 al día) y `test:e2e` 13/13. Se borró la base sobrante `farmacia_login_test` (de una prueba manual) y `scripts/_tmp_base.mjs`; `fenix_pos_test` y `odontoflow_test` son de otros proyectos.
+- Después de T55 (2026-12-23), pendientes fuera de la spec:
+  - `components/pos-ajustes.tsx` (sección «Ajustes del POS», `ajustes.editar`): los ajustes de SPEC 4.8 salvo `ventas.emitirFactura` y `comprobantes.impresionFactura`, y, con `facturacion_electronica.configurar`, la seguridad del motor (`cambiarSeguridad` en `lib/sifen-api.ts`). `PUT /api/ajustes` valida todas las claves antes y las guarda en una transacción (`escribirAjustes`).
+  - Descuento por línea en la venta: `aplicarDescuento`/`descuentoMaximo` en `lib/ventas/carrito.ts`, botón «Descuento» (solo con `ventas.descuento`, monto por unidad con `window.prompt`) y renglón «Descuentos» en los totales.
+  - `tests/e2e/ajustes-descuentos.spec.ts` (E2E-AJU-01, E2E-DES-01: la factura con descuento la aprueba el simulador).
+  - Precio de lista (descuento predeterminado de las farmacias): `db/pos/0008_precio_lista.sql` (aplicada en `farmacia`) agrega `presentaciones.precio_lista` (> `precio`, o NULL) y `venta_items.descuento_lista`. `precio` sigue siendo lo que se cobra. `prepararVenta` pone `precioUnitario = precio_lista` y `descuento = (precio_lista − precio) + manual`; el predeterminado no pide `ventas.descuento` ni cuenta para el tope, que se mide sobre `precio`. El pedido del navegador solo manda el manual. Carrito: `precioListaLinea`, `descuentoListaLinea`, `descuentoLinea`, `descuentosCarrito`. Ticket: renglón «Precio … - Desc. … c/u» por ítem y «Subtotal» antes de «Descuento». La NC acredita el precio efectivo (el motor ya restaba el descuento). Pruebas: I-VEN-11, U-TCK-05, carrito, `tests/e2e/precio-lista.spec.ts` (E2E-PLI-01).
+  - Revisión visual por capturas (venta, cobro, resultado, historial, detalle, devolución, libro, bitácora, ajustes, kardex, alertas, facturación). Se corrigieron: el encabezado y la barra lateral mostraban «COMERCIAL SAN MIGUEL», «Sucursal Centro», «SIFEN conectado» y «Conector SIFEN activo» fijos de la maqueta (ahora salen del emisor, del establecimiento por defecto y del estado real: sin configurar / simulado / pruebas / producción); `textoFaltante` para los faltantes de la configuración; inputs sin estilo en `.cardSelectLabel` y tablas; la columna «Devolver» cortada; `.rowAction` con texto se pisaba; «0 M» en el gráfico de facturación (`montoCorto`). Falta que una persona las use en el mostrador.
+- `lib/sifen/pos-puente.ts` suma `resumenDocumento`, `xmlFirmadoDe`, `detalleDocumento` y `resumenesBreves`.
+- `corepack pnpm test <palabra…>` corre solo los archivos de prueba cuya ruta contiene alguna palabra (p. ej. `test ventas`).
+- Bloqueos: tomar el `FOR UPDATE` en una sentencia y leer lo demás en otra; en READ COMMITTED las subconsultas de la sentencia que esperó el bloqueo no ven lo confirmado mientras tanto.
+- T56 (2026-12-23, con el visto bueno del usuario: «lo que tengas pendiente terminalo»): se borraron `lib/{db,db-types,pos-data,billing-demo-data}.ts`, `app/api/{products,kardex,purchases,sifens}`, `db/{schema,seed,reset-and-seed}.sql`, los tipos viejos de `lib/pos-types.ts` (`Product`, `CartItem`, `KardexEntry`, `PurchaseEntry`, `SifenDocument`…) y `RUTAS_VIEJAS` de `rutas-protegidas.test.ts`; en `farmacia`, `DROP TABLE public.producto, lote, kardex_entry, purchase_entry, sifen_document`. Respaldo (tablas con `pg_dump` y archivos) en `datos/respaldos/t56-2026-12-23/` (ignorado por git; `tsconfig.json` excluye `datos`). Antes se cargaron los datos de prueba en `farmacia` con el nuevo `scripts/pos-datos-prueba.mjs` (`pos:datos-prueba`); el Ibuprofeno de la semilla trae precio de lista. Verificado: `tsc`, `test` 200/200, `build`, `test:e2e` 16/16.
+
+## Diseño de la interfaz (2026-12-24)
+
+Pedido del usuario: «aun le falta mucho diseño frontend empezando por el login… que sea un diseño configurable».
+
+- **Sistema de diseño en `app/globals.css`**: todo el color, el espaciado, el redondeo y la tipografía salen de
+  variables CSS calculadas con `oklch()` a partir de tres números por tema (`--tono`, `--croma`, `--acento-l`).
+  Atributos en `<html>`: `data-tema` (bosque, oceano, indigo, violeta, arcilla, pizarra), `data-apariencia`
+  (claro/oscuro, con el «automático» ya resuelto), `data-densidad`, `data-escala` (90/100/110/125 %, con `zoom`),
+  `data-bordes`, `data-tipografia` y `data-contraste`. `[data-tema]` está en la lista de selectores de los dos
+  modos para que un subárbol con su propio tema (las muestras del panel) recalcule la paleta.
+- `components/pos-workspace.module.css` y `billing-dashboard.module.css` se migraron de 366 colores literales a
+  esas variables, clasificando cada color por luminosidad/croma/tono (neutro → superficie/borde/texto; verde de
+  marca → acento; rojo/ámbar/azul… → peligro/aviso/info/tintes). También los `border-radius`. De ahí salen gratis
+  el modo oscuro y los seis temas. `lib/pos/pruebas/estilos-tokens.test.ts` (U-EST-01) impide que vuelva a
+  colarse un color literal en un `*.module.css`.
+- **`lib/apariencia.ts`**: tipos, valores por defecto, normalización, atributos y el guion que corre antes de
+  pintar (sin parpadeo). `components/pos-apariencia-provider.tsx` guarda la elección de la terminal en
+  `localStorage`; el servidor manda la de la farmacia (ajustes `apariencia.*`, leídos en `app/layout.tsx` y en las
+  dos páginas con `lib/pos/apariencia-servidor.ts`). «Guardar para la farmacia» escribe esos ajustes con
+  `PUT /api/ajustes` (`ajustes.editar`): no hizo falta ninguna ruta nueva ni migración (`pos.ajustes` es clave/valor).
+- **Login rehecho** (`components/pos-login-form.tsx` + `pos-login.module.css`): dos paneles (marca con el nombre
+  del emisor —`lib/pos/negocio.ts`, una consulta— y tarjeta de ingreso), campos con icono, ver/ocultar la clave,
+  aviso de Bloq Mayús, errores con icono, requisitos y fuerza de la clave en el cambio obligatorio, recuerda el
+  último usuario, y atajos de modo y tamaño. Una sola columna debajo de 880 px.
+- Arreglos de diseño que salieron de las capturas: el menú lateral encogido no tenía nombre accesible (ahora
+  `aria-label`), barra lateral con desplazamiento propio, `.switchLabel` escondía 11 casillas que no tenían riel
+  (ahora `:has()` decide), campos de `.fieldLabel` sin estilo (usuarios, bitácora, compras), el selector de lote se
+  cortaba en pantallas angostas (va en su propio renglón del carrito), botones de presentación con precio alineado,
+  cabeceras de panel propias (`.panelTitulo`), franjas de vencimiento por color, condición de venta por color,
+  «Descuento» con aspecto de botón, y modo claro/oscuro en la barra superior.
+- **`corepack pnpm capturas`** (`scripts/pos-capturas.mjs`, `playwright.capturas.config.ts`,
+  `tests/capturas/pantallas.captura.ts`): base temporal propia, 6 resoluciones (1920, 1440, 1366, 1024, 768, 390) y
+  6 variantes de apariencia, más una captura con `media: print`. Las imágenes van a `datos/capturas/` (ignorado).
+- Imprimir estaba roto desde la maqueta: `@media print` escondía por `display` a todos los hijos de `.appShell`, y
+  la vista previa del ticket cuelga de `.mainLayout` (hoja en blanco). Ahora manda `.ticket-preview` y `@media print`
+  de `globals.css` fuerza negro sobre blanco y `zoom: 1`, aunque la terminal esté en oscuro o en 125 %.
+- Dos fallas que salieron de la última ronda de capturas: con `zoom`, `100vh` sigue midiendo la pantalla sin
+  escalar, así que el modal de cobro se salía en tamaño 125 % → token `--alto-ventana: calc(100dvh /
+  var(--escala-num))` y nada de `100vh`/`100dvh` en los módulos; y los botones de presentación cortaban el nombre
+  en tablet y celular → `@container (max-width: 212px)` sobre `.productCard` baja el precio a su propio renglón.
+- Pruebas: `tests/e2e/apariencia.spec.ts` (E2E-APA-01/02) y U-EST-01/02. Verificado: `tsc`, `test` 210/210,
+  `test:e2e` 18/18, `build` (lo corre `capturas`).

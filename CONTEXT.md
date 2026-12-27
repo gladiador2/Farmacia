@@ -1,14 +1,14 @@
 # CONTEXT — Farmacia POS (NEXO POS)
 
-Este archivo consolida el contexto del proyecto (stack, estructura, estado real vs. maqueta, inconsistencias y próximos pasos). **No reemplaza a `CLAUDE.md`** (ese sigue siendo el archivo de instrucciones del proyecto y no fue modificado).
+Este archivo consolida el contexto del proyecto (stack, estructura, estado real vs. maqueta, inconsistencias y próximos pasos). **No reemplaza a `CLAUDE.md`** (ese sigue siendo el archivo de instrucciones del proyecto).
 
 ## 1. Qué es
 
 Export de una plantilla **v0.app** ("my-project") para un **Sistema de Punto de Venta (POS)** de una farmacia, con facturación electrónica tipo SIFEN (contexto: Paraguay: CDC, KuDe, RUC, guaraníes).
 
 - Stack: Next.js 16.4.6, React 19, TypeScript 5.7.3 (strict), Tailwind CSS 4.3.3, pnpm 12.3.4, shadcn / Base UI, `lucide-react`, `@vercel/analytics`.
-- No es un repo git.
-- No hay `app/api`, ni rutas de servidor, ni middleware, ni autenticación, ni base de datos.
+- Secciones 2 a 6: estado de la plantilla original, como registro histórico. El estado actual (usuarios y permisos,
+  catálogo con lotes, venta con FEFO y factura electrónica, controlados, comprobantes y pruebas) está en la sección 9.
 
 ## 2. Estructura del proyecto
 
@@ -71,7 +71,58 @@ Código que lo declara explícitamente: "No hay persistencia ni base de datos", 
 ## 7. Base de datos local (PostgreSQL)
 
 - Servidor local: PostgreSQL 17.5 en `localhost:5432`.
-- Credenciales de conexión: usuario `postgres`, contraseña `toor`.
-- Base principal creada: `farmacia` (vacía).
-- **Regla:** solo tocar la base principal `farmacia` y, para pruebas, bases copias temporales con `CREATE DATABASE <nombre>_test TEMPLATE farmacia;`. Eliminar la copia con `DROP DATABASE <nombre>_test;` cuando las pruebas terminen.
+- Credenciales de conexión: usuario `postgres`, contraseña la de `.env` (no se sube al repo).
+- Base principal: `farmacia`. Tablas del POS en el esquema `pos` (migraciones `db/pos/`, `corepack pnpm pos:migrar`);
+  facturación electrónica y usuarios en el esquema `sifen` (migraciones `db/sifen/`, `corepack pnpm sifen:migrar`,
+  que va primero). Las tablas de la maqueta de `public` se retiraron en la T56 (respaldo en
+  `datos/respaldos/t56-2026-12-23/`). Detalle en [DB-CONNECTION.md](./DB-CONNECTION.md).
+- Estado de la base `farmacia` (2026-12-23): esquemas `pos` (0001–0008) y `sifen` migrados, con los datos de prueba
+  (`corepack pnpm pos:datos-prueba`): SIFEN simulado con la empresa de prueba (RUC 80069563-1), usuarios `admin` y
+  `demo_regente`, `demo_cajero`, `demo_auxiliar`, `demo_auditor` (clave temporal) y la semilla demo (6 artículos,
+  11 lotes). Lo que se registra ahí no se borra: para la operación real hay que recrear la base.
+- **Regla:** solo tocar la base principal `farmacia` y, para pruebas, bases temporales `*_test`. Los corredores de
+  pruebas (`test`, `test:e2e`, `sifen:prueba`) las crean desde `template0` y las borran al terminar.
 - No tocar las demás bases de datos (p. ej., `karu_db`, `backend`, etc.).
+
+## 8. Facturación electrónica SIFEN (2026-12-20)
+
+- Motor completo copiado del sistema de facturación **BackendApp** (`C:\Users\jukyl\Desktop\proyectos\BackendApp`,
+  commit `0dc913c`) en `lib/sifen/`: configuración del emisor, establecimientos, puntos de expedición, timbrados, CSC,
+  certificados, numeraciones, emisión con firma y QR, cola de envío, lotes, cancelación, inutilización, nominación,
+  notas de crédito, KuDE en PDF y simulador de SIFEN.
+- API en `/api/sifen/*` (las mismas rutas que BackendApp sirve en `/api/v1`), con la sesión del POS y un permiso por
+  capacidad. La cola de envío y el conciliador de ventas los arranca `instrumentation.ts` al iniciar el servidor.
+  Cliente tipado para la UI: `lib/sifen-api.ts`.
+- En desarrollo se usa el simulador (`SIFEN_SIMULADO=true` en `.env`): nada sale de la PC.
+- Conectado a la venta por `lib/sifen/pos-puente.ts` (único punto de contacto): cobrar emite la factura en la misma
+  transacción; anular cancela o inutiliza; devolver emite la nota de crédito (nominando antes si hace falta). El motor
+  se ADAPTÓ para aceptar `lote`, `vencimiento`, `ivaTipo` e `ivaBase` por ítem.
+- Guías: [docs/SIFEN.md](./docs/SIFEN.md) (uso y API) y [lib/sifen/LEEME.md](./lib/sifen/LEEME.md) (mantenimiento y
+  cómo traer cambios de BackendApp).
+
+## 9. Estado actual (2026-12-22): SPEC_TECNICO.md
+
+`SPEC_TECNICO.md` reemplazó las fases 8 a 11 de `PLAN.md` con 56 tareas (T01–T56). Están hechas todas, incluida la
+T56 (retiro de lo viejo, 2026-12-23).
+
+| Área | Código | Notas |
+|---|---|---|
+| Seguridad | `lib/auth/`, `proxy.ts`, `app/login/`, `components/pos-{login-form,sesion-provider,requiere-permiso,usuarios}.tsx` | 23 permisos, 5 roles (administrador, regente, cajero, auxiliar, auditor) y excepciones por usuario; sesión en cookie con expiración por inactividad; cada ruta envuelta en `conPermiso`; autorizaciones del regente en el mostrador |
+| Catálogo | `lib/catalogo/`, `components/pos-articulo-form.tsx` | Artículos con principios activos, presentaciones con factor, códigos de barra, condición de venta, controlados, cadena de frío, IVA por ítem; búsqueda rápida |
+| Inventario | `lib/inventario/`, `components/pos-{ingreso-mercaderia,kardex,alertas-vencimiento}.tsx` | Stock por lote solo por `pos.registrar_movimiento`; estados de lote; alertas 90/60/30 |
+| Venta | `lib/ventas/`, `lib/farmacia/{fefo,recetas}.ts`, `components/pos-{venta,lote-combobox,receta-dialog,autorizacion-dialog}.tsx` | FEFO con selector de lote, cambio de lote con motivo y autorización, recetas, idempotencia, concurrencia entre cajas |
+| Anulación y devolución | `lib/ventas/{anular-venta,devoluciones,conciliar}.ts`, `components/pos-{ventas-historial,devolucion-dialog}.tsx` | Reversión exacta al mismo lote; saga de nota de crédito; conciliador cada 60 s |
+| Controlados | `lib/farmacia/libro.ts`, `components/pos-libro-controlados.tsx` | Libro con hash encadenado, exportar CSV, verificar |
+| Comprobantes | `lib/comprobantes/`, `components/pos-{comprobantes-config,ticket-preview}.tsx` | Plantillas versionadas; reimpresión fiel; KuDE histórico |
+| Auditoría | `lib/pos/bitacora.ts`, `components/pos-bitacora.tsx` | Bitácora que no se borra |
+| Pruebas | `lib/**/*.test.ts`, `tests/e2e/` | `corepack pnpm test` (200) y `corepack pnpm test:e2e` (16, Playwright con el Chrome del sistema) |
+
+Lo que queda:
+
+- Las pantallas las recorre el E2E y tuvieron una revisión visual por capturas (2026-12-23); falta que el personal de
+  la farmacia las use en el mostrador.
+- Las reglas de recetas y controlados deben validarse con el regente y la normativa de la DNVS antes de producción.
+- Fase 12 de `PLAN.md`: certificado real, SIFEN de pruebas y producción.
+
+Guías: [docs/FARMACIA.md](./docs/FARMACIA.md) (operación), [docs/SIFEN.md](./docs/SIFEN.md) (facturación) y
+[DB-CONNECTION.md](./DB-CONNECTION.md) (base de datos).

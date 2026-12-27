@@ -1,0 +1,261 @@
+// Ayudantes de las pruebas E2E: usuarios de prueba, entrar por la interfaz o por la API, SQL sobre la base *_test
+// (artículos propios de cada prueba y «viajar en el tiempo», SPEC 10.1 «Reloj») y pasos comunes de la venta.
+import { readFileSync } from 'node:fs'
+import { test as base, expect, request } from '@playwright/test'
+import type { APIRequestContext, Browser, BrowserContext, Locator, Page, TestInfo } from '@playwright/test'
+import pg from 'pg'
+import type { ClaveE2E, RolE2E, UsuarioE2E } from './preparar-base.ts'
+
+export type { ClaveE2E, RolE2E, UsuarioE2E }
+export { expect }
+
+interface DatosE2E {
+    base: string
+    usuarios: Record<ClaveE2E, UsuarioE2E>
+}
+
+let datos: DatosE2E | null = null
+
+function leerDatos(): DatosE2E {
+    if (datos) return datos
+    const archivo = process.env.E2E_DATOS
+    if (!archivo) throw new Error('Falta E2E_DATOS: correr con corepack pnpm test:e2e')
+    datos = JSON.parse(readFileSync(archivo, 'utf8')) as DatosE2E
+    return datos
+}
+
+export function usuario(clave: ClaveE2E): UsuarioE2E {
+    return leerDatos().usuarios[clave]
+}
+
+/**
+ * El login limita 30 intentos cada 15 min por IP (lib/auth/limite-intentos.ts), y la IP sale de X-Forwarded-For.
+ * Cada prueba usa su propia «IP» para que la corrida completa no choque con ese límite ni una prueba con otra.
+ */
+function ipDePrueba(info: TestInfo, sufijo = ''): string {
+    return `e2e-${info.testId}${sufijo}`.slice(0, 64)
+}
+
+export const test = base.extend({
+    extraHTTPHeaders: async ({}, use, testInfo) => {
+        await use({ 'x-forwarded-for': ipDePrueba(testInfo) })
+    },
+})
+
+function urlBase(): string {
+    const u = test.info().project.use.baseURL
+    if (!u) throw new Error('playwright.config.ts no define baseURL')
+    return u
+}
+
+/** Otro navegador (contexto aislado, otras cookies) con las mismas opciones que el de la prueba. */
+export async function otroNavegador(browser: Browser, sufijo: string): Promise<BrowserContext> {
+    return browser.newContext({
+        baseURL: urlBase(),
+        locale: 'es-PY',
+        timezoneId: 'America/Asuncion',
+        extraHTTPHeaders: { 'x-forwarded-for': ipDePrueba(test.info(), `-${sufijo}`) },
+    })
+}
+
+/** Entra por el formulario de /login y espera a salir de él. */
+export async function entrar(page: Page, clave: ClaveE2E): Promise<UsuarioE2E> {
+    const u = usuario(clave)
+    await page.goto('/login')
+    await page.getByLabel('Usuario').fill(u.usuario)
+    await page.getByLabel('Clave').fill(u.clave)
+    await page.getByRole('button', { name: 'Ingresar' }).click()
+    await expect(page).not.toHaveURL(/\/login/)
+    return u
+}
+
+/** Cliente de la API con su propia cookie (null: sin sesión). Cerrarlo con dispose() al terminar. */
+export async function apiComo(clave: ClaveE2E | null): Promise<APIRequestContext> {
+    const ctx = await request.newContext({ baseURL: urlBase(), extraHTTPHeaders: { 'x-forwarded-for': ipDePrueba(test.info(), '-api') } })
+    if (clave) {
+        const u = usuario(clave)
+        const r = await ctx.post('/api/auth/login', { data: { usuario: u.usuario, clave: u.clave } })
+        expect(r.status(), await r.text()).toBe(200)
+    }
+    return ctx
+}
+
+/** Dato de una respuesta { ok: true, data } de la API del POS. */
+export async function datoDe<T>(r: { ok(): boolean; status(): number; json(): Promise<unknown>; text(): Promise<string> }): Promise<T> {
+    expect(r.ok(), `HTTP ${r.status()}: ${await r.text()}`).toBe(true)
+    return ((await r.json()) as { data: T }).data
+}
+
+/** SQL parametrizado sobre la base de prueba. Se niega si DATABASE_URL no apunta a una base *_test. */
+export async function consultarBase<T extends Record<string, unknown> = Record<string, unknown>>(sql: string, params: unknown[] = []): Promise<T[]> {
+    const url = process.env.DATABASE_URL ?? ''
+    if (!new URL(url).pathname.endsWith('_test')) throw new Error('consultarBase solo trabaja sobre una base *_test')
+    const c = new pg.Client({ connectionString: url })
+    await c.connect()
+    try {
+        return (await c.query(sql, params)).rows as T[]
+    } finally {
+        await c.end()
+    }
+}
+
+export interface LoteNuevo {
+    numero: string
+    /** Días desde hoy hasta el vencimiento (negativo: vencido). */
+    diasVencimiento: number
+    saldo: number
+    /** Motivo: deja el lote en cuarentena. */
+    cuarentena?: string
+}
+
+export interface ArticuloNuevo {
+    sku: string
+    nombre: string
+    precio: number
+    /** Precio de lista (caja): mayor que `precio`. */
+    precioLista?: number
+    condicionVenta?: 'venta_libre' | 'bajo_receta'
+    lotes: LoteNuevo[]
+}
+
+export interface ArticuloCreado {
+    id: number
+    presentacionId: number
+    /** Id de cada lote por número. */
+    lotes: Record<string, number>
+}
+
+/**
+ * Artículo propio de una prueba (una presentación «Unidad», controla lote), con sus lotes abiertos por
+ * pos.registrar_movimiento como la semilla demo. Así cada spec no depende del stock que dejan los demás.
+ */
+export async function crearArticulo(a: ArticuloNuevo): Promise<ArticuloCreado> {
+    const url = process.env.DATABASE_URL ?? ''
+    if (!new URL(url).pathname.endsWith('_test')) throw new Error('crearArticulo solo trabaja sobre una base *_test')
+    const c = new pg.Client({ connectionString: url })
+    await c.connect()
+    try {
+        await c.query('BEGIN')
+        const { rows: [art] } = await c.query<{ id: number }>(
+            `INSERT INTO pos.articulos (sku, nombre_comercial, categoria, rubro, laboratorio, unidad_base, controla_lote, condicion_venta, stock_minimo, color, icono)
+             VALUES ($1, $2, 'Pruebas E2E', 'farmacia', 'Laboratorio E2E', 'unidad', true, $3, 0, 'mint', '◈') RETURNING id`,
+            [a.sku, a.nombre, a.condicionVenta ?? 'venta_libre']
+        )
+        const { rows: [pres] } = await c.query<{ id: number }>(
+            `INSERT INTO pos.presentaciones (articulo_id, nombre, factor, precio, precio_lista, codigo_item, es_base, orden)
+             VALUES ($1, 'Unidad', 1, $2, $3, $4, true, 1) RETURNING id`,
+            [art.id, a.precio, a.precioLista ?? null, `${a.sku}-UN`]
+        )
+        const lotes: Record<string, number> = {}
+        for (const l of a.lotes) {
+            const { rows: [lote] } = await c.query<{ id: number }>(
+                `INSERT INTO pos.lotes (articulo_id, numero, vencimiento, costo_unitario, recibido_en)
+                 VALUES ($1, $2, pos.hoy() + $3::int, 100, now() - interval '30 days') RETURNING id`,
+                [art.id, l.numero, l.diasVencimiento]
+            )
+            await c.query("SELECT pos.registrar_movimiento('apertura', $1, $2, $3)", [lote.id, l.saldo, usuario('administrador').id])
+            if (l.cuarentena) await c.query("UPDATE pos.lotes SET estado = 'cuarentena', motivo_estado = $2 WHERE id = $1", [lote.id, l.cuarentena])
+            lotes[l.numero] = lote.id
+        }
+        await c.query('COMMIT')
+        return { id: art.id, presentacionId: pres.id, lotes }
+    } catch (e) {
+        await c.query('ROLLBACK')
+        throw e
+    } finally {
+        await c.end()
+    }
+}
+
+export async function saldoLote(loteId: number): Promise<number> {
+    const [f] = await consultarBase<{ saldo: number }>('SELECT l.saldo FROM pos.lotes l WHERE l.id = $1', [loteId])
+    return f.saldo
+}
+
+export async function idLote(numero: string): Promise<number> {
+    const [f] = await consultarBase<{ id: number }>('SELECT l.id FROM pos.lotes l WHERE l.numero = $1', [numero])
+    if (!f) throw new Error(`No existe el lote ${numero}`)
+    return f.id
+}
+
+/** Botón del menú lateral. */
+export function menu(page: Page, nombre: string): Locator {
+    return page.getByRole('navigation', { name: 'Navegación principal' }).getByRole('button', { name: nombre, exact: true })
+}
+
+/** Busca en el punto de venta y agrega la presentación `veces` veces (cada clic suma 1 al lote FEFO). */
+export async function agregar(page: Page, busqueda: string, nombre: string, presentacion: string, veces = 1): Promise<void> {
+    await page.getByLabel('Buscar producto').fill(busqueda)
+    const boton = page.getByRole('button', { name: `Agregar ${nombre} ${presentacion}`, exact: true })
+    for (let i = 0; i < veces; i++) await boton.click()
+}
+
+export function selectorLote(page: Page, nombre: string): Locator {
+    return page.getByRole('combobox', { name: `Lote de ${nombre}` })
+}
+
+export function dialogoCobro(page: Page): Locator {
+    return page.getByRole('dialog', { name: 'Cobrar venta' })
+}
+
+export function dialogoResultado(page: Page): Locator {
+    return page.getByRole('dialog', { name: /^(Factura |Comprobante interno)/ })
+}
+
+/** Abre el cobro (con cliente opcional para la factura). */
+export async function abrirCobro(page: Page, cliente?: { ci: string; nombre: string }): Promise<Locator> {
+    await page.getByRole('button', { name: /^Cobrar/ }).click()
+    const d = dialogoCobro(page)
+    await expect(d).toBeVisible()
+    if (cliente) {
+        await d.getByLabel('Número', { exact: true }).fill(cliente.ci)
+        await d.getByLabel('Nombre o razón social').fill(cliente.nombre)
+    }
+    return d
+}
+
+/** Espera el comprobante de la venta y devuelve su número. */
+export async function ventaRegistrada(page: Page): Promise<number> {
+    const d = dialogoResultado(page)
+    await expect(d).toBeVisible({ timeout: 30_000 })
+    const m = /VENTA N° (\d+)/.exec((await d.textContent()) ?? '')
+    if (!m) throw new Error('El comprobante no muestra el número de venta')
+    return Number(m[1])
+}
+
+/** Abrir el cobro, confirmar y devolver el número de venta (venta sin receta ni autorizaciones). */
+export async function cobrar(page: Page, cliente?: { ci: string; nombre: string }): Promise<number> {
+    const d = await abrirCobro(page, cliente)
+    await d.getByRole('button', { name: 'Confirmar cobro' }).click()
+    return ventaRegistrada(page)
+}
+
+export async function cerrarResultado(page: Page): Promise<void> {
+    await dialogoResultado(page).getByRole('button', { name: 'Nueva venta' }).click()
+    await expect(dialogoResultado(page)).toBeHidden()
+}
+
+/** Va al historial y abre el detalle de la venta. */
+export async function abrirVenta(page: Page, id: number): Promise<Locator> {
+    await menu(page, 'Ventas').click()
+    await page.getByRole('button', { name: `Ver la venta ${id}`, exact: true }).click()
+    const d = page.getByRole('dialog', { name: `Venta N° ${id}` })
+    await expect(d.getByRole('table').first()).toBeVisible()
+    return d
+}
+
+interface VentaApi {
+    id: number
+    estado: string
+    documento: { estado: string; numero: string } | null
+    items: { id: number; cantidad: number; devuelto: number; numeroLote: string }[]
+}
+
+export async function ventaApi(api: APIRequestContext, id: number): Promise<VentaApi> {
+    return datoDe<VentaApi>(await api.get(`/api/ventas/${id}`))
+}
+
+/** Espera a que SIFEN (simulado) apruebe la factura de la venta. */
+export async function esperarFacturaAprobada(api: APIRequestContext, id: number): Promise<void> {
+    await expect.poll(async () => (await ventaApi(api, id)).documento?.estado, { timeout: 60_000, intervals: [500, 1000, 2000] }).toBe('aprobado')
+}

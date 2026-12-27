@@ -1,0 +1,258 @@
+# Operación de la farmacia — guía de NEXO POS
+
+Esta guía explica cómo se trabaja con el POS en la farmacia: usuarios y roles, lotes y vencimientos, venta con FEFO,
+recetas, medicamentos controlados, anulaciones y devoluciones. Está pensada para el administrador del sistema y el
+farmacéutico regente. La facturación electrónica tiene su propia guía: [docs/SIFEN.md](./SIFEN.md).
+
+> Las reglas de recetas y controlados de esta guía están en el código (`lib/farmacia/recetas.ts`). **Antes de usar el
+> sistema en producción, el regente debe revisarlas contra la normativa vigente de la DNVS.**
+
+## 1. Puesta en marcha
+
+La primera vez, en la PC servidor (lo hace el técnico):
+
+```bash
+corepack pnpm install
+corepack pnpm sifen:migrar
+corepack pnpm pos:migrar
+corepack pnpm pos:crear-admin -- --usuario admin --nombre "Nombre Apellido"
+corepack pnpm build
+corepack pnpm start            # dejarlo corriendo como servicio: la cola de facturas y el conciliador lo necesitan
+```
+
+1. `pos:crear-admin` imprime **una sola vez** una clave temporal. Al entrar en `http://localhost:3000/login`, el
+   sistema pide cambiarla (de 10 a 128 caracteres, distinta del usuario).
+2. El administrador crea un usuario por persona en «Usuarios». Nada de usuarios compartidos: la bitácora y el libro
+   de controlados registran quién hizo cada cosa.
+3. Configurar la factura electrónica en «Factura electrónica» ([docs/SIFEN.md](./SIFEN.md) §3) y el ticket en
+   «Ticket y KuDE».
+4. Cargar el catálogo en «Productos» y el stock en «Compras» (ingreso de mercadería con sus lotes).
+5. **Otras PC de la red:** agregar el nombre o la IP de la PC servidor a `SIFEN_HOSTS_PERMITIDOS` en `.env` (por
+   ejemplo `SIFEN_HOSTS_PERMITIDOS=192.168.1.10,farmacia-pc`) y reiniciar. Sin eso, el POS rechaza los pedidos que no
+   llegan por `localhost`.
+
+## 2. Usuarios, roles y permisos
+
+Cada persona entra con su usuario y su clave. Lo que puede hacer depende de sus roles, más los permisos sueltos que el
+administrador le agregue o le quite en «Usuarios». El menú muestra solo las pantallas permitidas, y el servidor
+rechaza (403) cualquier acción sin permiso aunque alguien la intente por fuera de la pantalla.
+
+| Rol | Para quién | Qué puede hacer |
+|---|---|---|
+| **Administrador** | Dueño o encargado del sistema | Todo, incluidos los permisos que se agreguen en el futuro |
+| **Regente** | Farmacéutico responsable | Vender, anular, devolver, cambiar de lote, dispensar controlados (y autorizar a otros), ver y verificar el libro, cargar y ajustar stock, cuarentena de lotes, editar artículos y precios |
+| **Cajero** | Mostrador | Vender, ver el historial de ventas y reimprimir, ver el catálogo y la factura electrónica (sin editar) |
+| **Auxiliar** | Depósito | Ingresar mercadería, ver catálogo, stock y ventas |
+| **Auditor** | Control interno | Solo lectura: ventas, libro de controlados y bitácora |
+
+Los 23 permisos tienen su descripción en «Usuarios». Los que más se usan:
+
+| Permiso | Qué habilita |
+|---|---|
+| `ventas.crear` | Cobrar. Quien lo tiene entra directo al punto de venta |
+| `ventas.anular`, `devoluciones.crear` | Anular ventas y registrar devoluciones |
+| `ventas.cambiar_lote` | Vender un lote que no es el que vence primero, sin pedir autorización |
+| `farmacia.controlados.dispensar` | Dispensar controlados sin autorización, y autorizar a un cajero |
+| `farmacia.controlados.auditar` | Ver, exportar y verificar el libro de controlados (incluye datos de pacientes) |
+| `stock.recibir`, `stock.ajustar`, `lotes.cambiar_estado` | Ingresos, bajas y ajustes, cuarentena |
+| `farmacia.controlados.ajustar` | Bajas y ajustes de controlados (además de `stock.ajustar`) |
+| `usuarios.administrar`, `auditoria.ver` | Usuarios y roles; bitácora |
+
+Reglas: no se puede desactivar ni quitarle el rol al último administrador activo, y nadie puede quitarse a sí mismo
+el permiso de administrar usuarios. Un cambio de permisos vale desde la siguiente acción del usuario.
+
+### Sesión
+
+- La sesión se cierra sola tras **30 minutos sin actividad** (un minuto antes aparece «Seguir conectado») y, en todo
+  caso, a las **8 horas**. Al cerrarse se vacía el carrito.
+- **5 claves mal seguidas bloquean el usuario 15 minutos.** El administrador puede restablecer la clave en
+  «Usuarios»; el usuario la cambia al entrar.
+- Cambiar la clave cierra las demás sesiones de ese usuario.
+
+### Autorización del regente en el mostrador
+
+Cuando un cajero necesita algo que no tiene permitido (cambiar de lote o dispensar un controlado), el sistema abre
+«Autorización de supervisor»: el regente escribe **su** usuario y **su** clave en esa misma pantalla. La autorización
+vale para esa venta sola y vence a los 5 minutos. Queda registrado quién autorizó. Una clave mal del regente cuenta
+para el bloqueo del regente, no cierra la sesión del cajero.
+
+## 3. Catálogo
+
+- **Unidad base y presentaciones.** El stock se cuenta en la unidad base del artículo (comprimido, cápsula, ml,
+  frasco). Cada presentación tiene un factor: «Caja x 20» descuenta 20 comprimidos y «Blíster x 10», 10, del mismo
+  lote. Todo artículo tiene una presentación base de factor 1, y cada presentación puede tener sus códigos de barra.
+- **Condición de venta:** venta libre, bajo receta, receta archivada, psicotrópico o estupefaciente (sección 5). Los
+  dos últimos son **controlados** y siempre llevan control de lote.
+- **Cadena de frío:** se marca en el artículo con sus temperaturas. Aparece en el catálogo, en el carrito y en el
+  ticket («Conservar refrigerado»).
+- **IVA por artículo:** 10 %, 5 % o exento (también exonerado y gravado parcial; ver [docs/SIFEN.md](./SIFEN.md) §4.1).
+- Un artículo sin control de lote (por ejemplo, artículos de higiene) tiene un único lote «S/L» sin vencimiento.
+- Que un artículo sea controlado o lleve lote no se cambia mientras tenga stock: primero un ajuste a cero, después el
+  cambio y después la carga de nuevo.
+
+## 4. Lotes y vencimientos
+
+- **Ingreso** («Compras»): cada lote con su número, vencimiento, cantidad y costo. El vencimiento es el último día
+  válido: si el envase dice «VTO 12/2027», se carga `31/12/2027`.
+- **Estados de un lote:** disponible, en cuarentena, bloqueado o retirado. Solo se vende un lote **disponible, con
+  saldo y no vencido**. Opcionalmente, se puede bloquear la venta N días antes del vencimiento (ajuste
+  `farmacia.bloqueoVentaDiasAntesVencimiento`, sección 9).
+- **Alertas de stock:** lotes con saldo agrupados en vencidos y en franjas de 30, 60 y 90 días, más los artículos bajo
+  su stock mínimo. Desde ahí: «Cuarentena» (`lotes.cambiar_estado`) y «Baja por vencimiento» (`stock.ajustar`; en
+  controlados, también `farmacia.controlados.ajustar`).
+- **Kardex:** todos los movimientos de stock, por artículo y lote. Ningún movimiento se borra ni se edita: un error se
+  corrige con un movimiento que lo revierte.
+
+## 5. La venta
+
+### FEFO: primero el que vence primero
+
+Al agregar un producto, el sistema elige el lote que vence primero **y que alcanza para esa presentación**: una caja
+de 20 sale entera de un lote, así que un lote con 15 comprimidos no da una caja (pero sí un blíster de 10).
+
+- Cada línea del carrito muestra su lote en un selector. Arriba, los lotes vendibles en orden de vencimiento, con lo
+  disponible y la marca «FEFO» en el sugerido; abajo, los no vendibles, deshabilitados y con el motivo (vencido, en
+  cuarentena, bloqueado, retirado).
+- Si se suman unidades y el lote se termina, la línea se parte: el resto sale del siguiente lote, con aviso.
+- El lector de códigos de barra agrega la presentación escaneada con su lote FEFO (código + Enter en el buscador).
+
+**Cambio de lote.** Elegir un lote que no es el que vence primero exige un motivo (de 5 a 200 caracteres) y el
+permiso `ventas.cambiar_lote` o la autorización del regente. Quedan guardados el lote sugerido, el elegido, el motivo
+y quién autorizó; el detalle de la venta los muestra. Dos lotes con el mismo vencimiento son intercambiables.
+
+### Recetas
+
+| Condición | Receta | Tipos | Documento del paciente | Matrícula del prescriptor | Queda retenida | Libro |
+|---|---|---|---|---|---|---|
+| Venta libre | no | — | — | — | — | no |
+| Bajo receta | sí | simple, archivada, oficial | no | no | no | no |
+| Receta archivada | sí | archivada, oficial | sí | sí | sí | no |
+| Psicotrópico | sí | archivada, oficial | sí | sí | sí | **sí** |
+| Estupefaciente | sí | oficial | sí | sí | sí | **sí** |
+
+- La receta no puede ser de una fecha futura ni tener más de 30 días (ajuste `farmacia.recetaValidezDias`), y se
+  respeta el máximo de unidades por receta del artículo.
+- Una receta cubre todas las líneas del carrito que la necesitan. Sin receta válida, el cobro no avanza.
+- Los datos del paciente se guardan con la venta, pero el navegador no los conserva.
+
+### Controlados
+
+- Para vender un psicotrópico o estupefaciente hace falta el permiso `farmacia.controlados.dispensar` (el regente lo
+  tiene). Un cajero, al cobrar, ve el pedido de autorización: el regente la da en el mostrador (sección 2).
+- Cada entrada y salida de un controlado escribe automáticamente un folio en el **libro de controlados**, con lote,
+  saldos, receta, prescriptor, paciente, usuario y quién autorizó.
+
+### Descuentos
+
+**Precio de lista (descuento predeterminado).** En la ficha del producto, cada presentación tiene el precio de venta
+(lo que se cobra) y, opcional, el precio de lista: el que recomienda el laboratorio y viene impreso en la caja. Si se
+carga, la ficha muestra el porcentaje de descuento; no puede ser menor que el precio de venta. En la venta, la tarjeta
+del producto muestra el precio de lista tachado y el de venta, y el carrito «Lista Gs. … · −N %», un subtotal a precio de
+lista y el total de descuentos. Siempre se cobra el precio de venta, sin pedir permiso: lo puede vender el cajero. La
+factura lleva el precio de lista como precio unitario y la diferencia como descuento del ítem, y el ticket imprime por
+ítem «Precio Gs. … - Desc. Gs. … c/u», el subtotal y el descuento. Una devolución acredita lo que se cobró.
+
+**Descuento manual.** Quien tiene el permiso de descuentos (regente y administrador) ve «Descuento» en cada línea del
+carrito: se carga un monto en guaraníes por unidad, hasta el tope del ajuste «Descuento máximo por línea» (10 % del
+precio de venta por defecto). Si el producto tiene precio de lista, el manual se suma al predeterminado. El cajero no
+puede aplicar descuentos manuales.
+
+### Cobro
+
+Medios: efectivo (con vuelto), débito, crédito y transferencia o QR. El cliente es opcional: sin datos, la factura
+sale innominada. El servidor vuelve a validar precios, lotes, recetas y permisos; si mientras tanto otra caja vendió
+el último stock de un lote, el cobro se rechaza, el carrito se actualiza y la línea queda marcada para revisar. Si se
+corta la conexión, reintentar no cobra dos veces.
+
+Con la factura aprobada se imprime el KuDE en PDF (o el ticket con los datos de la factura, según «Ticket y KuDE»).
+Con el ajuste «Emitir factura electrónica» apagado («Factura electrónica» > General), la venta sale con un
+comprobante interno sin valor fiscal.
+
+## 6. Libro de controlados
+
+En «Libro de controlados» (permiso `farmacia.controlados.auditar`):
+
+- Por artículo y período: saldo inicial, entradas, salidas, saldo final y cada folio.
+- **Exportar CSV** (abre en Excel; separado por «;»). Cada exportación queda en la bitácora.
+- **Verificar:** comprueba que no falten folios, que ninguno se haya alterado (cadena de hash) y que los saldos
+  coincidan con el stock. «Libro íntegro» es el resultado esperado. Si aparece un problema, avisar al técnico: **el
+  libro no se corrige a mano** (la base lo impide).
+- Los datos de pacientes son datos de salud: solo los ven quienes tienen ese permiso.
+
+## 7. Anular y devolver
+
+Desde «Ventas» (el historial), en el detalle de cada venta. Los botones se habilitan según lo que permite cada venta,
+y si no se puede, dicen por qué.
+
+| Situación | Anular | Devolver |
+|---|---|---|
+| Venta sin factura | Sí: el stock vuelve a cada lote | Sí |
+| Factura aprobada, dentro de las 48 h | Sí: se cancela ante SIFEN; si SIFEN tarda, queda «Anulación pendiente» | Sí, con nota de crédito |
+| Factura aprobada, pasadas las 48 h | No: hacer una devolución total | Sí, con nota de crédito |
+| Factura esperando a SIFEN | No: esperar la respuesta | No |
+| Factura rechazada | Sí: se inutiliza el número | No |
+
+- **Devolución:** parcial o total, hasta lo que queda por devolver de cada línea. Cada unidad vuelve **al mismo lote
+  del que salió**, aunque hoy esté vencido o en cuarentena (sigue sin poder venderse; el regente puede darla de baja).
+- Una factura sin nombre se nomina primero: para la nota de crédito, el sistema pide el documento y el nombre del
+  cliente.
+- Si la nota de crédito no se pudo emitir, la devolución queda «En curso» con un botón «Reintentar».
+- «Reimprimir ticket» saca una copia fiel: la venta se reimprime como salió, aunque después hayan cambiado la
+  plantilla, el logo, el precio o el IVA.
+
+## 8. Bitácora
+
+En «Bitácora» (permiso `auditoria.ver`): entradas y salidas, intentos fallidos, ventas, anulaciones, devoluciones,
+autorizaciones, exportaciones del libro y cambios de usuarios, permisos y ajustes, con filtros por acción, usuario,
+fecha y «solo fallidas». No guarda claves ni datos de pacientes, y no se puede borrar.
+
+## 9. Ajustes
+
+| Ajuste | Por defecto | Qué hace |
+|---|---|---|
+| `ventas.emitirFactura` | sí | Factura electrónica en cada venta; apagado, comprobante interno |
+| `comprobantes.impresionFactura` | KuDE en PDF | Qué se imprime en una venta con factura (KuDE o ticket con factura) |
+| `farmacia.alertasVencimientoDias` | 90, 60, 30 | Franjas de las alertas de vencimiento |
+| `farmacia.bloqueoVentaDiasAntesVencimiento` | 0 | Un lote deja de venderse N días antes de vencer |
+| `farmacia.recetaValidezDias` | 30 | Antigüedad máxima de una receta |
+| `farmacia.autorizacionMinutos` | 5 | Vigencia de una autorización del regente |
+| `sesion.inactividadMinutos` | 30 | Cierre de sesión por inactividad |
+| `ventas.descuentoMaximoPorcentaje`, `ventas.esperarSifenSegundos` | 10, 5 | Tope de descuento por línea; espera del veredicto de SIFEN al cobrar |
+| `apariencia.*` | Bosque, claro, cómoda, 100 % | Apariencia con la que arranca una terminal nueva (§10) |
+
+Se cambian en «Ajustes del POS» (permiso `ajustes.editar`), salvo «Emitir factura electrónica» («Factura
+electrónica» > General) y la impresión de la factura («Ticket y KuDE»). Si un valor está fuera de rango no se guarda
+ninguno, y cada cambio queda en la bitácora con el valor anterior y el nuevo. En la misma pantalla, quien puede
+configurar la facturación ajusta también la duración máxima de la sesión, los intentos de clave antes de bloquear y
+los minutos de bloqueo.
+
+## 10. Apariencia
+
+Cada terminal elige cómo se ve el sistema, en **Configuración › Apariencia y negocio**. El cambio se ve al instante
+y queda guardado en esa computadora (también vale para la pantalla de ingreso).
+
+| Opción | Para qué sirve |
+|---|---|
+| **Tema de color** | Seis paletas (Bosque, Océano, Índigo, Violeta, Arcilla, Pizarra). Cambia toda la aplicación |
+| **Modo** | Claro, oscuro o automático (sigue a Windows). El turno de noche se trabaja mejor en oscuro |
+| **Densidad** | Compacta, cómoda o amplia: qué tan juntas van las filas, las tarjetas y los botones |
+| **Tamaño** | 90 %, 100 %, 110 % o 125 %: agranda *todo* el sistema, no solo la letra (pantalla de mostrador) |
+| **Bordes** | Esquinas redondeadas, suaves o rectas |
+| **Tipografía** | La del sistema, clásica (Arial) o letra grande (Verdana, más legible de lejos) |
+| **Contraste alto** | Letras más oscuras y bordes más marcados |
+
+En la barra de arriba, el botón de sol/luna cambia entre claro y oscuro sin entrar a Configuración. En la pantalla
+de ingreso están los mismos atajos (modo y tamaño), por si la terminal se usa con poca luz.
+
+Quien tiene el permiso `ajustes.editar` puede **«Guardar para la farmacia»**: esa apariencia pasa a ser la
+predeterminada, la que usa una terminal nueva (o una donde nadie eligió nada) y la pantalla de ingreso. Quien ya
+eligió la suya la conserva, y con **«Volver a la de la farmacia»** la olvida y vuelve a la predeterminada.
+
+> Lo que se imprime no cambia: el ticket y el KuDE salen siempre en negro sobre blanco y en el ancho del papel,
+> esté la terminal en modo oscuro o en 125 %.
+
+## 11. Respaldo
+
+- Respaldo diario de la base `farmacia` (incluye ventas, stock, libro y facturas).
+- Guardar aparte, en lugar seguro, el valor de `SIFEN_CLAVE_CIFRADO` del `.env`: sin él hay que volver a cargar el
+  certificado y el CSC.

@@ -6,6 +6,10 @@ Plan de desarrollo a partir del estado actual del proyecto (versión preparada p
 
 **Reglas de programación:** ver [PROGRAMMING-RULES.md](./PROGRAMMING-RULES.md). Este plan se basa en el contexto consolidado en [CONTEXT.md](./CONTEXT.md).
 
+> **Estado (2026-12-22):** las fases 8 a 11 se detallaron y reemplazaron por [SPEC_TECNICO.md](./SPEC_TECNICO.md)
+> (tareas T01–T56) y están hechas. Lo que sigue de este plan es la fase 12 (SIFEN de pruebas y producción) y la 13
+> (opcional). La operación diaria está en [docs/FARMACIA.md](./docs/FARMACIA.md).
+
 ---
 
 ## Contexto global para el modelo
@@ -20,9 +24,11 @@ Plan de desarrollo a partir del estado actual del proyecto (versión preparada p
   - `lib/pos-types.ts` — tipos del dominio: `Product`, `ProductPresentation`, `Lot` (BatchLot), `CartItem`, `KardexEntry`, `PurchaseEntry`, `SifenDocument`, `PosMode`, `PosModules`.
   - `lib/pos-data.ts` — datos demo (a reemplazar por datos reales).
   - `lib/billing-demo-data.ts` — datos demo del dashboard.
-  - `lib/db.ts` — **actualmente implementa un cliente de AppSync (GraphQL vía fetch)**; será reemplazado por un cliente PostgreSQL.
-  - `amplify.yml`, `.env.example`, `DEPLOYMENT.md` — configuración de AWS Amplify (dejarán de usarse al migrar a PostgreSQL local).
-- **Base de datos local:** PostgreSQL 17.5 en `localhost:5432`, usuario `postgres`, contraseña `toor`, base `farmacia` (vacía, recién creada).
+  - `lib/db.ts` — capa de datos vieja (esquema `public`); se retiró en la T56. El POS actual está en `lib/{pos,auth,catalogo,inventario,farmacia,comprobantes,ventas}` y `app/api/*` (ver `SPEC_TECNICO.md`).
+  - `lib/sifen/`, `app/api/sifen/`, `instrumentation.ts`, `lib/sifen-api.ts` — facturación electrónica SIFEN (fase 7; guía en `docs/SIFEN.md`).
+  - `amplify.yml`, `.env.example`, `DEPLOYMENT.md` — configuración de AWS Amplify (dejarán de usarse al migrar a PostgreSQL local; la cola SIFEN necesita un servidor Node permanente).
+- **Base de datos local:** PostgreSQL 17.5 en `localhost:5432`, usuario `postgres`, contraseña la de `.env` (no se sube al repo), base `farmacia` (tablas del POS en el esquema `pos`; facturación electrónica y usuarios en `sifen`; las tablas viejas de la maqueta de `public` se retiraron en la T56).
+- **Comandos:** `pnpm` no está en el PATH de esta PC: usar `corepack pnpm <script>` (p. ej. `corepack pnpm dev`).
 - **Regla de datos:** solo tocar la base `farmacia` y, para pruebas, copias temporales (`CREATE DATABASE <nombre>_test TEMPLATE farmacia;` luego `DROP DATABASE <nombre>_test;`).
 
 ---
@@ -127,7 +133,7 @@ CREATE TABLE sifen_document (
 
 1.2. Aplicar el esquema a la base `farmacia`:
 ```bash
-psql "postgresql://postgres:toor@localhost:5432/farmacia?schema=public" -f db/schema.sql
+psql "postgresql://postgres:<contraseña>@localhost:5432/farmacia?schema=public" -f db/schema.sql
 ```
 
 1.3. Verificar con `\dt` (debe listar las tablas).
@@ -241,6 +247,71 @@ psql "postgresql://postgres:toor@localhost:5432/farmacia?schema=public" -f db/sc
 6.3. Eliminar archivos obsoletos (p. ej., el esquema AppSync `amplify/backend/api/nexopos/schema.graphql` si ya no se usa).
 
 **Criterio de aceptación:** los tests pasan y los datos demo ya no son la única fuente.
+
+---
+
+## Fase 7: Motor de facturación electrónica SIFEN — HECHA (2026-12-20)
+
+**Qué se hizo:** se copió de `BackendApp` (sistema de facturación del mismo autor, commit `0dc913c`) todo lo de
+facturación electrónica: configuración del emisor, actividades, establecimientos, puntos de expedición, timbrados,
+CSC, certificados, numeraciones, emisión (JSON mínimo → XML → firma → QR → envío), cola de envío, lotes, eventos
+(cancelación, inutilización, nominación), notas de crédito, KuDE en PDF, consultas a SIFEN y simulador.
+
+- Código: `lib/sifen/` (ver `lib/sifen/LEEME.md`). API: `/api/sifen/*` (`app/api/sifen/[...ruta]/route.ts`).
+  Arranque de la cola: `instrumentation.ts`. Cliente para la UI: `lib/sifen-api.ts`.
+- Base: esquema `sifen` en `farmacia` (migraciones `db/sifen/`, ya aplicadas con `corepack pnpm sifen:migrar`).
+- Guía completa: [docs/SIFEN.md](./docs/SIFEN.md).
+- Verificación: `corepack pnpm sifen:tipos`, `corepack pnpm sifen:prueba` y `corepack pnpm sifen:prueba:next`
+  (13 pruebas de punta a punta con el simulador sobre una base temporal que se borra al terminar).
+
+Se conectó a la venta y a la interfaz en las fases 8 a 11 (ver abajo).
+
+---
+
+## Fases 8 a 11 — HECHAS (2026-12-22): ver [SPEC_TECNICO.md](./SPEC_TECNICO.md)
+
+Estas fases se detallaron en `SPEC_TECNICO.md`, que además sumó lotes FEFO, medicamentos controlados y comprobantes
+con copia histórica. El avance tarea por tarea está en la sección «Progreso de SPEC_TECNICO» de `CLAUDE.md`.
+
+| Fase | Qué pedía | Dónde quedó |
+|---|---|---|
+| 8. Emitir la factura al cobrar y mostrar los comprobantes reales | Venta → documento SIFEN real, KuDE y estados del motor | `POST /api/ventas` emite dentro de la transacción por `lib/sifen/pos-puente.ts` (T40–T42); historial «Ventas» y tablero con `listarDocumentos()` (T48). `public.sifen_document` y `GET /api/sifens` se retiraron en la T56 |
+| 9. Pantallas de configuración de la facturación | Emisor, establecimientos, timbrados, certificado, CSC, ajustes y salud | `components/pos-sifen-settings.tsx` (T35); ticket y KuDE en `components/pos-comprobantes-config.tsx` (T33) |
+| 10. Anulaciones, devoluciones y numeración | Cancelar, nota de crédito con nominación, inutilizar | `lib/ventas/{anular-venta,devoluciones,conciliar}.ts` (T46–T47) y botones del historial (T48) |
+| 11. Autenticación y usuarios | Login, sesión en cookie, roles y capacidades, `/api/*` con 401/403 | `lib/auth/` (T05–T17): sesiones, 23 permisos y 5 roles, guardas `conPermiso`, autorizaciones del regente; el motor exige permiso por capacidad (T13) |
+
+Verificación: `corepack pnpm test` (pruebas de la capa de datos, rutas y controles estáticos), `corepack pnpm
+sifen:prueba` y `corepack pnpm test:e2e` (Playwright: venta FEFO, cambio de lote, controlados, anulación, devolución,
+comprobantes, concurrencia y permisos).
+
+---
+
+## Fase 12: Pasar a SIFEN de pruebas y a producción
+
+**Tareas (en orden):**
+
+12.1. Certificado digital real del RUC del emisor (`.p12`) y `SIFEN_SIMULADO=false` con ambiente `test`: emitir unas
+facturas contra SIFEN de pruebas (sin valor fiscal) y revisar los KuDE. Nunca desde una PC de desarrollo con datos de
+producción.
+
+12.2. Timbrado de producción y CSC (los da la SET en Marangatu); numeraciones de producción; luego
+`PUT /api/sifen/configuracion/sifen` con `{ "ambiente": "prod", "modoEnvio": "sincrono", "confirmarProduccion": true }`
+(rechaza el cambio y lista lo que falta si algo no está).
+
+12.3. Instalar como proceso permanente (`next build` + `next start`, como servicio de Windows o con PM2): la cola y
+los temporizadores no funcionan en hosting serverless. Respaldo diario de la base y copia segura de
+`SIFEN_CLAVE_CIFRADO`.
+
+**Criterio de aceptación:** facturas aprobadas por SIFEN de producción y KuDE con QR válido en la consulta pública de
+la SET.
+
+---
+
+## Fase 13 (opcional): Consultas IA con el asistente de BackendApp
+
+BackendApp tiene un asistente que traduce preguntas en español a SQL con SQLCoder (Ollama) y las ejecuta con un rol
+de solo lectura sobre vistas sin datos sensibles (`src/asistente/`, migración `0003_asistente.sql`). No se copió.
+Puede reemplazar el plan de la fase 5 para la vista «Consultas IA».
 
 ---
 

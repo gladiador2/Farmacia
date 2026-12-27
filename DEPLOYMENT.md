@@ -1,82 +1,62 @@
-# Despliegue en AWS Amplify
+# Despliegue en AWS Amplify con base de datos en Neon
 
-Preparación del proyecto NEXO POS para producción en **AWS Amplify** desde un repositorio Git, con **AWS AppSync (GraphQL)** como base de datos.
+El POS se publica en **AWS Amplify Hosting** (Next.js con SSR) desde el repositorio de GitHub, y usa **PostgreSQL en
+Neon**. El build lo define `amplify.yml` (pnpm con Node 22). No hay backend de Amplify: la base es la de Neon.
 
-## 1. Prerrequisitos
+## Limitaciones de Amplify (leer antes)
 
-- Node.js 20+ y pnpm (`corepack enable` o `npm i -g pnpm`).
-- AWS CLI configurado (`aws configure`), con credenciales de una cuenta con permisos para AppSync y Amplify Hosting.
-- CLI de AWS Amplify:
-  - `npm install -g @aws-amplify/cli` (el binario se llama `amplify`), o
-  - `brew install aws-amplify`, o
-  - `corepack`/`npx ampx` (en pipelines).
+- **Servidor sin proceso permanente.** Amplify ejecuta el servidor en funciones (Lambda) que se congelan entre pedidos.
+  La cola de envío a SIFEN y el conciliador de anulaciones (`instrumentation.ts`) solo avanzan mientras hay pedidos:
+  un documento puede quedar pendiente hasta el próximo uso del POS. Para la operación real con SIFEN de producción
+  (`PLAN.md` fase 12) conviene un servidor con `next start` permanente (EC2, Lightsail o una PC de la farmacia).
+- **Disco de solo lectura** salvo `/tmp`: por eso `SIFEN_DATA_DIR` y `SIFEN_LOG_DIR` van en `/tmp` (se pierden en cada
+  arranque; el certificado se vuelve a materializar desde la base).
+- **SIFEN simulado:** mientras no esté hecha la fase 12, `SIFEN_SIMULADO=true` también en Amplify.
 
-## 2. Preparar el repositorio Git
+## 1. Base de datos en Neon
 
-```bash
-git init
-git add -A
-git commit -m "Initial project"
-git remote add origin <url-de-github>
-git push -u origin main
-```
+1. Crear un proyecto en <https://console.neon.tech> (región cercana a la de Amplify, p. ej. AWS `sa-east-1` o
+   `us-east-1`), con PostgreSQL 17. Neon crea la base `neondb`.
+2. En *Connect*, desactivar **Connection pooling** y copiar la cadena **directa** (el host no lleva `-pooler`):
+   `postgresql://usuario:clave@ep-xxxx.region.aws.neon.tech/neondb?sslmode=require`.
+   El pooler de Neon (PgBouncer) no acepta el parámetro de arranque `search_path` que usa `lib/sifen/db/pool.ts`.
+3. Crear los esquemas desde esta PC, con la cadena de Neon solo para estos comandos (no cambiar `.env`):
 
-> El proyecto no es un repo git todavía; crea el repo en GitHub y haz push desde aquí.
+   ```powershell
+   $env:DATABASE_URL = 'postgresql://…neon.tech/neondb?sslmode=require'
+   corepack pnpm sifen:migrar
+   corepack pnpm pos:migrar
+   corepack pnpm pos:crear-admin -- --usuario admin --nombre "Administrador"
+   Remove-Item Env:DATABASE_URL
+   ```
 
-## 3. Inicializar el backend (AppSync)
+   `pos:crear-admin` muestra una clave temporal; se cambia al primer ingreso. Para una base de demostración, en lugar
+   de crear solo el administrador se puede correr `corepack pnpm pos:datos-prueba` (exige `SIFEN_SIMULADO=true` y la
+   misma `SIFEN_CLAVE_CIFRADO` que se cargue en Amplify).
 
-El backend se define en `amplify/backend/api/nexopos/schema.graphql`.
+## 2. App en Amplify
 
-Opciones:
+1. Consola de AWS Amplify → *Create new app* → **GitHub** → autorizar y elegir el repositorio `Farmacia`, rama `main`.
+2. Amplify detecta Next.js y usa `amplify.yml`. En *Advanced settings* cargar las variables de entorno:
 
-a) **Por consola de AWS Amplify**: crear el proyecto desde Git, luego *Add backend* → *AppSync*, y subir el schema.
+   | Variable | Valor |
+   | --- | --- |
+   | `DATABASE_URL` | cadena directa de Neon (paso 1.2) |
+   | `SIFEN_CLAVE_CIFRADO` | `corepack pnpm sifen:generar-clave` (guardarla: sin ella hay que recargar certificado y CSC) |
+   | `SIFEN_SIMULADO` | `true` |
+   | `SIFEN_DATA_DIR` | `/tmp/sifen` |
+   | `SIFEN_LOG_DIR` | `/tmp/sifen/logs` |
+   | `SIFEN_HOSTS_PERMITIDOS` | el dominio de la app, p. ej. `main.d1234abcd.amplifyapp.com` (sin `https://`) |
 
-b) **Por CLI** (recomendado para versionado):
+3. *Save and deploy*. Cada `git push` a `main` vuelve a publicar.
+4. `SIFEN_HOSTS_PERMITIDOS` se conoce después de crear la app: cargarlo y hacer *Redeploy this version*. Sin él, toda
+   la API `/api` responde «solo acepta pedidos locales».
 
-```bash
-npx ampx init        # crea la carpeta amplify/ y configura el proyecto
-npx ampx push       # despliega el backend (AppSync) usando el schema
-```
+`amplify.yml` copia a `.env.production`, durante el build, las variables `DATABASE_URL`, `SIFEN_*` y `RESEND_*`: en
+Amplify las variables de la consola no llegan solas al servidor en ejecución.
 
-Tras esto, obtener el endpoint y la API key:
+## 3. Verificar
 
-- Endpoint: `https://<api-id>.appsync-api.<region>.amazonaws.com/graphql`
-- API key: consola AppSync → *Settings* → *API keys* (o usa Cognito Identity Pool para IAM).
-
-## 4. Variables de entorno
-
-Crea un archivo `.env` (no se sube al repo) o configúralas en la consola de Amplify:
-
-```
-NEXT_PUBLIC_APPSYNC_ENDPOINT=https://xxxxxxxxx.appsync-api.us-east-1.amazonaws.com/graphql
-NEXT_PUBLIC_APPSYNC_API_KEY=xxxxxxxxxxxxxxxxxxxxxxxxxxxx
-NEXT_PUBLIC_AWS_REGION=us-east-1
-```
-
-El cliente de datos (`lib/db.ts`) lee `NEXT_PUBLIC_APPSYNC_ENDPOINT` y `NEXT_PUBLIC_APPSYNC_API_KEY`.
-
-## 5. Conectar el frontend a Git
-
-En la consola de AWS Amplify:
-
-1. *Create app* → *Host* → *Git* → conecta el repo de GitHub.
-2. Amplify detecta Next.js; como existe `amplify.yml`, usa la buildspec definida ahí (build con `npm run build`, artefactos en `.next`).
-3. Configura las variables de entorno (paso 4).
-4. Deploy.
-
-El `amplify.yml` define:
-- Fase `backend`: ejecuta `npm ci` y `npx ampx pipeline-deploy --branch $AWS_BRANCH --app-id $AWS_APP_ID` (despliega el backend Gen 2).
-- Fase `frontend`: build con `npm run build` (Next.js), artefactos en `.next` (`baseDirectory: .next`).
-
-## 6. Verificar
-
-- La app debe cargar en la URL de Amplify Hosting.
-- En la consola de AppSync, el schema debe estar creado y los datos de prueba cargados.
-
-## 7. Siguientes pasos (conexión real de la UI)
-
-El proyecto aún consume datos demo de `lib/pos-data.ts`. Para usar la base de datos:
-
-- Reemplazar los imports de `@/lib/pos-data` por las funciones de `lib/db.ts` (`getProducts`, `getKardexEntries`, `getPurchaseEntries`, `getSifenDocuments`).
-- Alinear los tipos de `lib/pos-types.ts` con el esquema GraphQL (`amplify/backend/api/nexopos/schema.graphql`).
-- Al cerrar una venta, crear el documento SIFEN vía mutación (`createSifenDocument`) y actualizar stock/lotes.
+- Entrar a la URL de Amplify con el usuario `admin` y la clave temporal; cambiarla.
+- Configurar la empresa en «Factura electrónica» (simulado) y hacer una venta de prueba.
+- Logs del servidor: consola de Amplify → *Hosting* → *Monitoring* → *Logs* (CloudWatch).

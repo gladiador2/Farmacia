@@ -1,0 +1,428 @@
+'use client'
+
+import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent as EventoTeclado } from 'react'
+import { AlertTriangle, Barcode, Check, CreditCard, FileText, Minus, Plus, Printer, Search, ShieldCheck, ShoppingBag, Snowflake, X } from 'lucide-react'
+import { money } from '@/lib/format'
+import { ErrorApiPos, llamarApi } from '@/lib/api-cliente'
+import type { AutorizacionCreada, ContextoAutorizacion, PermisoAutorizable } from '@/lib/auth/autorizaciones'
+import type { Listado } from '@/lib/catalogo/articulos'
+import type { ResultadoBusqueda } from '@/lib/catalogo/busqueda'
+import type { ConfigTicket } from '@/lib/comprobantes/plantillas'
+import type { Renglon } from '@/lib/comprobantes/ticket'
+import { textoIva } from '@/lib/comprobantes/impuestos'
+import type { ContextoFefo } from '@/lib/farmacia/fefo'
+import { hoyParaguay } from '@/lib/pos/fechas'
+import type { ArticuloCatalogo, PosMode, ResultadoVenta } from '@/lib/pos-types'
+import {
+  agregarPresentacion, aplicarDescuento, aplicarLote, articulosConReceta, cambiarCantidad, elegirLote, factorDe, itemsPedido, liquidacionCarrito,
+  descuentoListaLinea, descuentoMaximo, descuentosCarrito, precioListaLinea, presentacionDe, refrescarArticulos, totalCarrito, totalLinea,
+} from '@/lib/ventas/carrito'
+import type { LineaCarrito } from '@/lib/ventas/carrito'
+import type { PagoPedido, PedidoVentaEntrada, RecetaPedido } from '@/lib/ventas/esquemas'
+import PosAutorizacionDialog from './pos-autorizacion-dialog'
+import PosLoteCombobox from './pos-lote-combobox'
+import PosRecetaDialog from './pos-receta-dialog'
+import { useSesion } from './pos-sesion-provider'
+import PosTicketPreview from './pos-ticket-preview'
+import styles from './pos-workspace.module.css'
+
+interface AjustesVenta {
+  diasBloqueo: number
+  umbrales: readonly [number, number, number]
+  recetaValidezDias: number
+  impresionFactura: 'kude_pdf' | 'ticket'
+  descuentoMaximo: number
+}
+
+const AJUSTES_POR_DEFECTO: AjustesVenta = { diasBloqueo: 0, umbrales: [90, 60, 30], recetaValidezDias: 30, impresionFactura: 'kude_pdf', descuentoMaximo: 10 }
+const ESPERA_BUSQUEDA_MS = 250
+const CONDICION: Record<string, string> = {
+  venta_libre: 'Venta libre', bajo_receta: 'Bajo receta', receta_archivada: 'Receta archivada',
+  controlado_psicotropico: 'Psicotrópico', controlado_estupefaciente: 'Estupefaciente',
+}
+
+type MedioPago = 'efectivo' | 'tarjeta_debito' | 'tarjeta_credito' | 'transferencia'
+const MEDIOS: { valor: MedioPago; texto: string }[] = [
+  { valor: 'efectivo', texto: 'Efectivo' }, { valor: 'tarjeta_debito', texto: 'Débito' }, { valor: 'tarjeta_credito', texto: 'Crédito' }, { valor: 'transferencia', texto: 'Transferencia / QR' },
+]
+
+type PedidoAutorizacion = { permiso: PermisoAutorizable; contexto: ContextoAutorizacion; detalle: string; alAutorizar: (a: AutorizacionCreada) => void }
+
+function aAjustes(a: Record<string, unknown>): AjustesVenta {
+  const u = a['farmacia.alertasVencimientoDias']
+  return {
+    diasBloqueo: Number(a['farmacia.bloqueoVentaDiasAntesVencimiento'] ?? 0),
+    umbrales: Array.isArray(u) && u.length === 3 ? [Number(u[0]), Number(u[1]), Number(u[2])] : AJUSTES_POR_DEFECTO.umbrales,
+    recetaValidezDias: Number(a['farmacia.recetaValidezDias'] ?? 30),
+    impresionFactura: a['comprobantes.impresionFactura'] === 'ticket' ? 'ticket' : 'kude_pdf',
+    descuentoMaximo: Number(a['ventas.descuentoMaximoPorcentaje'] ?? 10),
+  }
+}
+
+function TarjetaArticulo({ articulo, onAgregar }: { articulo: ArticuloCatalogo; onAgregar: (presentacionId: number) => void }) {
+  const presentaciones = articulo.presentaciones.filter((p) => p.activo && p.vendible).sort((a, b) => a.orden - b.orden)
+  const principios = articulo.principios.map((p) => [p.nombre, p.concentracion].filter(Boolean).join(' ')).join(' + ')
+  return <article className={`${styles.productCard} ${styles[articulo.color] ?? ''}`}>
+    <div className={styles.productVisual}><span>{articulo.icono}</span><small>{articulo.categoria}</small></div>
+    <div className={styles.productInfo}>
+      <strong>{articulo.nombreComercial}</strong>
+      <span className={styles.productMeta}>{articulo.sku}{articulo.laboratorio ? ` · ${articulo.laboratorio}` : ''}</span>
+      {(principios || articulo.condicionVenta !== 'venta_libre') && <span className={styles.pharmacyMeta}>{principios}{articulo.condicionVenta !== 'venta_libre' ? ` · ${CONDICION[articulo.condicionVenta]}` : ''}</span>}
+      {articulo.requiereCadenaFrio && <span className={styles.pharmacyMeta}><Snowflake size={12}/> Cadena de frío</span>}
+      <div className={styles.productBottom}><span>{articulo.saldoVendible} {articulo.unidadBase} vendibles</span><span className={`${styles.vatBadge} ${articulo.ivaTasa === 10 ? styles.vat10 : articulo.ivaTasa === 5 ? styles.vat5 : styles.vat0}`}>{textoIva(articulo)}</span></div>
+      {presentaciones.map((p) => <button key={p.id} type="button" className={styles.addProductButton} disabled={articulo.saldoVendible < p.factor} onClick={() => onAgregar(p.id)} aria-label={`Agregar ${articulo.nombreComercial} ${p.nombre}`}>
+        <Plus size={15}/>
+        <span className={styles.addNombre}>{p.nombre}</span>
+        <span className={styles.addPrecio}>{p.precioLista ? <s title="Precio de lista (caja)">{money(p.precioLista)}</s> : null}Gs. {money(p.precio)}</span>
+      </button>)}
+    </div>
+    {articulo.saldoVendible <= articulo.stockMinimo && <span className={styles.stockWarning}><AlertTriangle size={12}/> {articulo.saldoVendible} {articulo.unidadBase}</span>}
+  </article>
+}
+
+function ResultadoModal({ resultado, impresion, onCerrar }: { resultado: ResultadoVenta; impresion: 'kude_pdf' | 'ticket'; onCerrar: () => void }) {
+  const [ticket, setTicket] = useState<{ renglones: Renglon[]; config: ConfigTicket } | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  const id = resultado.venta.id
+  const conKude = resultado.documento !== null && impresion === 'kude_pdf' && resultado.documento.estado !== 'rechazado'
+  useEffect(() => {
+    if (conKude) return
+    llamarApi<{ renglones: Renglon[]; config: ConfigTicket }>('GET', `/api/ventas/${id}/ticket`).then(setTicket).catch((e: unknown) => setError(e instanceof ErrorApiPos ? e.message : 'No se pudo armar el ticket.'))
+  }, [id, conKude])
+  const doc = resultado.documento
+  return <div className={styles.modalBackdrop} role="presentation">
+    <section className={styles.kudeModal} role="dialog" aria-modal="true" aria-labelledby="resultado-titulo">
+      <div className={styles.modalHeading}><div><span className={styles.eyebrow}>VENTA N° {id}{resultado.yaExistia ? ' · YA REGISTRADA' : ''}</span><h2 id="resultado-titulo">{doc ? `Factura ${doc.numero}` : 'Comprobante interno'}</h2></div><button onClick={onCerrar} aria-label="Cerrar"><X size={19}/></button></div>
+      {doc && <p className={styles.paymentNote}><ShieldCheck size={14}/> SIFEN: {doc.estadoEtiqueta}{doc.mensajeRespuesta ? ` · ${doc.mensajeRespuesta}` : ''}</p>}
+      {resultado.advertencias.map((a) => <p key={a} className={styles.paymentNote}>{a}</p>)}
+      {error && <p className={styles.logoError} role="alert">{error}</p>}
+      {conKude
+        ? <iframe title={`KuDE de la venta ${id}`} src={`/api/ventas/${id}/kude`} style={{ width: '100%', height: '60vh', border: 0 }}/>
+        : ticket && <div style={{ display: 'flex', justifyContent: 'center', maxHeight: '60vh', overflow: 'auto' }}><PosTicketPreview renglones={ticket.renglones} anchoPapel={ticket.config.anchoPapel}/></div>}
+      <div className={styles.modalActions}>
+        <button className={styles.secondaryButton} onClick={onCerrar}>Nueva venta</button>
+        {conKude ? <a className={styles.primarySmall} href={`/api/ventas/${id}/kude`} target="_blank" rel="noreferrer"><Printer size={15}/> Abrir KuDE</a>
+          : <button className={styles.primarySmall} onClick={() => window.print()}><Printer size={15}/> Imprimir ticket</button>}
+      </div>
+    </section>
+  </div>
+}
+
+/** Pantalla de venta (SPEC 5.3, T44–T45): catálogo del esquema pos, carrito con un lote por línea y cobro real. */
+export default function PosVenta({ mode }: { mode: PosMode }) {
+  const { usuario, tiene } = useSesion()
+  const [ajustes, setAjustes] = useState<AjustesVenta>(AJUSTES_POR_DEFECTO)
+  const [query, setQuery] = useState('')
+  const [articulos, setArticulos] = useState<ArticuloCatalogo[]>([])
+  const [cargando, setCargando] = useState(true)
+  const [errorCatalogo, setErrorCatalogo] = useState<string | null>(null)
+  const [lineas, setLineas] = useState<LineaCarrito[]>([])
+  const [aviso, setAviso] = useState('')
+  const [cobroAbierto, setCobroAbierto] = useState(false)
+  const [idempotencia, setIdempotencia] = useState<string | null>(null)
+  const [autorizaciones, setAutorizaciones] = useState<{ id: string; permiso: PermisoAutorizable; articuloIds: number[] }[]>([])
+  const [receta, setReceta] = useState<RecetaPedido | null>(null)
+  const [recetaAbierta, setRecetaAbierta] = useState(false)
+  const [pedidoAutorizacion, setPedidoAutorizacion] = useState<PedidoAutorizacion | null>(null)
+  const [medio, setMedio] = useState<MedioPago>('efectivo')
+  const [entregado, setEntregado] = useState('')
+  const [cliente, setCliente] = useState<{ tipo: 'ruc' | 'ci'; documento: string; nombre: string }>({ tipo: 'ci', documento: '', nombre: '' })
+  const [cobrando, setCobrando] = useState(false)
+  const [errorCobro, setErrorCobro] = useState<string | null>(null)
+  const [resultado, setResultado] = useState<ResultadoVenta | null>(null)
+  const entrada = useRef<HTMLInputElement>(null)
+
+  const ctx: ContextoFefo = useMemo(() => ({ hoy: hoyParaguay(), diasBloqueo: ajustes.diasBloqueo }), [ajustes.diasBloqueo])
+  const total = totalCarrito(lineas)
+  const descuentos = descuentosCarrito(lineas)
+  const liquidacion = liquidacionCarrito(lineas)
+  const conReceta = articulosConReceta(lineas)
+  const controlados = [...new Set(lineas.filter((l) => l.articulo.esControlado).map((l) => l.articulo.id))]
+
+  const avisar = useCallback((t: string) => {
+    setAviso(t)
+    window.setTimeout(() => setAviso((actual) => (actual === t ? '' : actual)), 4500)
+  }, [])
+
+  useEffect(() => {
+    llamarApi<Record<string, unknown>>('GET', '/api/ajustes').then((a) => setAjustes(aAjustes(a))).catch(() => {})
+  }, [])
+
+  // Catálogo: sin texto, la primera página; con texto, la búsqueda rápida (código de barras o nombre/principio).
+  useEffect(() => {
+    let vivo = true
+    const q = query.trim()
+    const t = window.setTimeout(() => {
+      setCargando(true)
+      const pedido = q.length >= 2
+        ? llamarApi<ResultadoBusqueda>('GET', `/api/articulos/buscar?q=${encodeURIComponent(q)}`).then((r) => r.articulos)
+        : llamarApi<Listado<ArticuloCatalogo>>('GET', '/api/articulos?pagina=1').then((r) => r.items)
+      pedido
+        .then((a) => { if (vivo) { setArticulos(a); setErrorCatalogo(null) } })
+        .catch((e: unknown) => { if (vivo) setErrorCatalogo(e instanceof ErrorApiPos ? e.message : 'No se pudo cargar el catálogo.') })
+        .finally(() => { if (vivo) setCargando(false) })
+    }, ESPERA_BUSQUEDA_MS)
+    return () => { vivo = false; window.clearTimeout(t) }
+  }, [query])
+
+  useEffect(() => { if (mode === 'keyboard') entrada.current?.focus() }, [mode])
+
+  // Un cambio en el carrito es otro cobro: nueva idempotencia al abrir el cobro.
+  useEffect(() => { setIdempotencia(null) }, [lineas])
+
+  const agregar = useCallback((articulo: ArticuloCatalogo, presentacionId: number) => {
+    setLineas((actuales) => {
+      const r = agregarPresentacion(actuales, articulo, presentacionId, ctx)
+      if (r.aviso) avisar(r.aviso)
+      return r.lineas
+    })
+  }, [ctx, avisar])
+
+  /** Enter en el buscador: un código de barras agrega la presentación escaneada con su lote FEFO. */
+  async function alEnter(e: EventoTeclado<HTMLInputElement>) {
+    if (e.key !== 'Enter') return
+    const q = query.trim()
+    if (!/^\d{8,14}$/.test(q)) return
+    e.preventDefault()
+    try {
+      const r = await llamarApi<ResultadoBusqueda>('GET', `/api/articulos/buscar?q=${encodeURIComponent(q)}`)
+      if (r.coincidencia) {
+        agregar(r.coincidencia.articulo, r.coincidencia.presentacionId)
+        setQuery('')
+      } else avisar(`Ningún producto tiene el código ${q}`)
+    } catch (err) { avisar(err instanceof ErrorApiPos ? err.message : 'No se pudo buscar el código.') }
+  }
+
+  function cantidad(idLinea: string, delta: number) {
+    const r = cambiarCantidad(lineas, idLinea, delta, ctx)
+    setLineas(r.lineas)
+    if (r.aviso) avisar(r.aviso)
+  }
+
+  function descuento(linea: LineaCarrito) {
+    const maximo = descuentoMaximo(linea, ajustes.descuentoMaximo)
+    const extra = descuentoListaLinea(linea) > 0 ? ' extra, además del de lista,' : ''
+    const texto = window.prompt(`Descuento${extra} por unidad en Gs. para ${linea.articulo.nombreComercial} (máximo ${ajustes.descuentoMaximo} % del precio de venta: Gs. ${money(maximo)}). 0 para quitarlo:`, String(linea.descuento ?? 0))
+    if (texto === null) return
+    const r = aplicarDescuento(lineas, linea.idLinea, Number(texto.replace(/\./g, '').trim()), ajustes.descuentoMaximo)
+    setLineas(r.lineas)
+    if (r.aviso) avisar(r.aviso)
+  }
+
+  function cambiarLote(linea: LineaCarrito, loteId: number) {
+    const r = elegirLote(lineas, linea.idLinea, loteId, ctx)
+    if (r.tipo === 'no_alcanza') return avisar(r.aviso)
+    if (r.tipo === 'aplicado') return setLineas(r.lineas)
+    const numero = linea.articulo.lotes.find((l) => l.id === loteId)?.numero ?? ''
+    const motivo = window.prompt(`El lote ${numero} no es el que vence primero. Motivo del cambio de lote (5 a 200 caracteres):`)?.trim()
+    if (!motivo) return
+    if (motivo.length < 5 || motivo.length > 200) return avisar('El motivo debe tener de 5 a 200 caracteres')
+    const cambio = { loteSugeridoId: r.loteSugeridoId, motivo }
+    if (tiene('ventas.cambiar_lote')) return setLineas((actuales) => aplicarLote(actuales, linea.idLinea, loteId, cambio))
+    setPedidoAutorizacion({
+      permiso: 'ventas.cambiar_lote',
+      contexto: { lotes: [{ articuloId: linea.articulo.id, loteId }], motivo },
+      detalle: `${linea.articulo.nombreComercial}: vender el lote ${numero} en lugar del que vence primero.`,
+      alAutorizar: (a) => {
+        setAutorizaciones((x) => [...x, { id: a.id, permiso: 'ventas.cambiar_lote', articuloIds: [linea.articulo.id] }])
+        setLineas((actuales) => aplicarLote(actuales, linea.idLinea, loteId, { ...cambio, autorizacion: a.id }))
+        avisar(`Cambio de lote autorizado por ${a.autorizadoPor}`)
+      },
+    })
+  }
+
+  const abrirCobro = useCallback(() => {
+    if (lineas.length === 0) return
+    if (lineas.some((l) => l.revisar)) return avisar('Revisá las líneas marcadas antes de cobrar')
+    setIdempotencia((actual) => actual ?? crypto.randomUUID())
+    setEntregado(String(total))
+    setErrorCobro(null)
+    setCobroAbierto(true)
+  }, [lineas, total, avisar])
+
+  useEffect(() => {
+    const tecla = (e: KeyboardEvent) => {
+      if (e.key === 'F8' && lineas.length && !cobroAbierto) { e.preventDefault(); abrirCobro() }
+      if (e.key === 'Escape' && cobroAbierto && !cobrando) setCobroAbierto(false)
+    }
+    window.addEventListener('keydown', tecla)
+    return () => window.removeEventListener('keydown', tecla)
+  }, [lineas.length, cobroAbierto, cobrando, abrirCobro])
+
+  /** Recarga los artículos del carrito (lotes y saldos) y marca las líneas a revisar. No cobra solo. */
+  async function refrescarCarrito() {
+    const ids = [...new Set(lineas.map((l) => l.articulo.id))]
+    const frescos = await Promise.all(ids.map((id) => llamarApi<ArticuloCatalogo>('GET', `/api/articulos/${id}`).catch(() => null)))
+    setLineas((actuales) => refrescarArticulos(actuales, frescos.filter((a): a is ArticuloCatalogo => a !== null), ctx))
+  }
+
+  function pedirDispensa(alAutorizar: () => void) {
+    setPedidoAutorizacion({
+      permiso: 'farmacia.controlados.dispensar',
+      contexto: { articuloIds: controlados },
+      detalle: 'La venta tiene medicamentos controlados: el regente debe autorizar la dispensa.',
+      alAutorizar: (a) => {
+        setAutorizaciones((x) => [...x, { id: a.id, permiso: 'farmacia.controlados.dispensar', articuloIds: controlados }])
+        avisar(`Dispensa autorizada por ${a.autorizadoPor}`)
+        alAutorizar()
+      },
+    })
+  }
+
+  function armarPedido(ids: string[]): PedidoVentaEntrada {
+    const monto = total
+    const pago: PagoPedido = medio === 'efectivo'
+      ? { tipo: 'efectivo', monto, ...(Number(entregado) > monto ? { entregado: Math.round(Number(entregado)) } : {}) }
+      : { tipo: medio, monto }
+    const doc = cliente.documento.trim()
+    const nombre = cliente.nombre.trim()
+    const conCliente = doc !== '' && nombre.length >= 4
+    return {
+      idempotencia: idempotencia ?? crypto.randomUUID(),
+      ...(conCliente ? { cliente: cliente.tipo === 'ruc' ? { ruc: doc, nombre } : { documento: doc, documentoTipo: 1 as const, nombre } } : {}),
+      items: itemsPedido(lineas, (articuloId) => (receta && conReceta.some((a) => a.id === articuloId) ? receta.ref : undefined)),
+      ...(receta && conReceta.length > 0 ? { recetas: [receta] } : {}),
+      ...(ids.length > 0 ? { autorizaciones: ids } : {}),
+      pagos: [pago],
+    }
+  }
+
+  async function cobrar(idsExtra: string[] = []) {
+    if (conReceta.length > 0 && !receta) { setRecetaAbierta(true); return }
+    const vigentes = [...autorizaciones.map((a) => a.id), ...idsExtra]
+    const tieneDispensa = tiene('farmacia.controlados.dispensar') || autorizaciones.some((a) => a.permiso === 'farmacia.controlados.dispensar' && controlados.every((id) => a.articuloIds.includes(id))) || idsExtra.length > 0
+    if (controlados.length > 0 && !tieneDispensa) { pedirDispensa(() => {}); return }
+    if (medio === 'efectivo' && entregado !== '' && Number(entregado) < total) { setErrorCobro('Lo entregado no cubre el total'); return }
+    setCobrando(true)
+    setErrorCobro(null)
+    try {
+      const r = await llamarApi<ResultadoVenta>('POST', '/api/ventas', armarPedido(vigentes))
+      setResultado(r)
+      setCobroAbierto(false)
+      setLineas([])
+      setReceta(null)
+      setAutorizaciones([])
+      setCliente({ tipo: 'ci', documento: '', nombre: '' })
+      setIdempotencia(null)
+      setQuery('')
+    } catch (e) {
+      if (!(e instanceof ErrorApiPos)) { setErrorCobro('No se pudo cobrar: revisá la conexión y reintentá (no se cobra dos veces).'); return }
+      if (e.codigo === 'STOCK_INSUFICIENTE' || e.codigo === 'LOTE_NO_VENDIBLE') {
+        await refrescarCarrito()
+        setCobroAbierto(false)
+        avisar(`${e.message}. Se actualizaron los lotes: revisá el carrito.`)
+      } else if (e.codigo === 'REQUIERE_AUTORIZACION') {
+        const permiso = (e.detalles[0] as { permiso?: PermisoAutorizable } | undefined)?.permiso
+        if (permiso === 'farmacia.controlados.dispensar') pedirDispensa(() => {})
+        setErrorCobro(e.message)
+      } else if (e.codigo === 'AUTORIZACION_INVALIDA') {
+        setAutorizaciones([])
+        setErrorCobro(`${e.message}. Pedí la autorización de nuevo.`)
+      } else if (e.codigo === 'RECETA_REQUERIDA' || e.codigo === 'RECETA_INVALIDA') {
+        setErrorCobro(e.message)
+        setRecetaAbierta(true)
+      } else setErrorCobro(e.message)
+    } finally {
+      setCobrando(false)
+    }
+  }
+
+  const vuelto = Math.max(0, (Number(entregado) || 0) - total)
+  const fecha = new Intl.DateTimeFormat('es-PY', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'America/Asuncion' }).format(new Date()).toUpperCase()
+
+  return <div className={`${styles.workspace} ${mode === 'keyboard' ? styles.keyboardWorkspace : ''}`}>
+    <section className={styles.catalogPane}>
+      <div className={styles.pageHeading}><div><span className={styles.eyebrow}>{fecha}</span><h1>Hola, {usuario.nombre.split(' ')[0]}</h1><p>Lista para una nueva venta.</p></div></div>
+      <div className={`${styles.searchBox} ${mode === 'keyboard' ? styles.searchFocused : ''}`}>
+        <Search size={17}/>
+        <input ref={entrada} value={query} onChange={(e) => setQuery(e.target.value)} onKeyDown={(e) => void alEnter(e)} placeholder="Escanear código de barras o buscar por nombre, principio activo o SKU" aria-label="Buscar producto"/>
+        <Barcode size={18} className={styles.barcodeIcon}/>
+      </div>
+      <div className={styles.catalogTitle}><div><h2>Productos</h2><span>{cargando ? 'Buscando…' : `${articulos.length} productos`}</span></div></div>
+      {errorCatalogo ? <div className={styles.emptyProducts}>{errorCatalogo}</div>
+        : <div className={`${styles.productGrid} ${mode === 'keyboard' ? styles.compactGrid : ''}`}>
+          {articulos.map((a) => <TarjetaArticulo key={a.id} articulo={a} onAgregar={(p) => agregar(a, p)}/>)}
+          {!cargando && articulos.length === 0 && <div className={styles.emptyProducts}>No se encontraron productos para esta búsqueda.</div>}
+        </div>}
+    </section>
+
+    <section className={`${styles.cartPanel} ${mode === 'keyboard' ? styles.keyboardCart : ''}`}>
+      <div className={styles.cartHeader}><div><h2>Venta actual</h2><span>{lineas.length} líneas</span></div><button onClick={() => { setLineas([]); setReceta(null); setAutorizaciones([]) }} disabled={!lineas.length} className={styles.clearButton}>Limpiar</button></div>
+      <div className={styles.cartColumns}><span>PRODUCTO</span><span>CANT.</span><span>IMPORTE</span></div>
+      <div className={styles.cartItems}>
+        {lineas.length === 0 ? <div className={styles.emptyCart}><div><ShoppingBag size={22}/></div><b>Tu venta comienza aquí</b><span>Buscá o escaneá un producto para agregarlo</span></div>
+          : lineas.map((l) => {
+            const p = presentacionDe(l.articulo, l.presentacionId)
+            return <div className={styles.cartRow} key={l.idLinea}>
+              <div className={styles.cartProduct}>
+                <span className={`${styles.miniIcon} ${styles[l.articulo.color] ?? ''}`}>{l.articulo.icono}</span>
+                <div>
+                  <b>{l.articulo.nombreComercial}</b>
+                  <small>{p?.nombre ?? ''} · {textoIva(l.articulo)}{l.articulo.esControlado ? ' · controlado' : l.articulo.condicionVenta !== 'venta_libre' ? ' · con receta' : ''}{l.articulo.requiereCadenaFrio ? ' · ❄ frío' : ''}</small>
+                </div>
+                <button className={styles.removeItem} onClick={() => setLineas((x) => x.filter((y) => y.idLinea !== l.idLinea))} aria-label={`Quitar ${l.articulo.nombreComercial}`}><X size={14}/></button>
+              </div>
+              <div className={styles.qtyControl}><button aria-label="Reducir cantidad" onClick={() => cantidad(l.idLinea, -1)}><Minus size={13}/></button><span>{l.cantidad}</span><button aria-label="Aumentar cantidad" onClick={() => cantidad(l.idLinea, 1)}><Plus size={13}/></button></div>
+              <b className={styles.lineTotal}>{money(totalLinea(l))}</b>
+              {/* El lote, los avisos y el descuento van en su propio renglón: el número de lote y el vencimiento
+                  se tienen que leer enteros, también en una pantalla de mostrador angosta. */}
+              <div className={styles.cartRowExtra}>
+                {l.articulo.controlaLote && <PosLoteCombobox linea={l} lineas={lineas} ctx={ctx} umbrales={ajustes.umbrales} factor={factorDe(l)} onElegir={(id) => cambiarLote(l, id)}/>}
+                <div className={styles.cartRowNotas}>
+                  {l.motivoCambioLote && <small>Cambio de lote: {l.motivoCambioLote}</small>}
+                  {descuentoListaLinea(l) > 0 && <small title={`Precio de lista Gs. ${money(precioListaLinea(l))} · descuento Gs. ${money(descuentoListaLinea(l))} c/u`}>Lista Gs. {money(precioListaLinea(l))} · −{Math.round((descuentoListaLinea(l) * 100) / precioListaLinea(l))} %</small>}
+                  {l.descuento ? <small>Descuento{descuentoListaLinea(l) > 0 ? ' extra' : ''} Gs. {money(l.descuento)} c/u</small> : null}
+                  {tiene('ventas.descuento') && <button type="button" className={styles.customerChange} onClick={() => descuento(l)} aria-label={`Descuento de ${l.articulo.nombreComercial}`}>{l.descuento ? 'Cambiar descuento' : 'Descuento'}</button>}
+                </div>
+                {l.revisar && <small className={styles.logoError} role="alert"><AlertTriangle size={12}/> {l.revisar}</small>}
+              </div>
+            </div>
+          })}
+      </div>
+      {conReceta.length > 0 && <div className={styles.customerLine}><div className={styles.customerAvatar}><FileText size={15}/></div><div><b>{receta ? `Receta N° ${receta.numero}` : 'Falta la receta'}</b><small>{conReceta.map((a) => a.nombreComercial).join(', ')}</small></div><button className={styles.customerChange} onClick={() => setRecetaAbierta(true)}>{receta ? 'Editar' : 'Cargar'}</button></div>}
+      <div className={styles.cartTotals}>
+        {descuentos > 0 && <div><span>Subtotal <small>a precio de lista</small></span><b>Gs. {money(total + descuentos)}</b></div>}
+        {descuentos > 0 && <div><span>Descuentos</span><b>− Gs. {money(descuentos)}</b></div>}
+        {liquidacion.gravada5 + liquidacion.iva5 > 0 && <div><span>IVA 5% <small>incluido</small></span><b>Gs. {money(liquidacion.iva5)}</b></div>}
+        {liquidacion.gravada10 + liquidacion.iva10 > 0 && <div><span>IVA 10% <small>incluido</small></span><b>Gs. {money(liquidacion.iva10)}</b></div>}
+        {liquidacion.exenta > 0 && <div><span>Exentas</span><b>Gs. {money(liquidacion.exenta)}</b></div>}
+        <div className={styles.grandTotal}><span>Total a pagar</span><b><small>Gs.</small> {money(total)}</b></div>
+      </div>
+      <div className={styles.cartActions}><button className={styles.payButton} onClick={abrirCobro} disabled={!lineas.length}><CreditCard size={18}/> Cobrar <kbd>F8</kbd><span>Gs. {money(total)}</span></button></div>
+      {mode === 'keyboard' && <div className={styles.keyboardHints}><kbd>Enter</kbd> Código de barras <kbd>F8</kbd> Cobrar <kbd>ESC</kbd> Cerrar</div>}
+    </section>
+
+    {aviso && <div role="status" className={styles.toast}><Check size={17}/>{aviso}<button onClick={() => setAviso('')} aria-label="Cerrar aviso"><X size={15}/></button></div>}
+
+    {cobroAbierto && <div className={styles.modalBackdrop} role="presentation">
+      <section className={styles.paymentModal} role="dialog" aria-modal="true" aria-labelledby="cobro-titulo">
+        <div className={styles.modalHeading}><div><span className={styles.eyebrow}>FINALIZAR VENTA</span><h2 id="cobro-titulo">Cobrar venta</h2></div><button onClick={() => setCobroAbierto(false)} disabled={cobrando} aria-label="Cerrar"><X size={19}/></button></div>
+        <div className={styles.paymentTotal}><span>Total a pagar</span><b>Gs. {money(total)}</b></div>
+        <label className={styles.fieldLabel}>MEDIO DE PAGO</label>
+        <div className={styles.methodGrid}>{MEDIOS.map((m) => <button key={m.valor} type="button" className={medio === m.valor ? styles.methodActive : ''} onClick={() => setMedio(m.valor)}>{m.texto}</button>)}</div>
+        {medio === 'efectivo' && <>
+          <label className={styles.fieldLabel} htmlFor="entregado">MONTO RECIBIDO</label>
+          <input id="entregado" className={styles.receivedInput} inputMode="numeric" value={entregado} onChange={(e) => setEntregado(e.target.value.replace(/\D/g, ''))}/>
+          <div className={styles.changeRow}><span>Vuelto</span><b>Gs. {money(vuelto)}</b></div>
+          <div className={styles.numpad}>{['1', '2', '3', '4', '5', '6', '7', '8', '9', '00', '0', '⌫'].map((k) => <button key={k} type="button" onClick={() => setEntregado((x) => (k === '⌫' ? x.slice(0, -1) : `${x}${k}`))}>{k}</button>)}</div>
+        </>}
+        <label className={styles.fieldLabel}>CLIENTE (opcional: sin datos sale innominado)</label>
+        <div className={styles.formGrid}>
+          <label className={styles.cardSelectLabel}><span>Documento</span><select value={cliente.tipo} onChange={(e) => setCliente((c) => ({ ...c, tipo: e.target.value as 'ruc' | 'ci' }))}><option value="ci">Cédula</option><option value="ruc">RUC (con DV)</option></select></label>
+          <label className={styles.cardSelectLabel}><span>Número</span><input value={cliente.documento} onChange={(e) => setCliente((c) => ({ ...c, documento: e.target.value }))} placeholder={cliente.tipo === 'ruc' ? '80012345-6' : '1234567'} maxLength={20}/></label>
+          <label className={styles.cardSelectLabel}><span>Nombre o razón social</span><input value={cliente.nombre} onChange={(e) => setCliente((c) => ({ ...c, nombre: e.target.value }))} maxLength={250}/></label>
+        </div>
+        {conReceta.length > 0 && <p className={styles.paymentNote}><FileText size={14}/> {receta ? `Receta N° ${receta.numero}` : 'Falta cargar la receta'} <button type="button" className={styles.rowAction} onClick={() => setRecetaAbierta(true)}>{receta ? 'Editar' : 'Cargar'}</button></p>}
+        {errorCobro && <p className={styles.logoError} role="alert">{errorCobro}</p>}
+        <button className={styles.confirmButton} onClick={() => void cobrar()} disabled={cobrando}><Check size={18}/> {cobrando ? 'Cobrando…' : 'Confirmar cobro'}</button>
+        <p className={styles.paymentNote}><ShieldCheck size={14}/> El servidor revisa precios, lotes y recetas; si se corta la conexión, reintentar no cobra dos veces.</p>
+      </section>
+    </div>}
+
+    {recetaAbierta && <PosRecetaDialog articulos={conReceta} hoy={ctx.hoy} validezDias={ajustes.recetaValidezDias} inicial={receta}
+      onGuardar={(r) => { setReceta(r); setRecetaAbierta(false); setErrorCobro(null) }} onCancelar={() => setRecetaAbierta(false)}/>}
+    {pedidoAutorizacion && <PosAutorizacionDialog permiso={pedidoAutorizacion.permiso} contexto={pedidoAutorizacion.contexto} detalle={pedidoAutorizacion.detalle}
+      onAutorizada={(a) => { const p = pedidoAutorizacion; setPedidoAutorizacion(null); p.alAutorizar(a) }} onCancelar={() => setPedidoAutorizacion(null)}/>}
+    {resultado && <ResultadoModal resultado={resultado} impresion={ajustes.impresionFactura} onCerrar={() => { setResultado(null); entrada.current?.focus() }}/>}
+  </div>
+}

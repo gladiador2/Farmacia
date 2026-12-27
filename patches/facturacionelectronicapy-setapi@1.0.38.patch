@@ -1,0 +1,31 @@
+diff --git a/dist/SET.js b/dist/SET.js
+index 5ff265765746141665b4e70f1af2d749e4e440c3..6e11b348bfb99524eec654bc9a77d7b6337793d5 100644
+--- a/dist/SET.js
++++ b/dist/SET.js
+@@ -439,7 +439,7 @@ class SET {
+                     httpsAgentOptions.ca = fs_1.default.readFileSync(defaultConfig.caCert);
+                 }
+                 const httpsAgent = new https.Agent(httpsAgentOptions);
+-                xml = xml.split("\n").slice(1).join("\n"); //Retirar <xml>
++                xml = xml.replace(/^\uFEFF/, '').replace(/^\s*<\?xml[^>]*\?>\s*/i, '');
+                 let soapXMLData = `<?xml version="1.0" encoding="UTF-8"?>\n\
+                         <env:Envelope xmlns:env="http://www.w3.org/2003/05/soap-envelope">\n\
+                             <env:Header/>\n\
+@@ -485,7 +485,7 @@ class SET {
+                         }
+                         else {
+                             if ((respuestaSuccess.data + "").startsWith("<html>")) {
+-                                //console.log("setApi - recibe " + respuestaSuccess.data);
++                                console.log("setApi - recibe " + respuestaSuccess.data);
+                                 //imprimir log solo si hay posible error
+                                 if (defaultConfig.debug === true) {
+                                     console.log("recibe. response", respuestaSuccess.data);
+@@ -568,7 +568,7 @@ class SET {
+                 let rLoteDEXml = `<rLoteDE>\n`;
+                 for (let i = 0; i < xmls.length; i++) {
+                     //const xml = xmls[i];
+-                    const xml = xmls[i].split("\n").slice(1).join("\n"); //Retirar xml
++                    const xml = xmls[i].replace(/^\uFEFF/, '').replace(/^\s*<\?xml[^>]*\?>\s*/i, '');
+                     rLoteDEXml += `${xml}\n`;
+                 }
+                 rLoteDEXml += `</rLoteDE>`;

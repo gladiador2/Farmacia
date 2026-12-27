@@ -1,18 +1,20 @@
 version: 1
-backend:
-  phases:
-    build:
-      commands:
-        - npm ci --cache .npm --prefer-offline
-        - npx ampx pipeline-deploy --branch $AWS_BRANCH --app-id $AWS_APP_ID
+# AWS Amplify Hosting (Next.js SSR) con pnpm y PostgreSQL en Neon. Guía: DEPLOYMENT.md
 frontend:
   phases:
     preBuild:
       commands:
-        - npm ci
+        - nvm install 22
+        - nvm use 22
+        - corepack enable
+        # node_modules plano: el empaquetador de Amplify no sigue bien los enlaces del almacén de pnpm.
+        - corepack pnpm install --frozen-lockfile --node-linker=hoisted
     build:
       commands:
-        - npm run build
+        # En Amplify las variables de la consola solo existen durante el build: las que usa el servidor en
+        # ejecución se copian a .env.production para que Next.js las cargue (el archivo no se sube al repo).
+        - env | grep -E '^(DATABASE_URL|SIFEN_|RESEND_)' >> .env.production || true
+        - corepack pnpm build
   artifacts:
     baseDirectory: .next
     files:
@@ -20,5 +22,3 @@ frontend:
   cache:
     paths:
       - .next/cache/**/*
-      - node_modules/**/*
-      - .npm/**/*

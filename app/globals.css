@@ -1,33 +1,411 @@
 @import 'tailwindcss';
 @import 'tw-animate-css';
-@import 'shadcn/tailwind.css';
 
-@custom-variant dark (&:is(.dark *));
+@custom-variant dark (&:is([data-apariencia='oscuro'] *));
 
-@theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: Arial, Helvetica, sans-serif;
-  --font-mono: 'SFMono-Regular', Consolas, monospace;
-}
+/* ===========================================================================
+   Sistema de diseño del POS (apariencia configurable).
+
+   Todo el color, el espaciado, el redondeo y la tipografía salen de estas
+   variables. La interfaz no vuelve a escribir un color literal: así un cambio
+   de tema, el modo oscuro o la densidad se aplican a todas las pantallas.
+
+   Los atributos viven en <html> y los escribe lib/apariencia.ts:
+     data-tema        bosque | oceano | indigo | violeta | arcilla | pizarra
+     data-apariencia  claro | oscuro            (el «automático» se resuelve antes de pintar)
+     data-densidad    compacta | comoda | amplia
+     data-escala      90 | 100 | 110 | 125      (tamaño general, para pantallas de mostrador)
+     data-bordes      redondeado | suave | recto
+     data-tipografia  sistema | clasica | legible
+     data-contraste   normal | alto
+   =========================================================================== */
 
 :root {
-  color-scheme: light;
-  --background: #f4f6f5;
-  --foreground: #17211f;
-  --surface: #ffffff;
-  --surface-muted: #f7f8f9;
-  --accent: #087e69;
-  --border: #e8edeb;
-  --radius: 0.5rem;
-  font-family: Arial, Helvetica, sans-serif;
-  font-synthesis: none;
-  text-rendering: optimizeLegibility;
-  -webkit-font-smoothing: antialiased;
-  -moz-osx-font-smoothing: grayscale;
+    /* Paleta: tono (hue de OKLCH), croma y luminosidad del acento. Un tema cambia solo estas tres. */
+    --tono: 175.3;
+    --croma: 0.098;
+    --acento-l: 0.53;
+
+    /* Tipografía */
+    --fuente: system-ui, 'Segoe UI Variable Text', 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+    --fuente-mono: 'Cascadia Mono', 'SFMono-Regular', Consolas, 'Liberation Mono', monospace;
+
+    /* Espaciado y medidas (las cambia la densidad) */
+    --esp: 8px;
+    --alto-barra: 68px;
+    --alto-control: 38px;
+    --alto-fila: 40px;
+    --alto-nav: 38px;
+    --pad-tarjeta: 18px;
+    --pad-vista: 26px;
+
+    /* Redondeo */
+    --radio-chico: 6px;
+    --radio: 9px;
+    --radio-grande: 14px;
+    --radio-pleno: 999px;
+
+    /* Alto de la ventana ya dividido por el tamaño elegido: con `zoom`, 100vh sigue midiendo la pantalla sin
+       escalar y un panel de «100vh» se saldría de ella. Usar var(--alto-ventana) en vez de 100vh/100dvh. */
+    --escala-num: 1;
+    --alto-ventana: calc(100dvh / var(--escala-num));
+
+    /* Transiciones (se anulan con prefers-reduced-motion) */
+    --transicion: 140ms cubic-bezier(0.2, 0, 0.2, 1);
+
+    /* Blanco y negro puros: solo para aclarar u oscurecer otro color (color-mix) y para máscaras.
+       Están acá para que ningún módulo CSS escriba un color literal. */
+    --blanco: #fff;
+    --negro: #000;
 }
 
-* { box-sizing: border-box; }
-html, body { min-height: 100%; margin: 0; }
-body { background: var(--background); color: var(--foreground); }
-button, input { font: inherit; }
+/* --- Temas: solo cambian el tono y la fuerza del color -------------------
+   Bosque está repetido a propósito: un subárbol con su propio data-tema (las muestras del panel de
+   apariencia) tiene que poder volver al tono base aunque <html> esté en otro tema. */
+[data-tema='bosque'] {
+    --tono: 175.3;
+    --croma: 0.098;
+    --acento-l: 0.53;
+}
+[data-tema='oceano'] {
+    --tono: 254.6;
+    --croma: 0.113;
+    --acento-l: 0.51;
+}
+[data-tema='indigo'] {
+    --tono: 277;
+    --croma: 0.125;
+    --acento-l: 0.5;
+}
+[data-tema='violeta'] {
+    --tono: 318;
+    --croma: 0.112;
+    --acento-l: 0.52;
+}
+[data-tema='arcilla'] {
+    --tono: 39.3;
+    --croma: 0.104;
+    --acento-l: 0.555;
+}
+[data-tema='pizarra'] {
+    --tono: 250;
+    --croma: 0.042;
+    --acento-l: 0.48;
+}
+
+/* --- Modo claro ----------------------------------------------------------
+   `[data-tema]` está en la lista para que cualquier elemento con su propio tema (por ejemplo la muestra de
+   colores del panel de apariencia) recalcule toda la paleta, no solo <html>. */
+:root,
+[data-apariencia='claro'],
+[data-tema] {
+    color-scheme: light;
+
+    --fondo: oklch(0.971 calc(var(--croma) * 0.1) var(--tono));
+    --superficie: oklch(1 0 0);
+    --superficie-2: oklch(0.978 calc(var(--croma) * 0.09) var(--tono));
+    --superficie-3: oklch(0.953 calc(var(--croma) * 0.13) var(--tono));
+    --superficie-inversa: oklch(0.27 calc(var(--croma) * 0.35) var(--tono));
+    --texto-inverso: oklch(0.985 0.002 var(--tono));
+
+    --texto: oklch(0.247 calc(var(--croma) * 0.16) var(--tono));
+    --texto-suave: oklch(0.552 calc(var(--croma) * 0.13) var(--tono));
+    --texto-tenue: oklch(0.655 calc(var(--croma) * 0.1) var(--tono));
+
+    --borde: oklch(0.932 calc(var(--croma) * 0.11) var(--tono));
+    --borde-fuerte: oklch(0.873 calc(var(--croma) * 0.14) var(--tono));
+
+    --acento: oklch(var(--acento-l) var(--croma) var(--tono));
+    --acento-fuerte: oklch(calc(var(--acento-l) - 0.055) var(--croma) var(--tono));
+    --acento-claro: oklch(calc(var(--acento-l) + 0.2) calc(var(--croma) * 0.92) var(--tono));
+    --acento-suave: oklch(0.957 calc(var(--croma) * 0.2) var(--tono));
+    --acento-suave-2: oklch(0.925 calc(var(--croma) * 0.3) var(--tono));
+    --acento-borde: oklch(0.878 calc(var(--croma) * 0.42) var(--tono));
+    --acento-texto: oklch(0.995 0.004 var(--tono));
+    --anillo: oklch(calc(var(--acento-l) + 0.19) calc(var(--croma) * 0.9) var(--tono));
+
+    --sombra-tinte: oklch(0.3 calc(var(--croma) * 0.5) var(--tono));
+    --sombra-1: 0 1px 2px color-mix(in oklab, var(--sombra-tinte) 9%, transparent);
+    --sombra-2: 0 2px 6px color-mix(in oklab, var(--sombra-tinte) 10%, transparent);
+    --sombra-3: 0 10px 30px color-mix(in oklab, var(--sombra-tinte) 14%, transparent);
+    --sombra-4: 0 20px 60px color-mix(in oklab, var(--sombra-tinte) 22%, transparent);
+    --velo: color-mix(in oklab, var(--sombra-tinte) 38%, transparent);
+
+    --mezcla-fondo: white;
+    --tinte-fondo: 90%;
+    --tinte-borde: 78%;
+    --tinte-l: 0.56;
+}
+
+/* --- Modo oscuro --------------------------------------------------------- */
+[data-apariencia='oscuro'],
+[data-apariencia='oscuro'] [data-tema] {
+    color-scheme: dark;
+
+    --fondo: oklch(0.176 calc(var(--croma) * 0.2) var(--tono));
+    --superficie: oklch(0.223 calc(var(--croma) * 0.2) var(--tono));
+    --superficie-2: oklch(0.262 calc(var(--croma) * 0.22) var(--tono));
+    --superficie-3: oklch(0.308 calc(var(--croma) * 0.24) var(--tono));
+    --superficie-inversa: oklch(0.93 calc(var(--croma) * 0.08) var(--tono));
+    --texto-inverso: oklch(0.2 calc(var(--croma) * 0.3) var(--tono));
+
+    --texto: oklch(0.955 calc(var(--croma) * 0.05) var(--tono));
+    --texto-suave: oklch(0.762 calc(var(--croma) * 0.07) var(--tono));
+    --texto-tenue: oklch(0.645 calc(var(--croma) * 0.07) var(--tono));
+
+    --borde: oklch(0.33 calc(var(--croma) * 0.25) var(--tono));
+    --borde-fuerte: oklch(0.43 calc(var(--croma) * 0.3) var(--tono));
+
+    --acento: oklch(0.76 calc(var(--croma) * 0.92) var(--tono));
+    --acento-fuerte: oklch(0.83 calc(var(--croma) * 0.8) var(--tono));
+    --acento-claro: oklch(0.84 calc(var(--croma) * 0.7) var(--tono));
+    --acento-suave: oklch(0.3 calc(var(--croma) * 0.42) var(--tono));
+    --acento-suave-2: oklch(0.36 calc(var(--croma) * 0.5) var(--tono));
+    --acento-borde: oklch(0.44 calc(var(--croma) * 0.6) var(--tono));
+    --acento-texto: oklch(0.18 calc(var(--croma) * 0.35) var(--tono));
+    --anillo: oklch(0.78 calc(var(--croma) * 0.85) var(--tono));
+
+    --sombra-tinte: oklch(0.06 0.01 var(--tono));
+    --sombra-1: 0 1px 2px color-mix(in oklab, var(--sombra-tinte) 45%, transparent);
+    --sombra-2: 0 2px 8px color-mix(in oklab, var(--sombra-tinte) 50%, transparent);
+    --sombra-3: 0 12px 32px color-mix(in oklab, var(--sombra-tinte) 58%, transparent);
+    --sombra-4: 0 24px 64px color-mix(in oklab, var(--sombra-tinte) 70%, transparent);
+    --velo: color-mix(in oklab, var(--sombra-tinte) 62%, transparent);
+
+    --mezcla-fondo: black;
+    --tinte-fondo: 78%;
+    --tinte-borde: 62%;
+    --tinte-l: 0.8;
+}
+
+/* --- Colores con significado (avisos, chips de categoría, IVA) ------------
+   Cada familia se arma del mismo modo: un fondo tenue, un borde y un texto
+   legible. En modo oscuro el fondo se mezcla con negro y el texto se aclara,
+   así los mismos nombres sirven en los dos modos. */
+:root,
+[data-apariencia='claro'],
+[data-apariencia='oscuro'],
+[data-tema] {
+    --peligro: oklch(var(--tinte-l) 0.159 27.7);
+    --peligro-suave: color-mix(in oklab, var(--mezcla-fondo) var(--tinte-fondo), oklch(0.58 0.159 27.7));
+    --peligro-borde: color-mix(in oklab, var(--mezcla-fondo) var(--tinte-borde), oklch(0.58 0.159 27.7));
+
+    --aviso: oklch(var(--tinte-l) 0.127 74.4);
+    --aviso-suave: color-mix(in oklab, var(--mezcla-fondo) var(--tinte-fondo), oklch(0.627 0.127 74.4));
+    --aviso-borde: color-mix(in oklab, var(--mezcla-fondo) var(--tinte-borde), oklch(0.627 0.127 74.4));
+
+    --exito: oklch(var(--tinte-l) 0.106 153.4);
+    --exito-suave: color-mix(in oklab, var(--mezcla-fondo) var(--tinte-fondo), oklch(0.595 0.106 153.4));
+    --exito-borde: color-mix(in oklab, var(--mezcla-fondo) var(--tinte-borde), oklch(0.595 0.106 153.4));
+
+    --info: oklch(var(--tinte-l) 0.095 256.2);
+    --info-suave: color-mix(in oklab, var(--mezcla-fondo) var(--tinte-fondo), oklch(0.58 0.095 256.2));
+    --info-borde: color-mix(in oklab, var(--mezcla-fondo) var(--tinte-borde), oklch(0.58 0.095 256.2));
+
+    --tinte-violeta: oklch(var(--tinte-l) 0.09 303.4);
+    --tinte-violeta-fondo: color-mix(in oklab, var(--mezcla-fondo) var(--tinte-fondo), oklch(0.607 0.09 303.4));
+    --tinte-rosa: oklch(var(--tinte-l) 0.098 347.2);
+    --tinte-rosa-fondo: color-mix(in oklab, var(--mezcla-fondo) var(--tinte-fondo), oklch(0.6 0.098 347.2));
+    --tinte-cian: oklch(var(--tinte-l) 0.08 213.3);
+    --tinte-cian-fondo: color-mix(in oklab, var(--mezcla-fondo) var(--tinte-fondo), oklch(0.612 0.08 213.3));
+    --tinte-lima: oklch(var(--tinte-l) 0.105 127.8);
+    --tinte-lima-fondo: color-mix(in oklab, var(--mezcla-fondo) var(--tinte-fondo), oklch(0.601 0.105 127.8));
+    --tinte-gris: var(--texto-suave);
+    --tinte-gris-fondo: var(--superficie-3);
+}
+
+/* --- Contraste alto ------------------------------------------------------ */
+[data-contraste='alto'] {
+    --texto: oklch(0.14 calc(var(--croma) * 0.2) var(--tono));
+    --texto-suave: oklch(0.4 calc(var(--croma) * 0.18) var(--tono));
+    --texto-tenue: oklch(0.47 calc(var(--croma) * 0.14) var(--tono));
+    --borde: oklch(0.82 calc(var(--croma) * 0.2) var(--tono));
+    --borde-fuerte: oklch(0.65 calc(var(--croma) * 0.25) var(--tono));
+    --acento: oklch(calc(var(--acento-l) - 0.07) calc(var(--croma) * 1.1) var(--tono));
+    --tinte-l: 0.42;
+}
+[data-contraste='alto'][data-apariencia='oscuro'] {
+    --texto: oklch(1 0 0);
+    --texto-suave: oklch(0.86 calc(var(--croma) * 0.06) var(--tono));
+    --texto-tenue: oklch(0.76 calc(var(--croma) * 0.06) var(--tono));
+    --borde: oklch(0.48 calc(var(--croma) * 0.3) var(--tono));
+    --borde-fuerte: oklch(0.62 calc(var(--croma) * 0.35) var(--tono));
+    --acento: oklch(0.85 calc(var(--croma) * 0.9) var(--tono));
+    --tinte-l: 0.9;
+}
+
+/* --- Densidad: qué tan junto está todo ----------------------------------- */
+[data-densidad='compacta'] {
+    --esp: 7px;
+    --alto-barra: 56px;
+    --alto-control: 32px;
+    --alto-fila: 32px;
+    --alto-nav: 31px;
+    --pad-tarjeta: 13px;
+    --pad-vista: 18px;
+}
+[data-densidad='amplia'] {
+    --esp: 10px;
+    --alto-barra: 78px;
+    --alto-control: 46px;
+    --alto-fila: 50px;
+    --alto-nav: 46px;
+    --pad-tarjeta: 24px;
+    --pad-vista: 34px;
+}
+
+/* --- Redondeo ------------------------------------------------------------ */
+[data-bordes='suave'] {
+    --radio-chico: 4px;
+    --radio: 6px;
+    --radio-grande: 9px;
+}
+[data-bordes='recto'] {
+    --radio-chico: 0px;
+    --radio: 1px;
+    --radio-grande: 2px;
+    --radio-pleno: 3px;
+}
+
+/* --- Tipografía ---------------------------------------------------------- */
+[data-tipografia='clasica'] {
+    --fuente: Arial, Helvetica, sans-serif;
+}
+[data-tipografia='legible'] {
+    --fuente: Verdana, Tahoma, 'DejaVu Sans', system-ui, sans-serif;
+}
+
+/* --- Tamaño general: agranda todo, no solo la letra (mostrador, táctil) --- */
+[data-escala='90'] {
+    zoom: 0.9;
+    --escala-num: 0.9;
+}
+[data-escala='110'] {
+    zoom: 1.1;
+    --escala-num: 1.1;
+}
+[data-escala='125'] {
+    zoom: 1.25;
+    --escala-num: 1.25;
+}
+
+/* Puente con Tailwind (los pocos utilitarios que usa la aplicación). */
+@theme inline {
+    --color-background: var(--fondo);
+    --color-foreground: var(--texto);
+    --color-border: var(--borde);
+    --color-accent: var(--acento);
+    --font-sans: var(--fuente);
+    --font-mono: var(--fuente-mono);
+}
+
+/* --- Base ---------------------------------------------------------------- */
+* {
+    box-sizing: border-box;
+}
+
+html,
+body {
+    min-height: 100%;
+    margin: 0;
+}
+
+html {
+    font-family: var(--fuente);
+    font-synthesis: none;
+    text-rendering: optimizeLegibility;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+}
+
+body {
+    background: var(--fondo);
+    color: var(--texto);
+    font-family: var(--fuente);
+}
+
+button,
+input,
+select,
+textarea {
+    font: inherit;
+    color: inherit;
+}
+
+/* Los importes y las cantidades se leen en columna: cifras del mismo ancho. */
+.numeros,
+[data-numerico] {
+    font-variant-numeric: tabular-nums;
+}
+
+::selection {
+    background: var(--acento-suave-2);
+    color: var(--texto);
+}
+
+:where(a) {
+    color: var(--acento);
+}
+
+/* Foco visible y consistente en toda la aplicación. */
+:where(button, input, select, textarea, a, [tabindex]):focus-visible {
+    outline: 3px solid var(--anillo);
+    outline-offset: 2px;
+    border-radius: var(--radio-chico);
+}
+
+/* Barras de desplazamiento al tono del tema. */
+* {
+    scrollbar-width: thin;
+    scrollbar-color: var(--borde-fuerte) transparent;
+}
+
+/* --- Impresión ------------------------------------------------------------
+   El ticket y el KuDE salen siempre en blanco y negro: ni el modo oscuro ni el tamaño elegido en la terminal
+   llegan al papel (una impresora térmica imprime negro sobre blanco, y el zoom descuadraría los 80 mm). */
+@media print {
+    :root,
+    [data-apariencia='claro'],
+    [data-apariencia='oscuro'],
+    [data-tema] {
+        color-scheme: light;
+        --fondo: var(--blanco);
+        --superficie: var(--blanco);
+        --superficie-2: var(--blanco);
+        --superficie-3: var(--blanco);
+        --superficie-inversa: var(--negro);
+        --texto-inverso: var(--blanco);
+        --texto: var(--negro);
+        --texto-suave: oklch(0.32 0 0);
+        --texto-tenue: oklch(0.45 0 0);
+        --borde: oklch(0.76 0 0);
+        --borde-fuerte: oklch(0.52 0 0);
+        --acento: var(--negro);
+        --acento-fuerte: var(--negro);
+        --acento-claro: oklch(0.35 0 0);
+        --acento-suave: var(--blanco);
+        --acento-suave-2: var(--blanco);
+        --acento-borde: oklch(0.6 0 0);
+        --acento-texto: var(--blanco);
+        --sombra-1: none;
+        --sombra-2: none;
+        --sombra-3: none;
+        --sombra-4: none;
+        --velo: transparent;
+    }
+
+    html[data-escala] {
+        zoom: 1;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+        animation-duration: 0.01ms !important;
+        animation-iteration-count: 1 !important;
+        transition-duration: 0.01ms !important;
+        scroll-behavior: auto !important;
+    }
+}

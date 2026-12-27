@@ -1,0 +1,17 @@
+{
+  "//": "Revisión estricta de lib/sifen con las mismas reglas que BackendApp, de donde se copió el código. Uso: pnpm sifen:tipos",
+  "extends": "../../tsconfig.json",
+  "compilerOptions": {
+    "noUncheckedIndexedAccess": true,
+    "exactOptionalPropertyTypes": true,
+    "noImplicitReturns": true,
+    "noImplicitOverride": true,
+    "noFallthroughCasesInSwitch": true,
+    "verbatimModuleSyntax": true,
+    "noUncheckedSideEffectImports": true,
+    "incremental": false
+  },
+  "include": ["./**/*.ts"],
+  "//exclude": "pos-puente.test.ts importa el POS (lib/pos, lib/auth...), que no sigue estas reglas: lo revisa el tsconfig raíz.",
+  "exclude": ["./pos-puente.test.ts"]
+}
