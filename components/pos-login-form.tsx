@@ -70,7 +70,7 @@ function PanelMarca({ negocio }: { negocio: string | null }) {
           <ShieldCheck size={24} aria-hidden="true" />
         </div>
         <div>
-          <b>{negocio || 'Nexo POS'}</b>
+          <b>{negocio || 'Farmacia POS'}</b>
           <small>PUNTO DE VENTA · FARMACIA</small>
         </div>
       </div>
@@ -106,7 +106,7 @@ function PanelMarca({ negocio }: { negocio: string | null }) {
       </div>
 
       <div className={styles.piePanel}>
-        <span>Nexo POS</span>
+        <span>Farmacia POS</span>
         <span><Lock size={12} aria-hidden="true" /> Cada venta queda a nombre de quien ingresa</span>
       </div>
     </aside>
@@ -248,7 +248,7 @@ export default function PosLoginForm({
         <div className={styles.marcaChica}>
           <div className={styles.selloChico}><ShieldCheck size={19} aria-hidden="true" /></div>
           <div>
-            <b>{negocio || 'Nexo POS'}</b>
+            <b>{negocio || 'Farmacia POS'}</b>
             <small>PUNTO DE VENTA</small>
           </div>
         </div>
@@ -451,7 +451,7 @@ export default function PosLoginForm({
         </div>
 
         <div className={styles.pie}>
-          <span>Nexo POS · punto de venta para farmacias</span>
+          <span>Farmacia POS · punto de venta</span>
           <ControlesApariencia />
         </div>
       </section>
