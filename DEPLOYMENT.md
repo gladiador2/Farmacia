@@ -61,6 +61,9 @@ Amplify las variables de la consola no llegan solas al servidor en ejecución.
 
 ## 3. Verificar
 
+- `https://<dominio>/api/sifen/salud` tiene que dar `"estado":"ok"`. Con `"migracionesAlDia":false` (y las migraciones
+  aplicadas) faltan en el build los archivos de `outputFileTracingIncludes` de `next.config.mjs`, y la cola de
+  facturación no arranca: las ventas quedan con la factura pendiente.
 - Entrar a la URL de Amplify con el usuario `admin` y la clave temporal; cambiarla.
 - Configurar la empresa en «Factura electrónica» (simulado) y hacer una venta de prueba.
 - Logs del servidor: consola de Amplify → *Hosting* → *Monitoring* → *Logs* (CloudWatch).
