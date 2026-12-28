@@ -15,3 +15,7 @@ allowBuilds:
 patchedDependencies:
   facturacionelectronicapy-qrgen@1.0.9: patches/facturacionelectronicapy-qrgen@1.0.9.patch
   facturacionelectronicapy-setapi@1.0.38: patches/facturacionelectronicapy-setapi@1.0.38.patch
+
+# node_modules plano (sin enlaces del almacén): AWS Amplify copia los paquetes externos de Next.js a .next/node_modules
+# sin sus dependencias, que tienen que poder encontrarse en el node_modules de la raíz. Ver DEPLOYMENT.md.
+nodeLinker: hoisted

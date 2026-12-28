@@ -26,7 +26,7 @@ Neon**. El build lo define `amplify.yml` (pnpm con Node 22). No hay backend de A
    $env:DATABASE_URL = 'postgresql://…neon.tech/neondb?sslmode=require'
    corepack pnpm sifen:migrar
    corepack pnpm pos:migrar
-   corepack pnpm pos:crear-admin -- --usuario admin --nombre "Administrador"
+   corepack pnpm pos:crear-admin --usuario admin --nombre "Administrador"
    Remove-Item Env:DATABASE_URL
    ```
 
@@ -51,6 +51,10 @@ Neon**. El build lo define `amplify.yml` (pnpm con Node 22). No hay backend de A
 3. *Save and deploy*. Cada `git push` a `main` vuelve a publicar.
 4. `SIFEN_HOSTS_PERMITIDOS` se conoce después de crear la app: cargarlo y hacer *Redeploy this version*. Sin él, toda
    la API `/api` responde «solo acepta pedidos locales».
+
+Si el servidor falla con «Cannot find module» (`logform`, `pg-types`, `xmlbuilder`…), el `node_modules` no quedó
+plano: `pnpm-workspace.yaml` fija `nodeLinker: hoisted`, y en *Hosting* → *Build settings* tiene que usarse el
+`amplify.yml` del repositorio, no una especificación guardada en la consola.
 
 `amplify.yml` copia a `.env.production`, durante el build, las variables `DATABASE_URL`, `SIFEN_*` y `RESEND_*`: en
 Amplify las variables de la consola no llegan solas al servidor en ejecución.

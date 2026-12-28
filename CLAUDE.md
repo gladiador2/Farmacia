@@ -77,7 +77,7 @@ corepack pnpm test:e2e                # E2E con Playwright y Chrome del sistema 
 corepack pnpm capturas                # Capturas del diseño en 6 resoluciones y 6 variantes de apariencia → datos/capturas/
 corepack pnpm pos:migrar              # Crear/actualizar el esquema pos (después de sifen:migrar)
 corepack pnpm pos:verificar-migraciones
-corepack pnpm pos:crear-admin -- --usuario admin --nombre "…"   # Primer administrador (clave temporal)
+corepack pnpm pos:crear-admin --usuario admin --nombre "…"   # Primer administrador (clave temporal)
 corepack pnpm pos:semilla-demo        # Catálogo demo (escribe en la base de DATABASE_URL: preguntar antes en `farmacia`)
 corepack pnpm pos:datos-prueba        # SIFEN simulado + usuarios demo_<rol> (clave temporal) + semilla demo; aditivo, exige SIFEN_SIMULADO=true
 corepack pnpm sifen:migrar            # Crear/actualizar el esquema sifen
