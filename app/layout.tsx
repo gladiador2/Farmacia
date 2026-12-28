@@ -5,7 +5,7 @@ import { aparienciaDeLaFarmacia } from '@/lib/pos/apariencia-servidor'
 import './globals.css'
 
 export const metadata: Metadata = {
-  title: 'Nexo POS — Punto de venta',
+  title: 'Farmacia POS',
   description: 'Sistema de punto de venta híbrido con facturación electrónica SIFEN para Paraguay.',
   generator: 'Next.js',
   icons: {
