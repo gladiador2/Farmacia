@@ -4,14 +4,26 @@ import { useEffect, useState } from 'react'
 import { ChevronLeft, ChevronRight, RefreshCw } from 'lucide-react'
 import { ErrorApiPos, llamarApi } from '@/lib/api-cliente'
 import type { EntradaBitacora, ListadoBitacora } from '@/lib/pos/bitacora'
+import { cambiosDeDetalle } from '@/lib/pos/bitacora-texto'
+import propios from './pos-bitacora.module.css'
 import styles from './pos-workspace.module.css'
 
 const fechaHora = (iso: string) => new Intl.DateTimeFormat('es-PY', { dateStyle: 'short', timeStyle: 'medium', timeZone: 'America/Asuncion' }).format(new Date(iso))
 
 function Detalle({ entrada }: { entrada: EntradaBitacora }) {
   if (entrada.detalle === null || entrada.detalle === undefined) return null
+  const cambios = cambiosDeDetalle(entrada.detalle)
+  if (cambios) {
+    const { sku } = entrada.detalle as { sku?: unknown }
+    return <>
+      {typeof sku === 'string' && <small>{sku}</small>}
+      {cambios.length === 0 ? <small>Guardado sin cambios</small> : <ul className={propios.cambios}>
+        {cambios.map((c) => <li key={c.dato}>{c.dato}: {c.antes} → <span className={propios.nuevo}>{c.despues}</span></li>)}
+      </ul>}
+    </>
+  }
   const texto = JSON.stringify(entrada.detalle, null, 2)
-  if (texto.length <= 80) return <small><code>{JSON.stringify(entrada.detalle)}</code></small>
+  if (texto.length <= 80) return <code className={propios.detalle}>{JSON.stringify(entrada.detalle)}</code>
   return <details><summary>Ver detalle</summary><pre style={{ whiteSpace: 'pre-wrap', maxWidth: 420, fontSize: 11 }}>{texto}</pre></details>
 }
 

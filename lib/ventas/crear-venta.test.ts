@@ -317,7 +317,17 @@ test('I-VEN-09: misma idempotencia → una sola venta (yaExistia); mismo id y ot
     assert.equal(b.yaExistia, true)
     assert.equal(b.venta.id, a.venta.id)
     assert.equal(await saldo(loteId), 9)
-    await assert.rejects(crearVenta({ ...p, items: [{ presentacionId: presentacion(articulo, 1), cantidad: 2, loteId }], pagos: [{ tipo: 'efectivo', monto: 2200 }] }, await sesion(cajero)), esCodigo('CONFLICTO'))
+    await assert.rejects(
+        crearVenta({ ...p, items: [{ presentacionId: presentacion(articulo, 1), cantidad: 2, loteId }], pagos: [{ tipo: 'efectivo', monto: 2200 }] }, await sesion(cajero)),
+        (e: unknown) => {
+            assert.ok(esCodigo('CONFLICTO')(e))
+            // La caja necesita el número: con él avisa cuál es la venta y sabe que lo que se cobre después es otra.
+            assert.deepEqual((e as ErrorPos).detalles, [{ ventaId: a.venta.id }])
+            assert.match((e as ErrorPos).message, new RegExp(`venta N° ${a.venta.id}\\b`))
+            return true
+        }
+    )
+    assert.equal(await saldo(loteId), 9)
 })
 
 test('I-VEN-10: por caso de IVA, total y total_iva de la venta = los del documento', async () => {

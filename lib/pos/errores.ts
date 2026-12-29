@@ -1,5 +1,6 @@
 export type CodigoErrorPos =
     | 'VALIDACION'
+    | 'REQUIERE_CONFIRMACION'
     | 'REQUIERE_AUTORIZACION'
     | 'AUTORIZACION_INVALIDA'
     | 'NO_AUTENTICADO'
@@ -21,6 +22,7 @@ export type CodigoErrorPos =
 
 export const ESTADO_HTTP: Record<CodigoErrorPos, number> = {
     VALIDACION: 400,
+    REQUIERE_CONFIRMACION: 409,
     REQUIERE_AUTORIZACION: 403,
     AUTORIZACION_INVALIDA: 403,
     NO_AUTENTICADO: 401,
@@ -59,8 +61,18 @@ function esErrorPg(e: unknown): e is ErrorPg {
     return e instanceof Error && 'code' in e
 }
 
+/** Datos del pedido que PostgreSQL no acepta. Última red: la base no dice qué campo es, así que conviene validarlo antes. */
+const DATO_INVALIDO: Record<string, string> = {
+    '22003': 'Hay un número demasiado grande',
+    '22007': 'Hay una fecha mal escrita',
+    '22008': 'Hay una fecha que no existe',
+    '22021': 'Hay un texto con caracteres que no se pueden guardar',
+    '22P02': 'Hay un dato con un formato que no corresponde',
+}
+
 export function traducirErrorPg(e: unknown): ErrorPos {
     if (!esErrorPg(e)) return new ErrorPos('INTERNO', 'Error inesperado')
+    if (e.code && DATO_INVALIDO[e.code]) return new ErrorPos('VALIDACION', DATO_INVALIDO[e.code])
     if (e.code === '23514') {
         if (e.constraint === 'lotes_saldo_no_negativo') return new ErrorPos('STOCK_INSUFICIENTE', 'Stock insuficiente')
         if (e.constraint === 'libro_dispensacion_con_receta' || e.constraint === 'venta_items_receta') {

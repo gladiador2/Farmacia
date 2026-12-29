@@ -3,6 +3,7 @@ import { consultar, pool } from '../pos/db.ts'
 import type { Ejecutor } from '../pos/db.ts'
 import type { ArticuloCatalogo } from '../pos-types.ts'
 import { obtenerArticulos } from './articulos.ts'
+import { CODIGO_BARRAS } from './codigo-barras.ts'
 
 export const LIMITE_BUSQUEDA = 30
 
@@ -16,10 +17,6 @@ export function escaparLike(texto: string): string {
     return texto.replace(/[\\%_]/g, (c) => `\\${c}`)
 }
 
-export function pareceCodigoBarras(q: string): boolean {
-    return /^\d{8,14}$/.test(q)
-}
-
 export interface ResultadoBusqueda {
     /** Coincidencia exacta por código de barras: la presentación escaneada. */
     coincidencia: { articulo: ArticuloCatalogo; presentacionId: number } | null
@@ -28,7 +25,7 @@ export interface ResultadoBusqueda {
 
 export async function buscarArticulos(qCruda: string, ejecutor: Ejecutor = pool): Promise<ResultadoBusqueda> {
     const q = qCruda.trim()
-    if (pareceCodigoBarras(q)) {
+    if (CODIGO_BARRAS.test(q)) {
         const [fila] = await consultar<{ articulo_id: number; presentacion_id: number }>(
             `SELECT p.articulo_id, p.id AS presentacion_id FROM pos.codigos_barra cb
              JOIN pos.presentaciones p ON p.id = cb.presentacion_id

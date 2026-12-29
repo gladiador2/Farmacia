@@ -1,0 +1,9 @@
+/* Tabla de la devolución: en el celular entra entera y la última columna, donde se escribe la cantidad, queda a la vista. */
+table.tabla { min-width: 0 }
+table.tabla input { width: 70px }
+
+@media (max-width: 650px) {
+  table.tabla th, table.tabla td { padding-inline: 5px; white-space: normal }
+  table.tabla th:last-child, table.tabla td:last-child { position: sticky; right: 0; background: var(--superficie) }
+  table.tabla input { width: 52px }
+}

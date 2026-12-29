@@ -1,12 +1,13 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { consultar } from '../pos/db.ts'
 import { crearUsuarioConRol } from '../pos/pruebas/fixtures.ts'
-import { reiniciarLimiteIntentos } from './limite-intentos.ts'
+import { MAX_INTENTOS_POR_IP, reiniciarLimiteIntentos } from './limite-intentos.ts'
 import { restablecerClave } from './usuarios.ts'
 import { cambiarClave, login, logout, renovar, sesion } from './rutas.ts'
 
-function pedido(metodo: string, opciones: { cookie?: string; cuerpo?: unknown } = {}): Request {
-    const h = new Headers({ host: 'localhost:3000', origin: 'http://localhost:3000', 'x-forwarded-for': 'rutas-test' })
+function pedido(metodo: string, opciones: { cookie?: string; cuerpo?: unknown; ip?: string } = {}): Request {
+    const h = new Headers({ host: 'localhost:3000', origin: 'http://localhost:3000', 'x-forwarded-for': opciones.ip ?? 'rutas-test' })
     if (opciones.cookie) h.set('cookie', opciones.cookie)
     if (opciones.cuerpo !== undefined) h.set('content-type', 'application/json')
     return new Request('http://localhost:3000/api/auth', {
@@ -42,6 +43,24 @@ test('login → la cookie vuelve a entrar → logout', async () => {
     assert.equal((await renovar(pedido('POST', { cookie }), {})).status, 401)
     const despues = (await (await sesion(pedido('GET', { cookie }), {})).json()) as Estado
     assert.deepEqual([despues.data.autenticado, despues.data.usuario], [false, null])
+})
+
+test('I-SES-05: una IP inventada en X-Forwarded-For no llega a la bitácora', async () => {
+    reiniciarLimiteIntentos()
+    const u = await crearUsuarioConRol('cajero')
+    // Lo primero lo escribe el navegador; lo último es quien se conectó.
+    assert.equal((await login(pedido('POST', { cuerpo: { usuario: u.usuario, clave: u.clave }, ip: '1.2.3.4, 192.168.1.23' }), {})).status, 200)
+    const [fila] = await consultar<{ ip: string }>("SELECT ip FROM pos.bitacora WHERE accion = 'sesion.iniciar' AND usuario_id = $1", [u.id])
+    assert.equal(fila.ip, '192.168.1.23')
+})
+
+test('I-SES-06: inventar una IP distinta en cada intento no saltea el límite de intentos', async () => {
+    reiniciarLimiteIntentos()
+    // El usuario no existe, para que no actúe el bloqueo por usuario.
+    const intento = async (i: number) => (await login(pedido('POST', { cuerpo: { usuario: 'no_existe', clave: 'x' }, ip: `10.0.0.${i}, 192.168.1.23` }), {})).status
+    for (let i = 1; i <= MAX_INTENTOS_POR_IP; i++) assert.equal(await intento(i), 401, `intento ${i}`)
+    assert.equal(await intento(MAX_INTENTOS_POR_IP + 1), 429)
+    reiniciarLimiteIntentos()
 })
 
 test('sesión sin cookie → { autenticado: false }, no 401; login mal → 401; cuerpo inválido → 400', async () => {

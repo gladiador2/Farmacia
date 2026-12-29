@@ -3,21 +3,17 @@ import { conPermiso } from '../auth/guardas.ts'
 import { cuerpo, enteroPositivo, idDeRuta, parametro, usuarioDe } from '../pos/http.ts'
 import type { ConId } from '../pos/http.ts'
 import { ErrorPos } from '../pos/errores.ts'
+import { diaDeFiltro } from '../pos/fechas.ts'
 import { ok } from '../pos/respuesta.ts'
 import { cambiarEstadoLote } from './lotes.ts'
 import { ajustar, ingresarMercaderia, listarMovimientos } from './movimientos.ts'
 import type { AjusteEntrada, IngresoEntrada } from './movimientos.ts'
 
-function fechaOpcional(v: string | null): string | undefined {
-    if (v === null || v === '') return undefined
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(v)) throw new ErrorPos('VALIDACION', 'Fecha AAAA-MM-DD')
-    return v
-}
-
-/** POST /api/lotes: ingreso de mercadería. */
-export const ingresar = conPermiso('stock.recibir', async (req, _ctx, s) =>
-    Response.json(ok(await ingresarMercaderia((await cuerpo(req)) as IngresoEntrada, usuarioDe(s))), { status: 201 })
-)
+/** POST /api/lotes: ingreso de mercadería → 201 (200 si ya estaba registrado: reintento con la misma clave). */
+export const ingresar = conPermiso('stock.recibir', async (req, _ctx, s) => {
+    const r = await ingresarMercaderia((await cuerpo(req)) as IngresoEntrada, usuarioDe(s))
+    return Response.json(ok(r), { status: r.yaExistia ? 200 : 201 })
+})
 
 /** PUT /api/lotes/{id}/estado { estado, motivo } */
 export const estadoLote = conPermiso<ConId>('lotes.cambiar_estado', async (req, ctx, s) => {
@@ -39,7 +35,7 @@ export const movimientos = conPermiso('articulos.ver', async (req) => {
     return Response.json(ok(await listarMovimientos({
         articuloId: articuloId ? enteroPositivo(articuloId, 'articuloId') : undefined,
         loteId: loteId ? enteroPositivo(loteId, 'loteId') : undefined,
-        desde: fechaOpcional(parametro(req, 'desde')),
-        hasta: fechaOpcional(parametro(req, 'hasta')),
+        desde: diaDeFiltro('desde', parametro(req, 'desde')) ?? undefined,
+        hasta: diaDeFiltro('hasta', parametro(req, 'hasta')) ?? undefined,
     })))
 })

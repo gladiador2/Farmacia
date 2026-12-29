@@ -1,7 +1,9 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { randomUUID } from 'node:crypto'
 import pg from 'pg'
 import { consultar, enTransaccion, pool } from '../pos/db.ts'
+import { hoyParaguay } from '../pos/fechas.ts'
 import { ErrorPos, traducirErrorPg } from '../pos/errores.ts'
 import { articuloConLote, crearUsuarioConRol, datosArticulo } from '../pos/pruebas/fixtures.ts'
 import { crearArticulo, editarArticulo } from '../catalogo/articulos.ts'
@@ -82,6 +84,106 @@ test('ingresarMercaderia: lote nuevo y existente (mismo vencimiento), fracciona 
     )
     const generico = r.movimientos.find((m) => m.articuloId === sinLote.id)
     assert.equal(await saldoLote(generico?.loteId ?? 0), 7)
+})
+
+/** Artículo con control de lote y un ingreso listo para mandar; `dias` es lo que falta para el vencimiento. */
+async function ingresoDe(usuarioId: number, dias = 400) {
+    const articulo = await crearArticulo(datosArticulo({ controlaLote: true }), usuarioId)
+    const base = articulo.presentaciones.find((p) => p.factor === 1)
+    assert.ok(base)
+    const vencimiento = new Date(Date.parse(`${hoyParaguay()}T00:00:00Z`) + dias * 86_400_000).toISOString().slice(0, 10)
+    const datos = {
+        idempotencia: randomUUID() as string,
+        proveedor: `Droguería ${articulo.sku}`,
+        comprobante: '001-001-0000777' as string | null,
+        items: [{ articuloId: articulo.id, presentacionId: base.id, cantidad: 10, lote: 'REP-1', vencimiento }],
+    }
+    const saldo = async () => (await consultar<{ n: number }>('SELECT coalesce(sum(saldo), 0)::int AS n FROM pos.lotes WHERE articulo_id = $1', [articulo.id]))[0].n
+    return { articulo, datos, saldo, vencimiento }
+}
+
+/** El rechazo pide confirmar exactamente estos avisos. */
+const pideConfirmar = (...avisos: string[]) => (e: unknown) => {
+    assert.ok(e instanceof ErrorPos, String(e))
+    assert.equal(e.codigo, 'REQUIERE_CONFIRMACION')
+    assert.deepEqual((e.detalles as { aviso: string }[]).map((d) => d.aviso), avisos)
+    return true
+}
+
+test('I-ING-01: repetir el ingreso con la misma clave (se cortó la respuesta) no suma dos veces, tampoco en paralelo', async () => {
+    const u = await crearUsuarioConRol('regente')
+    const { datos, saldo } = await ingresoDe(u.id)
+    const [a, b] = await Promise.all([ingresarMercaderia(datos, u.id), ingresarMercaderia(datos, u.id)])
+    assert.equal(a.ingresoId, b.ingresoId)
+    assert.deepEqual([a.yaExistia, b.yaExistia].sort(), [false, true])
+    assert.equal(await saldo(), 10)
+    const tercera = await ingresarMercaderia(datos, u.id)
+    assert.equal(tercera.yaExistia, true)
+    assert.deepEqual(tercera.movimientos, a.movimientos)
+    assert.equal(await saldo(), 10)
+    // La misma clave con otros datos no es un reintento: dice cuál quedó registrado y no suma.
+    await assert.rejects(() => ingresarMercaderia({ ...datos, items: [{ ...datos.items[0], cantidad: 12 }] }, u.id), (e: unknown) => {
+        assert.ok(esCodigo('CONFLICTO')(e))
+        assert.match((e as Error).message, new RegExp(`N° ${a.ingresoId}\\b`))
+        return true
+    })
+    assert.equal(await saldo(), 10)
+})
+
+test('I-ING-02: el mismo comprobante del mismo proveedor pide confirmación; confirmado, entra', async () => {
+    const u = await crearUsuarioConRol('regente')
+    const { datos, saldo } = await ingresoDe(u.id)
+    const primero = await ingresarMercaderia(datos, u.id)
+    // Mismo comprobante escrito de otra forma: mayúsculas, tildes, espacios y guiones no lo hacen distinto.
+    const otra = { ...datos, idempotencia: randomUUID(), proveedor: ` ${datos.proveedor.toUpperCase().replace('Í', 'I')} `, comprobante: '0010010000777' }
+    await assert.rejects(() => ingresarMercaderia(otra, u.id), (e: unknown) => {
+        pideConfirmar('comprobante_repetido')(e)
+        assert.match((e as Error).message, new RegExp(`N° ${primero.ingresoId}\\b`))
+        return true
+    })
+    assert.equal(await saldo(), 10)
+    const segundo = await ingresarMercaderia({ ...otra, confirmar: ['comprobante_repetido'] }, u.id)
+    assert.notEqual(segundo.ingresoId, primero.ingresoId)
+    assert.equal(await saldo(), 20)
+    // Otro número, otro proveedor o sin comprobante: no avisa.
+    await ingresarMercaderia({ ...datos, idempotencia: randomUUID(), comprobante: '001-001-0000778' }, u.id)
+    await ingresarMercaderia({ ...datos, idempotencia: randomUUID(), proveedor: 'Otra droguería' }, u.id)
+    await ingresarMercaderia({ ...datos, idempotencia: randomUUID(), comprobante: null }, u.id)
+    await ingresarMercaderia({ ...datos, idempotencia: randomUUID(), comprobante: null }, u.id)
+    assert.equal(await saldo(), 60)
+})
+
+test('I-ING-03: un lote vencido o por vencer pide confirmación con la fecha; el último día del plazo avisa y el siguiente no', async () => {
+    const u = await crearUsuarioConRol('regente')
+    const vencido = await ingresoDe(u.id, -1)
+    await assert.rejects(() => ingresarMercaderia(vencido.datos, u.id), (e: unknown) => {
+        pideConfirmar('lote_vencido')(e)
+        assert.match((e as Error).message, new RegExp(vencido.vencimiento.split('-').reverse().join('/')))
+        return true
+    })
+    assert.equal(await vencido.saldo(), 0)
+    // Aceptar un aviso no acepta los demás.
+    await assert.rejects(() => ingresarMercaderia({ ...vencido.datos, confirmar: ['lote_por_vencer'] }, u.id), pideConfirmar('lote_vencido'))
+    await ingresarMercaderia({ ...vencido.datos, confirmar: ['lote_vencido'] }, u.id)
+    assert.equal(await vencido.saldo(), 10)
+
+    // Plazo de alerta por defecto: 90 días.
+    await assert.rejects(async () => ingresarMercaderia((await ingresoDe(u.id, 0)).datos, u.id), pideConfirmar('lote_por_vencer'))
+    await assert.rejects(async () => ingresarMercaderia((await ingresoDe(u.id, 90)).datos, u.id), pideConfirmar('lote_por_vencer'))
+    const lejos = await ingresoDe(u.id, 91)
+    await ingresarMercaderia(lejos.datos, u.id)
+    assert.equal(await lejos.saldo(), 10)
+
+    // Una factura con muchos lotes por vencer trae un aviso por lote: se confirman todos juntos.
+    const varios = await ingresoDe(u.id, 30)
+    const items = [1, 2, 3, 4, 5].map((n) => ({ ...varios.datos.items[0], lote: `${varios.datos.items[0].lote}-${n}` }))
+    let avisos: { aviso: 'lote_por_vencer' }[] = []
+    await assert.rejects(() => ingresarMercaderia({ ...varios.datos, items }, u.id), (e: unknown) => {
+        avisos = (e as { detalles: typeof avisos }).detalles
+        return true
+    })
+    assert.equal(avisos.length, 5)
+    await ingresarMercaderia({ ...varios.datos, items, confirmar: avisos.map((a) => a.aviso) }, u.id)
 })
 
 test('ajustar: controlado sin farmacia.controlados.ajustar → SIN_PERMISO; motivo obligatorio', async () => {

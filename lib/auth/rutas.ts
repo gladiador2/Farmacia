@@ -1,4 +1,5 @@
 // Handlers de /api/auth/* (sección 9). Cada uno se protege solo: /api/auth/* queda fuera del proxy.
+import { ipDePeticion } from '../sifen/seguridad/ip.ts'
 import { ErrorPos } from '../pos/errores.ts'
 import { ok } from '../pos/respuesta.ts'
 import { cuerpo, idDeRuta, usuarioDe } from '../pos/http.ts'
@@ -15,11 +16,9 @@ function texto(v: unknown): string {
     return typeof v === 'string' ? v : ''
 }
 
-/** IP del cliente: la primera de X-Forwarded-For (la pone el proxy inverso) o «local». */
+/** De qué dirección viene el pedido, o «local» si no se sabe. */
 export function ipDe(req: Request): string {
-    const xff = req.headers.get('x-forwarded-for')
-    const ip = xff?.split(',')[0]?.trim() || req.headers.get('x-real-ip')?.trim()
-    return ip ? ip.slice(0, 64) : 'local'
+    return ipDePeticion(req) ?? 'local'
 }
 
 function contexto(req: Request): Contexto {

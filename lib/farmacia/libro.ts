@@ -4,7 +4,7 @@
 import { consultar, pool } from '../pos/db.ts'
 import { registrarBitacora } from '../pos/bitacora.ts'
 import { ErrorPos } from '../pos/errores.ts'
-import { hoyParaguay } from '../pos/fechas.ts'
+import { esDia, hoyParaguay } from '../pos/fechas.ts'
 import type { CondicionVenta } from '../pos-types.ts'
 
 export type TipoLibro =
@@ -85,21 +85,13 @@ export interface VerificacionLibro {
     verificadoEn: string
 }
 
-const DIA = /^\d{4}-\d{2}-\d{2}$/
-
-function esDiaValido(s: string): boolean {
-    if (!DIA.test(s)) return false
-    const d = new Date(`${s}T00:00:00Z`)
-    return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === s
-}
-
 /** Período por defecto: del primero del mes en curso a hoy (Asunción). */
 export function normalizarPeriodo(desde: string | null | undefined, hasta: string | null | undefined, hoy = hoyParaguay()): { desde: string; hasta: string } {
     const d = desde?.trim() || `${hoy.slice(0, 8)}01`
     const h = hasta?.trim() || hoy
     const detalles = [
-        ...(esDiaValido(d) ? [] : [{ ruta: 'desde', mensaje: 'Fecha inválida (AAAA-MM-DD)' }]),
-        ...(esDiaValido(h) ? [] : [{ ruta: 'hasta', mensaje: 'Fecha inválida (AAAA-MM-DD)' }]),
+        ...(esDia(d) ? [] : [{ ruta: 'desde', mensaje: 'Fecha inválida (AAAA-MM-DD)' }]),
+        ...(esDia(h) ? [] : [{ ruta: 'hasta', mensaje: 'Fecha inválida (AAAA-MM-DD)' }]),
     ]
     if (detalles.length) throw new ErrorPos('VALIDACION', 'El período no es válido', detalles)
     if (d > h) throw new ErrorPos('VALIDACION', 'La fecha «desde» es posterior a «hasta»', [{ ruta: 'desde', mensaje: 'Debe ser anterior o igual a «hasta»' }])

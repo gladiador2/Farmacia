@@ -1,6 +1,7 @@
 import { consultar } from './db.ts'
 import type { Ejecutor } from './db.ts'
 import { ErrorPos } from './errores.ts'
+import { diaDeFiltro } from './fechas.ts'
 
 export interface DatosBitacora {
     accion: string
@@ -62,30 +63,19 @@ export interface ListadoBitacora {
 }
 
 const ACCION = /^[a-z_]+(\.[a-z_]+)*$/
-const DIA = /^\d{4}-\d{2}-\d{2}$/
-
-/** AAAA-MM-DD que existe (2026-02-30 no). */
-function esDia(s: string): boolean {
-    if (!DIA.test(s)) return false
-    const d = new Date(`${s}T00:00:00Z`)
-    return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === s
-}
 
 export async function listarBitacora(f: FiltroBitacora = {}): Promise<ListadoBitacora> {
     const porPagina = Math.min(200, Math.max(1, Math.floor(f.porPagina ?? 50)))
     const pagina = Math.max(1, Math.floor(f.pagina ?? 1))
     const accion = f.accion?.trim() || null
     if (accion !== null && !ACCION.test(accion)) throw new ErrorPos('VALIDACION', 'Acción inválida', [{ ruta: 'accion', mensaje: 'Solo letras minúsculas, «_» y «.»' }])
-    for (const [ruta, valor] of [['desde', f.desde], ['hasta', f.hasta]] as const) {
-        if (valor && !esDia(valor)) throw new ErrorPos('VALIDACION', 'Fecha inválida', [{ ruta, mensaje: 'Use AAAA-MM-DD' }])
-    }
     const exacta = accion !== null && accion.includes('.')
     const params: unknown[] = [
         exacta ? accion : null,
         !exacta && accion !== null ? `${accion}.%` : null,
         f.usuarioId ?? null,
-        f.desde || null,
-        f.hasta || null,
+        diaDeFiltro('desde', f.desde),
+        diaDeFiltro('hasta', f.hasta),
         f.soloFallidas === true,
     ]
     const donde = `

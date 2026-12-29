@@ -59,10 +59,10 @@ export const anular = conPermiso<ConId>('ventas.anular', async (req, ctx, s) => 
     return Response.json(ok(await obtenerVenta(id)))
 })
 
-/** POST /api/ventas/{id}/devoluciones { items: [{ ventaItemId, cantidad }], motivoSifen, motivo, cliente? } → devolución */
+/** POST /api/ventas/{id}/devoluciones { idempotencia?, items: [{ ventaItemId, cantidad }], motivoSifen, motivo, cliente? } → 201 (200 si era un reintento) */
 export const devolver = conPermiso<ConId>('devoluciones.crear', async (req, ctx, s) => {
     const r = await crearDevolucion(await idDeRuta(ctx), await cuerpo(req), usuarioDe(s))
-    return Response.json(ok(r), { status: 201 })
+    return Response.json(ok(r), { status: r.yaExistia ? 200 : 201 })
 })
 
 /** POST /api/devoluciones/{id}/reintentar → devolución */

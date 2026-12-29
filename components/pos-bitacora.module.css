@@ -1,0 +1,27 @@
+/* Los cambios de una edición, uno por renglón: qué dato, cuánto valía y cuánto vale. */
+.cambios {
+  display: grid;
+  gap: 3px;
+  min-width: 220px;
+  max-width: 420px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  line-height: 1.45;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+/* Un span y no un <b>: las tablas ponen cada <b> en su propio renglón. */
+.nuevo {
+  color: var(--texto);
+  font-weight: 700;
+}
+
+/* El detalle corto de las demás acciones va entero: un <small> de la tabla lo cortaría con «…». */
+.detalle {
+  display: block;
+  max-width: 420px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}

@@ -4,8 +4,12 @@ import { z } from 'zod'
 import { consultar, enTransaccion, pool } from '../pos/db.ts'
 import type { Ejecutor } from '../pos/db.ts'
 import { ErrorPos, traducirErrorPg } from '../pos/errores.ts'
+import { esDia } from '../pos/fechas.ts'
 import { registrarBitacora } from '../pos/bitacora.ts'
+import { bloquearClave, hashDePedido } from '../pos/idempotencia.ts'
 import type { Permiso } from '../auth/catalogo-permisos.ts'
+import { AVISOS_INGRESO, avisosDelIngreso } from './avisos-ingreso.ts'
+import type { LoteQueEntra } from './avisos-ingreso.ts'
 
 export type TipoMovimiento =
     | 'apertura' | 'ingreso_compra' | 'venta' | 'anulacion_venta' | 'devolucion_venta'
@@ -60,9 +64,14 @@ function lanzar(e: unknown): never {
 
 // ---------- Ingreso de mercadería ----------
 
-const fecha = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Fecha AAAA-MM-DD')
+/** Lo máximo que entra en una columna integer: las cantidades de un lote van en unidades base. */
+const MAX_UNIDADES = 2_147_483_647
 
 export const esquemaIngreso = z.object({
+    /** La genera la pantalla para cada ingreso: repetir el mismo pedido porque se cortó la respuesta no lo carga dos veces. */
+    idempotencia: z.uuid('idempotencia debe ser un UUID').optional(),
+    /** Avisos que quien carga ya vio y aceptó (avisos-ingreso.ts). */
+    confirmar: z.array(z.enum(AVISOS_INGRESO)).optional(),
     proveedor: z.string().trim().min(1).max(120),
     comprobante: z.string().trim().max(60).nullish(),
     observacion: z.string().trim().max(300).nullish(),
@@ -71,9 +80,9 @@ export const esquemaIngreso = z.object({
             z.object({
                 articuloId: z.number().int().positive(),
                 presentacionId: z.number().int().positive(),
-                cantidad: z.number().int().positive(),
+                cantidad: z.number().int().positive().max(1_000_000, 'Cantidad: hasta 1.000.000 por renglón'),
                 lote: z.string().trim().regex(/^[A-Za-z0-9./_-]{1,40}$/, 'Número de lote inválido').nullish(),
-                vencimiento: fecha.nullish(),
+                vencimiento: z.string().refine(esDia, 'Vencimiento: la fecha no existe (AAAA-MM-DD)').nullish(),
                 costoUnitario: z.number().min(0).default(0),
             })
         )
@@ -92,17 +101,41 @@ function validar<T>(esquema: z.ZodType<T>, datos: unknown): T {
 export interface ResultadoIngreso {
     ingresoId: number
     movimientos: { articuloId: number; loteId: number; movimientoId: number; unidadesBase: number }[]
+    /** Era un reintento con la misma clave: ya estaba registrado y no se sumó nada. */
+    yaExistia: boolean
+}
+
+/** El ingreso que ya se registró con esa clave, o null. Con otros datos no es un reintento → CONFLICTO. */
+async function ingresoRegistrado(c: PoolClient, idempotencia: string, hash: string): Promise<ResultadoIngreso | null> {
+    const [previo] = await consultar<{ id: number; hash_pedido: string }>('SELECT id, hash_pedido FROM pos.ingresos WHERE idempotencia = $1', [idempotencia], c)
+    if (!previo) return null
+    if (previo.hash_pedido !== hash) {
+        throw new ErrorPos('CONFLICTO', `Este ingreso ya quedó registrado con el N° ${previo.id}, antes de los últimos cambios. Revisalo en el kardex antes de cargar otro.`, [{ ingresoId: previo.id }])
+    }
+    const movimientos = await consultar<ResultadoIngreso['movimientos'][number]>(
+        `SELECT articulo_id AS "articuloId", lote_id AS "loteId", id AS "movimientoId", cantidad AS "unidadesBase"
+         FROM pos.movimientos_stock WHERE ingreso_id = $1 ORDER BY id`,
+        [previo.id],
+        c
+    )
+    return { ingresoId: previo.id, movimientos, yaExistia: true }
 }
 
 /** Ingreso de compra: crea el lote o suma al existente (el vencimiento debe coincidir). Movimiento `ingreso_compra`. */
 export async function ingresarMercaderia(datos: IngresoEntrada, usuarioId: number): Promise<ResultadoIngreso> {
-    const d = validar(esquemaIngreso, datos)
+    const { idempotencia, confirmar = [], ...d } = validar(esquemaIngreso, datos)
+    const hash = idempotencia ? hashDePedido(d) : null
     try {
         return await enTransaccion(async (c) => {
+            if (idempotencia && hash) {
+                await bloquearClave(c, idempotencia)
+                const previo = await ingresoRegistrado(c, idempotencia, hash)
+                if (previo) return previo
+            }
             const articuloIds = [...new Set(d.items.map((i) => i.articuloId))]
             await bloquearArticulosYLotes(c, articuloIds, [])
-            const articulos = await consultar<{ id: number; controla_lote: boolean; activo: boolean }>(
-                'SELECT id, controla_lote, activo FROM pos.articulos WHERE id = ANY($1::int[])',
+            const articulos = await consultar<{ id: number; nombre_comercial: string; controla_lote: boolean; activo: boolean }>(
+                'SELECT id, nombre_comercial, controla_lote, activo FROM pos.articulos WHERE id = ANY($1::int[])',
                 [articuloIds],
                 c
             )
@@ -113,9 +146,17 @@ export async function ingresarMercaderia(datos: IngresoEntrada, usuarioId: numbe
                 c
             )
             const porPresentacion = new Map(presentaciones.map((p) => [p.id, p]))
+            // Con los artículos bloqueados: dos cargas a la vez del mismo comprobante se ordenan y la segunda ve la primera.
+            const entran = d.items.flatMap((i): LoteQueEntra[] => {
+                const a = porArticulo.get(i.articuloId)
+                return a?.controla_lote && i.lote && i.vencimiento ? [{ articulo: a.nombre_comercial, lote: i.lote, vencimiento: i.vencimiento }] : []
+            })
+            const avisos = await avisosDelIngreso(c, d, entran)
+            const pendientes = avisos.filter((a) => !confirmar.includes(a.aviso))
+            if (pendientes.length > 0) throw new ErrorPos('REQUIERE_CONFIRMACION', pendientes.map((a) => a.mensaje).join('. '), pendientes)
             const [ingreso] = await consultar<{ id: number }>(
-                'INSERT INTO pos.ingresos (proveedor, comprobante, usuario_id, observacion) VALUES ($1, $2, $3, $4) RETURNING id',
-                [d.proveedor, d.comprobante ?? null, usuarioId, d.observacion ?? null],
+                'INSERT INTO pos.ingresos (proveedor, comprobante, usuario_id, observacion, idempotencia, hash_pedido) VALUES ($1, $2, $3, $4, $5, $6) RETURNING id',
+                [d.proveedor, d.comprobante ?? null, usuarioId, d.observacion ?? null, idempotencia ?? null, hash],
                 c
             )
             const planes: { articuloId: number; loteId: number; unidadesBase: number; costoBase: number }[] = []
@@ -159,8 +200,11 @@ export async function ingresarMercaderia(datos: IngresoEntrada, usuarioId: numbe
                 const movimientoId = await registrarMovimiento(c, 'ingreso_compra', p.loteId, p.unidadesBase, usuarioId, { ingresoId: ingreso.id, costoUnitario: p.costoBase })
                 movimientos.push({ articuloId: p.articuloId, loteId: p.loteId, movimientoId, unidadesBase: p.unidadesBase })
             }
-            await registrarBitacora(c, { accion: 'stock.ingresar', exito: true, usuarioId, entidad: 'ingreso', entidadId: String(ingreso.id), detalle: { items: d.items.length } })
-            return { ingresoId: ingreso.id, movimientos }
+            await registrarBitacora(c, {
+                accion: 'stock.ingresar', exito: true, usuarioId, entidad: 'ingreso', entidadId: String(ingreso.id),
+                detalle: { items: d.items.length, ...(avisos.length > 0 ? { confirmado: avisos.map((a) => a.mensaje) } : {}) },
+            })
+            return { ingresoId: ingreso.id, movimientos, yaExistia: false }
         })
     } catch (e) {
         return lanzar(e)
@@ -172,7 +216,7 @@ export async function ingresarMercaderia(datos: IngresoEntrada, usuarioId: numbe
 export const esquemaAjuste = z.object({
     loteId: z.number().int().positive(),
     tipo: z.enum(['ajuste_positivo', 'ajuste_negativo', 'baja_vencimiento', 'baja_retiro']),
-    cantidad: z.number().int().positive(),
+    cantidad: z.number().int().positive().max(MAX_UNIDADES, 'Cantidad: el número es demasiado grande'),
     motivo: z.string().trim().min(5, 'Motivo: de 5 a 200 caracteres').max(200),
 })
 export type AjusteEntrada = z.input<typeof esquemaAjuste>

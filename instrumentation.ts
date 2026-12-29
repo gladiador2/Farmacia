@@ -4,6 +4,9 @@
 // También arranca el conciliador de ventas (anulaciones pendientes en SIFEN, cada 60 s; SPEC 5.5).
 export async function register(): Promise<void> {
   if (process.env.NEXT_RUNTIME !== 'nodejs') return
+  // Siempre, y antes del primer pedido: la bitácora y el límite de intentos usan la dirección de quien se conectó.
+  const { anotarConexiones } = await import('./lib/sifen/seguridad/ip')
+  anotarConexiones()
   if (process.env.SIFEN_DESACTIVADO === 'true') return
   const { arrancarSifen } = await import('./lib/sifen/arranque')
   // Sin await: si la base tarda en responder, el POS no espera. arrancarSifen nunca lanza.

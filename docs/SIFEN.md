@@ -256,6 +256,7 @@ de las respuestas están en `lib/sifen/domain/contratos.ts`.
 | `SIFEN_DATA_DIR` / `SIFEN_LOG_DIR` | `datos/sifen` / `datos/sifen/logs` | Certificado materializado, caché, temporales y logs (en `.gitignore`) |
 | `SIFEN_LOG_LEVEL` | `info` | `error`, `warn`, `info`, `debug` |
 | `SIFEN_HOSTS_PERMITIDOS` | vacío | Hosts extra (nombre o IP de la PC servidor) desde los que se acepta el POS y la API: hace falta para usar el POS desde otras PC de la red (sección 9) |
+| `SIFEN_PROXIES_CONFIABLES` | vacío | Cuántos proxies de otras máquinas hay delante del servidor (Amplify, un nginx aparte): con ese número la bitácora anota la dirección de cada usuario y no la del proxy (sección 9) |
 | `SIFEN_DESACTIVADO` | `false` | `true`: no arranca la cola ni los temporizadores |
 | `SIFEN_TIMEOUT_MS`, `SIFEN_MAX_REINTENTOS`, `SIFEN_REINTENTO_BASE_MS`, `SIFEN_REINTENTO_MAX_MS`, `SIFEN_TRABAJADORES` | 90000, 30, 2000, 300000, 2 | Llamadas a SIFEN y cola |
 | `RESEND_API_KEY`, `RESEND_FROM` | — | Correo automático del KuDE (opcional) |
@@ -303,6 +304,15 @@ de las respuestas están en `lib/sifen/domain/contratos.ts`.
   sea `localhost`, `127.0.0.1`, `[::1]` o uno de `SIFEN_HOSTS_PERMITIDOS`, y rechaza los que un navegador manda desde
   otra página (`Origin` distinto, `Sec-Fetch-Site: cross-site`). Eso protege contra CSRF y DNS rebinding. Para usar el
   POS desde otras PC de la red, agregar el nombre o la IP de la PC servidor a `SIFEN_HOSTS_PERMITIDOS`.
+- **De qué dirección viene cada pedido.** La bitácora la guarda y con ella se limitan los intentos de ingreso
+  (`lib/sifen/seguridad/ip.ts`). Sale de la conexión, no de lo que diga el navegador: en la red de la farmacia no hay
+  que configurar nada, tampoco con un proxy en la misma PC. Con proxies en otras máquinas hay que decir cuántos son en
+  `SIFEN_PROXIES_CONFIABLES`; si no, todos los usuarios figuran con la dirección del proxy y comparten el límite. No
+  ponerla si se puede llegar al servidor sin pasar por ellos, ni poner más de los que hay: en esos casos el navegador
+  podría inventar su dirección.
+- **Reloj del servidor.** La hora de la firma del documento sale del reloj y de la zona horaria de la PC donde corre el
+  POS. Tiene que estar en hora y en la zona de Paraguay (Asunción, UTC−3). Un servidor en la nube suele estar en UTC, y
+  ahí la firma figura tres horas adelantada.
 - **Antes de un certificado real:** cambiar la clave temporal del administrador, crear un usuario por persona (nada de
   usuarios compartidos), dar `facturacion_electronica.configurar` solo a quien corresponde y servir el POS por https si
   se usa desde la red (la cookie lleva `Secure` cuando el pedido llega por https).

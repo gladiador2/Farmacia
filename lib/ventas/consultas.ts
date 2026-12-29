@@ -1,5 +1,5 @@
 // Consultas de ventas (SPEC 9): lista, detalle con acciones, ticket y KuDE históricos (solo con la copia guardada).
-import { renglonesTicket } from '../comprobantes/ticket.ts'
+import { marcaDeAnulacion, renglonesTicket } from '../comprobantes/ticket.ts'
 import type { DatosTicket, Renglon } from '../comprobantes/ticket.ts'
 import { validarConfigTicket } from '../comprobantes/plantillas.ts'
 import type { ConfigTicket } from '../comprobantes/plantillas.ts'
@@ -7,6 +7,7 @@ import { generarKudeHistorico } from '../comprobantes/kude-historico.ts'
 import { consultar, pool } from '../pos/db.ts'
 import type { Ejecutor } from '../pos/db.ts'
 import { ErrorPos } from '../pos/errores.ts'
+import { diaDeFiltro } from '../pos/fechas.ts'
 import type {
     AccionVenta, CondicionVenta, DevolucionResumen, DocumentoVenta, EstadoVenta, VentaDetalle, VentaItemDetalle, VentaPagoDetalle, VentaResumen,
 } from '../pos-types.ts'
@@ -82,21 +83,39 @@ export interface ListadoVentas {
     porPagina: number
 }
 
-/** GET /api/ventas: por fecha (días de Asunción), estado y texto (número de venta, cliente o referencia). */
+const TRAMO_CDC = 20 // menos dígitos (el RUC del emisor, la fecha) están en todos los CDC
+
+/** Lo que puede ser el texto además de un nombre: número de factura, documento del cliente o CDC, escritos con o sin puntos, guiones y espacios. */
+function datosBuscados(q: string | null): { factura: string | null; receptor: string | null; cdc: string | null } {
+    const t = (q ?? '').replace(/[\s.-]/g, '').toUpperCase()
+    const soloDigitos = /^\d+$/.test(t)
+    return {
+        factura: soloDigitos && t.length <= 13 ? t.padStart(7, '0') : null, // el final de 001-001-0000005
+        receptor: /^(?=.*\d)[0-9A-Z]{5,20}$/.test(t) ? t : null, // el principio: el RUC se busca con o sin su dígito verificador
+        cdc: soloDigitos && t.length >= TRAMO_CDC ? t : null,
+    }
+}
+
+/** GET /api/ventas: por fecha (días de Asunción), estado y texto (número de venta o de factura, cliente, RUC o cédula, CDC o referencia). */
 export async function listarVentas(f: FiltroVentas = {}): Promise<ListadoVentas> {
     const porPagina = Math.min(100, Math.max(1, f.porPagina ?? 50))
     const pagina = Math.max(1, f.pagina ?? 1)
-    const dia = (s: string | null | undefined) => (s && /^\d{4}-\d{2}-\d{2}$/.test(s) ? s : null)
     const estado = f.estado && ['confirmada', 'anulacion_pendiente', 'anulada'].includes(f.estado) ? f.estado : null
     const q = f.q?.trim() ? f.q.trim().slice(0, 60) : null
+    const { factura, receptor, cdc } = datosBuscados(q)
     const donde = `
         WHERE ($1::date IS NULL OR v.fecha >= ($1::date::timestamp AT TIME ZONE 'America/Asuncion'))
           AND ($2::date IS NULL OR v.fecha < (($2::date + 1)::timestamp AT TIME ZONE 'America/Asuncion'))
           AND ($3::text IS NULL OR v.estado = $3)
-          AND ($4::text IS NULL OR v.id::text = $4 OR v.referencia_sifen ILIKE '%' || $4 || '%' OR v.cliente ->> 'nombre' ILIKE '%' || $4 || '%')`
-    const params = [dia(f.desde), dia(f.hasta), estado, q]
+          AND ($4::text IS NULL OR v.id::text = $4 OR v.referencia_sifen ILIKE '%' || $4 || '%' OR v.cliente ->> 'nombre' ILIKE '%' || $4 || '%'
+               OR regexp_replace(upper(coalesce(v.cliente ->> 'ruc', v.cliente ->> 'documento')), '[^0-9A-Z]', '', 'g') LIKE $6::text || '%'
+               OR EXISTS (SELECT 1 FROM sifen.documentos d WHERE d.id = v.documento_id
+                          AND (replace(d.numero_completo, '-', '') LIKE '%' || $5::text OR d.cdc LIKE '%' || $7::text || '%'
+                               OR d.receptor_nombre ILIKE '%' || $4 || '%'
+                               OR regexp_replace(upper(d.receptor_documento), '[^0-9A-Z]', '', 'g') LIKE $6::text || '%')))`
+    const params = [diaDeFiltro('desde', f.desde), diaDeFiltro('hasta', f.hasta), estado, q, factura, receptor, cdc]
     const [{ total }] = await consultar<{ total: number }>(`SELECT count(*)::int AS total FROM pos.ventas v ${donde}`, params)
-    const filas = await consultar<FilaVenta>(`${SELECT_RESUMEN} ${donde} ORDER BY v.id DESC LIMIT $5 OFFSET $6`, [...params, porPagina, (pagina - 1) * porPagina])
+    const filas = await consultar<FilaVenta>(`${SELECT_RESUMEN} ${donde} ORDER BY v.id DESC LIMIT $8 OFFSET $9`, [...params, porPagina, (pagina - 1) * porPagina])
     // La lista no consulta cada documento (sería un pedido por fila): trae número y estado en una sola consulta.
     const docs = await resumenesBreves(filas.map((x) => x.documento_id).filter((x): x is number => x !== null))
     const items = await Promise.all(filas.map(async (x) => ({ ...(await aResumen(x, false)), documento: x.documento_id === null ? null : (docs.get(x.documento_id) ?? null) })))
@@ -231,6 +250,7 @@ export async function obtenerVenta(id: number): Promise<VentaDetalle> {
 // ---------- Ticket y KuDE históricos ----------
 
 interface FilaCopia {
+    estado: EstadoVenta; anulada_en: Date | null
     fecha: Date; usuario: string; cliente: ClienteMinimo | null; total: number; descuento_total: number
     gravada10: number; iva10: number; gravada5: number; iva5: number; exenta: number; total_iva: number
     documento_id: number | null; logo_sha256: string | null; kude_formato: 'A4' | 'Ticket' | null; snapshot_emisor: SnapshotEmisor; config: unknown
@@ -238,7 +258,7 @@ interface FilaCopia {
 
 async function copiaDeVenta(id: number): Promise<FilaCopia> {
     const [f] = await consultar<FilaCopia>(
-        `SELECT v.fecha, u.nombre AS usuario, v.cliente, v.total, v.descuento_total, v.gravada10, v.iva10, v.gravada5, v.iva5, v.exenta, v.total_iva,
+        `SELECT v.estado, v.anulada_en, v.fecha, u.nombre AS usuario, v.cliente, v.total, v.descuento_total, v.gravada10, v.iva10, v.gravada5, v.iva5, v.exenta, v.total_iva,
                 v.documento_id, v.logo_sha256, v.kude_formato, v.snapshot_emisor, p.config
          FROM pos.ventas v JOIN sifen.usuarios u ON u.id = v.usuario_id JOIN pos.plantillas_comprobante p ON p.id = v.plantilla_ticket_id
          WHERE v.id = $1`,
@@ -277,6 +297,7 @@ export async function ticketDeVenta(id: number): Promise<{ renglones: Renglon[];
         liquidacion: { gravada10: f.gravada10, iva10: f.iva10, gravada5: f.gravada5, iva5: f.iva5, exenta: f.exenta, iva: f.total_iva },
         pagos: await pagosDeVenta(id),
         documento,
+        anulacion: f.estado === 'confirmada' ? null : { estado: f.estado, fecha: f.anulada_en?.toISOString() ?? null },
     }
     return { renglones: renglonesTicket(datos, v.datos), config: v.datos }
 }
@@ -287,5 +308,5 @@ export async function kudeDeVenta(id: number): Promise<Buffer> {
     if (f.documento_id === null) throw new ErrorPos('ESTADO_NO_PERMITE', 'La venta no tiene factura electrónica')
     const xml = await xmlFirmadoDe(f.documento_id)
     if (xml === null) throw new ErrorPos('NO_ENCONTRADO', 'No existe el documento de la venta')
-    return generarKudeHistorico(xml, f.kude_formato ?? 'A4', f.logo_sha256)
+    return generarKudeHistorico(xml, f.kude_formato ?? 'A4', f.logo_sha256, marcaDeAnulacion(f.estado))
 }

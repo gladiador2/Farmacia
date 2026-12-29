@@ -1,7 +1,7 @@
 // Renglones del ticket (SPEC 8.3). Adaptado de renglonesFactura y personalizar de karu (src/lib/ticketsTermicos.ts).
 // Puro y sin React: lo dibuja pos-ticket-preview.tsx y, más adelante, un servicio ESC/POS.
 // Nunca imprime datos del paciente: de la receta solo el número.
-import type { CondicionVenta } from '../pos-types.ts'
+import type { CondicionVenta, EstadoVenta } from '../pos-types.ts'
 import type { SnapshotEmisor } from '../sifen/pos-puente.ts'
 import type { Liquidacion } from './impuestos.ts'
 import type { ConfigTicket } from './plantillas.ts'
@@ -53,6 +53,13 @@ export interface DatosTicket {
     liquidacion: Liquidacion
     pagos: PagoTicket[]
     documento?: { numero: string; cdc: string; qr: string | null }
+    /** La venta se anuló (o se está anulando): el ticket reimpreso lo tiene que decir. */
+    anulacion?: { estado: Exclude<EstadoVenta, 'confirmada'>; fecha: string | null } | null
+}
+
+/** Marca de una venta anulada, igual en el ticket y en el KuDE; null si la venta vale. */
+export function marcaDeAnulacion(estado: EstadoVenta): 'ANULADA' | 'ANULACIÓN EN TRÁMITE' | null {
+    return estado === 'anulada' ? 'ANULADA' : estado === 'anulacion_pendiente' ? 'ANULACIÓN EN TRÁMITE' : null
 }
 
 export const LEYENDA_CONSULTA = 'Consulte la validez de esta Factura Electrónica con el número de CDC impreso abajo en:'
@@ -121,7 +128,15 @@ function renglonesItems(items: readonly ItemTicket[], c: ConfigTicket): Renglon[
 export function renglonesTicket(d: DatosTicket, c: ConfigTicket): Renglon[] {
     const electronica = d.documento !== undefined
     const e = d.emisor
+    const marca = d.anulacion ? marcaDeAnulacion(d.anulacion.estado) : null
+    const renglonMarca = texto(`*** ${marca} ***`, { alinear: 'centro', negrita: true, grande: true })
     const r: Renglon[] = []
+    if (d.anulacion && marca) {
+        const aclaracion = d.anulacion.estado === 'anulada'
+            ? `Venta anulada${d.anulacion.fecha ? ` el ${fechaHoraTicket(d.anulacion.fecha)}` : ''}: este comprobante no tiene validez`
+            : 'La anulación de esta venta espera la respuesta de SIFEN'
+        r.push(renglonMarca, texto(aclaracion, { alinear: 'centro' }))
+    }
     if (c.mostrarLogo && d.logoSha256) r.push({ t: 'logo', sha256: d.logoSha256 })
     r.push(texto(campo(e.nombreFantasia ?? e.razonSocial), { alinear: 'centro', negrita: true }))
     if (e.nombreFantasia && e.razonSocial) r.push(texto(e.razonSocial, { alinear: 'centro' }))
@@ -172,6 +187,8 @@ export function renglonesTicket(d: DatosTicket, c: ConfigTicket): Renglon[] {
         r.push(texto(SIN_VALOR_FISCAL, { alinear: 'centro', negrita: true }))
     }
     const pie = c.mensajeFinal.length > 0 ? c.mensajeFinal : [SALUDO_FINAL]
-    r.push({ t: 'espacio' }, ...pie.map((l) => texto(l, { alinear: 'centro' })), { t: 'corte' })
+    r.push({ t: 'espacio' }, ...pie.map((l) => texto(l, { alinear: 'centro' })))
+    if (marca) r.push(renglonMarca)
+    r.push({ t: 'corte' })
     return r
 }

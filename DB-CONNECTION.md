@@ -46,6 +46,7 @@ corepack pnpm pos:semilla-demo             # opcional: 6 artículos y 11 lotes d
 | `0006_comprobantes.sql` | `plantillas_comprobante` (versiones del ticket), `logos_historial` |
 | `0007_ventas.sql` | `ventas`, `venta_items`, `venta_pagos`, `recetas`, `devoluciones`, `devolucion_items` |
 | `0008_precio_lista.sql` | `presentaciones.precio_lista` (precio de la caja) y `venta_items.descuento_lista` (parte predeterminada del descuento) |
+| `0009_reintentos.sql` | `idempotencia` y `hash_pedido` en `ingresos` y `devoluciones`: repetir el mismo pedido no lo registra dos veces |
 
 Los usuarios viven en `sifen.usuarios` (lo comparten el POS y el motor); sus roles y permisos, en el esquema `pos`.
 

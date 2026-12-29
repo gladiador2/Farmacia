@@ -11,7 +11,7 @@ import type { Ejecutor } from '../pos/db.ts'
 import { logoArchivado } from './plantillas.ts'
 
 // Misma firma declarada en lib/sifen/kude/kude.ts:14 (el generador tiene @ts-nocheck).
-const generar = generateKuDE as (xml: string, salida: string, logo: string | null, formato: FormatoKude) => Promise<string>
+const generar = generateKuDE as (xml: string, salida: string, logo: string | null, formato: FormatoKude, marca: string | null) => Promise<string>
 
 async function existe(ruta: string): Promise<boolean> {
     try {
@@ -40,12 +40,13 @@ export async function rutaDelLogoHistorico(sha256: string, c: Ejecutor = pool): 
     return destino
 }
 
-export async function generarKudeHistorico(xml: string, formato: FormatoKude, logoSha256: string | null): Promise<Buffer> {
+/** `marca`: aviso para la reimpresión de una venta que ya no vale (`marcaDeAnulacion` en ticket.ts). */
+export async function generarKudeHistorico(xml: string, formato: FormatoKude, logoSha256: string | null, marca: string | null = null): Promise<Buffer> {
     await fs.mkdir(DIR_TEMP, { recursive: true })
     const rutaPdf = path.join(DIR_TEMP, `kude-${randomUUID()}.pdf`)
     try {
         const rutaLogo = logoSha256 === null ? null : await rutaDelLogoHistorico(logoSha256)
-        await generar(xml, rutaPdf, rutaLogo, formato)
+        await generar(xml, rutaPdf, rutaLogo, formato, marca)
         return await fs.readFile(rutaPdf)
     } finally {
         await fs.rm(rutaPdf, { force: true })

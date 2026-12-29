@@ -4,6 +4,7 @@ import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { permisosDeUsuario } from '../auth/usuarios.ts'
 import { cambiarEstadoLote } from '../inventario/lotes.ts'
+import { abrirStock } from '../inventario/movimientos.ts'
 import { escribirAjuste } from '../pos/ajustes.ts'
 import { consultar } from '../pos/db.ts'
 import { articuloConLote, crearUsuarioConRol } from '../pos/pruebas/fixtures.ts'
@@ -96,6 +97,108 @@ test('I-DEV-02: devolver más de lo vendido (sumando devoluciones previas) → V
     assert.equal((await reintentarDevolucion(b.id, regente.id)).estado, 'confirmada')
     assert.equal(await saldo(v.loteId), 20)
     assert.equal((await obtenerVenta(v.ventaId)).acciones.devolver.permitido, false)
+})
+
+/** Segundo lote del mismo artículo, con stock: el carrito parte la cantidad en dos líneas cuando un lote no alcanza. */
+async function otroLote(articuloId: number, vencimiento: string, cantidad: number): Promise<number> {
+    const [l] = await consultar<{ id: number }>('INSERT INTO pos.lotes (articulo_id, numero, vencimiento) VALUES ($1, $2, $3) RETURNING id', [articuloId, `B${articuloId}`, vencimiento])
+    await abrirStock(l.id, cantidad, admin.id)
+    return l.id
+}
+
+const CLIENTE = { documento: '3456789', documentoTipo: 1 as const, nombre: 'Cliente Que Devuelve' }
+
+test('I-DEV-03: mismo producto en dos líneas y descuento en una sola → la nota de crédito vale lo que se cobró', async () => {
+    await escribirAjuste('ventas.emitirFactura', true, admin.id)
+    const { articulo, loteId } = await articuloConLote({ usuarioId: admin.id, vencimiento: '2029-01-31', cantidad: 3 })
+    const segundo = await otroLote(articulo.id, '2029-06-30', 10)
+    const { venta: v } = await crearVenta(
+        {
+            idempotencia: randomUUID(),
+            cliente: CLIENTE,
+            items: [
+                { presentacionId: unidad(articulo), cantidad: 3, loteId },
+                { presentacionId: unidad(articulo), cantidad: 2, loteId: segundo, descuento: 100 },
+            ],
+            pagos: [{ tipo: 'efectivo', monto: 3 * 1100 + 2 * 1000 }],
+        },
+        await sesion(admin),
+        { esperarSegundos: 30 }
+    )
+    const [entera, rebajada] = (await obtenerVenta(v.id)).items
+
+    // Una sola unidad de la línea con descuento: se acredita a 1.000, no a los 1.100 de la otra línea.
+    const una = await crearDevolucion(v.id, { items: [{ ventaItemId: rebajada.id, cantidad: 1 }], motivoSifen: 2, motivo: 'Devuelve la rebajada' }, regente.id)
+    assert.equal(una.total, 1000)
+    assert.equal((await detalleDocumento(una.documentoNcId ?? 0)).total, 1000)
+
+    // Lo que queda, con las dos líneas en la misma nota: entre las dos notas se acredita lo facturado, ni más ni menos.
+    const resto = await crearDevolucion(v.id, { items: [{ ventaItemId: entera.id, cantidad: 3 }, { ventaItemId: rebajada.id, cantidad: 1 }], motivoSifen: 2, motivo: 'Devuelve el resto' }, regente.id)
+    assert.equal(resto.total, 4300)
+    assert.equal((await detalleDocumento(resto.documentoNcId ?? 0)).total, 4300)
+    assert.equal(una.total + resto.total, v.total)
+    assert.deepEqual([await saldo(loteId), await saldo(segundo)], [3, 10])
+})
+
+test('I-DEV-04: repetir la devolución con la misma clave (se cortó la respuesta) no devuelve dos veces', async () => {
+    const v = await venta(true)
+    const clave = randomUUID()
+    const datos = { idempotencia: clave, items: [{ ventaItemId: v.item, cantidad: 1 }], motivoSifen: 2, motivo: 'Envase dañado', cliente: CLIENTE }
+    const primera = await crearDevolucion(v.ventaId, datos, regente.id)
+    assert.deepEqual([primera.estado, primera.yaExistia], ['confirmada', false])
+    const repetida = await crearDevolucion(v.ventaId, datos, regente.id)
+    assert.deepEqual([repetida.id, repetida.documentoNcId, repetida.estado, repetida.yaExistia], [primera.id, primera.documentoNcId, 'confirmada', true])
+    assert.equal(await saldo(v.loteId), 18)
+    assert.equal((await consultar('SELECT id FROM pos.devoluciones WHERE venta_id = $1', [v.ventaId])).length, 1)
+    // La misma clave con otros datos no es un reintento: avisa cuál quedó registrada y no toca nada.
+    await assert.rejects(crearDevolucion(v.ventaId, { ...datos, items: [{ ventaItemId: v.item, cantidad: 2 }] }, regente.id), (e: unknown) => {
+        esCodigo('CONFLICTO')(e)
+        assert.match((e as Error).message, new RegExp(`N° ${primera.id}\\b`))
+        return true
+    })
+    assert.equal(await saldo(v.loteId), 18)
+    // Otra clave es otra devolución: devolver de a una sigue funcionando.
+    const otra = await crearDevolucion(v.ventaId, { ...datos, idempotencia: randomUUID() }, regente.id)
+    assert.notEqual(otra.id, primera.id)
+    assert.equal(await saldo(v.loteId), 19)
+})
+
+test('I-DEV-05: dos pedidos iguales a la vez → una sola devolución', async () => {
+    const v = await venta(false)
+    const datos = { idempotencia: randomUUID(), items: [{ ventaItemId: v.item, cantidad: 1 }], motivoSifen: 2, motivo: 'Doble clic' }
+    const [a, b] = await Promise.all([crearDevolucion(v.ventaId, datos, regente.id), crearDevolucion(v.ventaId, datos, regente.id)])
+    assert.equal(a.id, b.id)
+    assert.deepEqual([a.yaExistia, b.yaExistia].sort(), [false, true])
+    assert.equal(await saldo(v.loteId), 18)
+})
+
+test('I-DEV-06: si la nota de crédito no salió, repetir con la misma clave completa la misma devolución; si falló, permite otra', async () => {
+    const v = await venta(true)
+    const datos = { idempotencia: randomUUID(), items: [{ ventaItemId: v.item, cantidad: 1 }], motivoSifen: 2, motivo: 'Envase dañado', cliente: CLIENTE }
+    // Sin numeración de notas de crédito la devolución queda en curso (borrador) con el error.
+    await consultar('UPDATE sifen.numeraciones SET activo = false WHERE tipo_documento = 5')
+    try {
+        await assert.rejects(crearDevolucion(v.ventaId, datos, regente.id))
+    } finally {
+        await consultar('UPDATE sifen.numeraciones SET activo = true WHERE tipo_documento = 5')
+    }
+    const [borrador] = await consultar<{ id: number; estado: string }>('SELECT id, estado FROM pos.devoluciones WHERE venta_id = $1', [v.ventaId])
+    assert.equal(borrador.estado, 'borrador')
+    assert.equal(await saldo(v.loteId), 17)
+    const hecha = await crearDevolucion(v.ventaId, datos, regente.id)
+    assert.deepEqual([hecha.id, hecha.estado, hecha.yaExistia], [borrador.id, 'confirmada', true])
+    assert.equal(await saldo(v.loteId), 18)
+
+    // Una devolución fallida no bloquea su clave: sus unidades quedaron libres y se puede volver a intentar.
+    const clave = randomUUID()
+    const [fallida] = await consultar<{ id: number }>(
+        `INSERT INTO pos.devoluciones (venta_id, motivo_sifen, motivo, total, usuario_id, estado, idempotencia, hash_pedido)
+         VALUES ($1, 2, 'Falló en SIFEN', 1100, $2, 'fallida', $3, repeat('0', 64)) RETURNING id`,
+        [v.ventaId, regente.id, clave]
+    )
+    const nueva = await crearDevolucion(v.ventaId, { ...datos, idempotencia: clave }, regente.id)
+    assert.notEqual(nueva.id, fallida.id)
+    assert.deepEqual([nueva.estado, nueva.yaExistia], ['confirmada', false])
 })
 
 test('I-CON-06: anulación y devolución en paralelo → una gana y la otra ESTADO_NO_PERMITE; stock coherente', async () => {

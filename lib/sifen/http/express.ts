@@ -3,6 +3,7 @@
 // delete y use; req.params, query, body, ip; res.status, type, json, send, setHeader, removeHeader y locals. Así esas
 // rutas quedan iguales a las de BackendApp salvo el import. `despachar` recibe la petición de Next.js (Request de la
 // API Fetch) y devuelve su Response.
+import { ipDePeticion } from '../seguridad/ip.ts';
 
 export type Query = Record<string, string | string[]>;
 
@@ -226,11 +227,6 @@ async function leerCuerpo(peticion: globalThis.Request): Promise<unknown> {
   }
 }
 
-function ipDe(peticion: globalThis.Request): string | undefined {
-  const reenviada = peticion.headers.get('x-forwarded-for')?.split(',')[0]?.trim();
-  return reenviada === undefined || reenviada === '' ? undefined : reenviada;
-}
-
 export interface OpcionesDespacho {
   router: Router;
   /** Prefijo de la API dentro del sitio, p. ej. /api/sifen. */
@@ -254,7 +250,7 @@ export async function despachar(peticion: globalThis.Request, o: OpcionesDespach
     params: {},
     query: leerConsulta(url),
     body: undefined,
-    ip: ipDe(peticion),
+    ip: ipDePeticion(peticion),
     headers: peticion.headers,
     sesion: o.sesion ?? null,
   };

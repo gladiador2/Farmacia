@@ -1,7 +1,7 @@
 'use client'
 
 import { useEffect, useState, type ReactNode } from 'react'
-import { Activity, AlertTriangle, Bell, BookOpen, Check, FileText, Grid2X2, Layers3, Moon, Package, Plus, Settings2, ShieldCheck, ScrollText, ShoppingCart, Siren, SlidersHorizontal, Sparkles, Sun, ToggleLeft, Truck, X } from 'lucide-react'
+import { Activity, AlertTriangle, Bell, BookOpen, Check, FileText, Grid2X2, Layers3, Menu, Moon, Package, Plus, Settings2, ShieldCheck, ScrollText, ShoppingCart, Siren, SlidersHorizontal, Sparkles, Sun, ToggleLeft, Truck, X } from 'lucide-react'
 import type { PosMode, PosModules, SifenState } from '@/lib/pos-types'
 import { ModuleSettingsView, ProductManager } from './pos-modules'
 import { PosPersonalization } from './pos-personalization'
@@ -64,6 +64,9 @@ const navItems: { id: string; label: string; icon: typeof Activity; count?: stri
 ]
 const PERMISO_CONFIGURACION: Permiso = 'ajustes.editar'
 
+/** En el celular la barra de abajo lleva las cuatro primeras que el usuario puede ver; las demás, en «Menú». */
+const PRIMERO_EN_CELULAR = ['pos', 'documents', 'products', 'alerts', 'purchases', 'libro', 'bitacora', 'dashboard', 'users']
+
 function iniciales(nombre: string): string {
   return nombre.split(/\s+/).filter(Boolean).slice(0, 2).map((p) => p[0]?.toUpperCase() ?? '').join('') || '?'
 }
@@ -100,12 +103,24 @@ function UserChip() {
 
 function Sidebar({ active, setActive, alerts, businessName, businessRuc, businessLogo, showBusinessLogo, sifen }: { active: string; setActive: (id: string) => void; alerts: number; businessName: string; businessRuc: string; businessLogo: string | null; showBusinessLogo: boolean; sifen: EstadoSifen | null }) {
   const { tiene } = useSesion()
-  return <aside className={styles.sidebar}>
+  const [menu, setMenu] = useState(false)
+  useEffect(() => {
+    if (!menu) return
+    const alEscapar = (e: KeyboardEvent) => { if (e.key === 'Escape') setMenu(false) }
+    window.addEventListener('keydown', alEscapar)
+    return () => window.removeEventListener('keydown', alEscapar)
+  }, [menu])
+  const ir = (id: string) => { setMenu(false); setActive(id) }
+  const visibles = navItems.filter(({ permiso }) => permiso !== null && tiene(permiso))
+  const enLaBarra = PRIMERO_EN_CELULAR.filter((id) => visibles.some((n) => n.id === id)).slice(0, 4)
+  return <>{menu && <div className={styles.menuVelo} onClick={() => setMenu(false)} aria-hidden="true"/>}<aside className={`${styles.sidebar} ${menu ? styles.menuAbierto : ''}`}>
     <div className={styles.storeCard}><div className={styles.storeIcon}>{showBusinessLogo && businessLogo ? <img className={styles.brandLogoImage} src={businessLogo} alt=""/> : (businessName.trim().slice(0, 2).toUpperCase() || 'MI')}</div><div><b>{businessName || 'Mi negocio'}</b><small>RUC {businessRuc || 'Sin configurar'}</small></div></div>
     <div className={styles.navCaption}>OPERACIONES</div>
-    <nav aria-label="Navegación principal">{navItems.filter(({ permiso }) => permiso !== null && tiene(permiso)).map(({ id, label, icon: Icon, count }) => <button key={id} className={`${styles.navItem} ${active === id ? styles.navActive : ''}`} onClick={() => setActive(id)} aria-label={label} title={label} aria-current={active === id ? 'page' : undefined}><Icon size={17}/><span>{label}</span>{id === 'alerts' && alerts > 0 ? <i className={styles.navCount}>{alerts}</i> : count && <small>{count}</small>}</button>)}</nav>
-    <div className={styles.sidebarBottom}><div className={styles.navCaption}>SISTEMA</div>{tiene(PERMISO_CONFIGURACION) && <button className={`${styles.navItem} ${active === 'settings' ? styles.navActive : ''}`} onClick={() => setActive('settings')} aria-label="Configuración" title="Configuración" aria-current={active === 'settings' ? 'page' : undefined}><Settings2 size={17}/><span>Configuración</span></button>}{sifen && <div className={styles.connection}><div className={styles.connectionIcon}><ShieldCheck size={16}/></div><div><b>{sifen.texto}</b><small>{sifen.detalle}</small></div>{sifen.state === 'approved' && <span className={styles.liveDot}/>}</div>}<div className={styles.version}>NEXO POS <span>v2.4.0</span></div></div>
-  </aside>
+    <nav id="navegacion-principal" aria-label="Navegación principal">{visibles.map(({ id, label, icon: Icon, count }) => <button key={id} className={`${styles.navItem} ${active === id ? styles.navActive : ''} ${enLaBarra.includes(id) ? '' : styles.soloEnMenu}`} onClick={() => ir(id)} aria-label={label} title={label} aria-current={active === id ? 'page' : undefined}><Icon size={17}/><span>{label}</span>{id === 'alerts' && alerts > 0 ? <i className={styles.navCount}>{alerts}</i> : count && <small>{count}</small>}</button>)}</nav>
+    <div className={styles.sidebarBottom}><div className={styles.navCaption}>SISTEMA</div>{tiene(PERMISO_CONFIGURACION) && <button className={`${styles.navItem} ${active === 'settings' ? styles.navActive : ''}`} onClick={() => ir('settings')} aria-label="Configuración" title="Configuración" aria-current={active === 'settings' ? 'page' : undefined}><Settings2 size={17}/><span>Configuración</span></button>}{sifen && <div className={styles.connection}><div className={styles.connectionIcon}><ShieldCheck size={16}/></div><div><b>{sifen.texto}</b><small>{sifen.detalle}</small></div>{sifen.state === 'approved' && <span className={styles.liveDot}/>}</div>}<div className={styles.version}>NEXO POS <span>v2.4.0</span></div></div>
+    {menu && <div className={styles.menuCuenta}><UserChip/><BotonModo/></div>}
+    <button type="button" className={styles.menuBoton} onClick={() => setMenu((x) => !x)} aria-label="Menú" aria-expanded={menu} aria-controls="navegacion-principal">{menu ? <X size={18}/> : <Menu size={18}/>}<span>Menú</span></button>
+  </aside></>
 }
 
 function OperationsView({ section, onTotalAlertas }: { section: string; onTotalAlertas: (n: number) => void }) {

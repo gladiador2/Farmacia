@@ -41,6 +41,20 @@ function venta(extra: Partial<DatosTicket> = {}): DatosTicket {
 
 const textos = (rs: Renglon[]) => rs.map((r) => (r.t === 'texto' ? r.texto : r.t === 'par' ? `${r.izq} | ${r.der}` : `<${r.t}>`))
 
+test('U-TCK-06: una venta anulada lo dice arriba de todo y al pie; una con la anulación en trámite, también', () => {
+    const limpio = textos(renglonesTicket(venta(), config))
+    assert.ok(!limpio.some((x) => /anula/i.test(x)))
+    const anulada = renglonesTicket(venta({ anulacion: { estado: 'anulada', fecha: '2026-12-29T17:30:00.000Z' } }), config)
+    const t = textos(anulada)
+    assert.deepEqual(t.slice(0, 2), ['*** ANULADA ***', 'Venta anulada el 29/12/2026 14:30: este comprobante no tiene validez'])
+    assert.deepEqual(anulada[0], { t: 'texto', texto: '*** ANULADA ***', alinear: 'centro', negrita: true, grande: true })
+    assert.equal(t.filter((x) => x === '*** ANULADA ***').length, 2)
+    assert.equal(t.at(-1), '<corte>')
+    // Lo demás no cambia: es una copia de la venta.
+    assert.deepEqual(t.filter((x) => !/anula/i.test(x)), limpio)
+    assert.deepEqual(textos(renglonesTicket(venta({ anulacion: { estado: 'anulacion_pendiente', fecha: null } }), config)).slice(0, 2), ['*** ANULACIÓN EN TRÁMITE ***', 'La anulación de esta venta espera la respuesta de SIFEN'])
+})
+
 test('U-TCK-01: venta interna de referencia = golden', () => {
     const archivo = new URL('./fixtures/ticket-interno.json', import.meta.url)
     const r = renglonesTicket(venta(), config)

@@ -1,5 +1,7 @@
 // @ts-nocheck
 // Generador de KUDE del backend viejo (services/KudeGenerador.js), movido sin cambios de lógica.
+// ADAPTADO para farmacia: en A4 cada bloque mide sus textos antes de dibujarse (los largos se encimaban), las facturas
+// largas siguen en otra hoja con encabezado, y `marca` avisa que el documento está anulado (A4 y Ticket).
 /**
  * KuDE Generator - Generador de Representación Gráfica de Documentos Electrónicos
  * Para Facturas Electrónicas de Paraguay (Sistema SIFEN - SET)
@@ -361,6 +363,42 @@ function drawCell(doc, x, y, w, h, text, opts = {}) {
     });
 }
 
+// ADAPTADO para farmacia: los cuatro ayudantes que siguen. Ojo con pdfkit: si se le pasa `width`, corta el texto en
+// renglones aunque lleve `lineBreak: false`; por eso los textos que no entraban caían sobre la fila de abajo.
+
+/** Alto que ocupa un texto en ese ancho, contando los renglones en que se corta. */
+function altoTexto(doc, texto, ancho, tamano, negrita = false) {
+  doc.font(negrita ? 'Helvetica-Bold' : 'Helvetica').fontSize(tamano);
+  return doc.heightOfString(String(texto ?? ''), { width: ancho });
+}
+
+/** Escribe un texto y devuelve dónde arranca el que sigue, ocupe los renglones que ocupe. */
+function escribir(doc, texto, x, y, ancho, { tamano = 8, negrita = false, align = 'left', separacion = 0 } = {}) {
+  const t = String(texto ?? '');
+  const alto = altoTexto(doc, t, ancho, tamano, negrita);
+  if (t) doc.fillColor('#000000').text(t, x, y, { width: ancho, align });
+  return y + alto + separacion;
+}
+
+/** Un importe no se parte en dos renglones: si no entra en la celda, se achica la letra. */
+function escribirNumero(doc, texto, x, y, ancho, negrita = false) {
+  doc.font(negrita ? 'Helvetica-Bold' : 'Helvetica').fontSize(7.5).fillColor('#000000');
+  const w = doc.widthOfString(texto);
+  const tamano = w <= ancho ? 7.5 : Math.floor((75 * ancho) / w) / 10;
+  doc.fontSize(tamano).text(texto, x, y + (7.5 - tamano) / 2, { width: ancho, align: 'right' });
+}
+
+/** «ANULADA» cruzado en la hoja, claro para que se siga leyendo lo de abajo. */
+function marcaDeAgua(doc, marca) {
+  const { width, height } = doc.page;
+  doc.font('Helvetica-Bold').fontSize(110);
+  const tamano = Math.min(110, (110 * 700) / doc.widthOfString(marca));
+  doc.save();
+  doc.rotate(-45, { origin: [width / 2, height / 2] }).fillColor('#c00000').opacity(0.2).fontSize(tamano)
+    .text(marca, (width - doc.widthOfString(marca)) / 2, height / 2 - tamano / 2, { lineBreak: false });
+  doc.restore();
+}
+
 /**
  * Línea horizontal fina
  */
@@ -372,12 +410,13 @@ function hLine(doc, x, y, w, color = '#cccccc', lw = 0.4) {
 
 // ─── Generador PDF ───────────────────────────────────────────────────────────
 
-async function generatePDF(data, outputPath, logoPath) {
+async function generatePDF(data, outputPath, logoPath, marca = null) {
   return new Promise(async (resolve, reject) => {
     try {
       const doc = new PDFDocument({
         size: 'A4',
         margins: { top: 20, bottom: 20, left: 20, right: 20 },
+        bufferPages: true, // ADAPTADO para farmacia: «Página 1 de N» se escribe al final, cuando se sabe N
       });
 
       const stream = fs.createWriteStream(outputPath);
@@ -397,6 +436,8 @@ async function generatePDF(data, outputPath, logoPath) {
       const HIGHLIGHT_BG = template.highlightBg || GR_LIGHT;
 
       let y = 20;
+      // ADAPTADO para farmacia: hasta dónde se puede escribir; lo que queda abajo es para el número de hoja.
+      const LIMITE = doc.page.height - 34;
 
       // ════════════════════════════════════════════════════════════════════
       // SECCIÓN 1 — ENCABEZADO
@@ -404,10 +445,11 @@ async function generatePDF(data, outputPath, logoPath) {
       // Borde externo fino alrededor de todo el bloque
       // ════════════════════════════════════════════════════════════════════
       // ── Título superior: "KuDE de [Tipo de Documento]" ─────────────────
-      const kudeTitle = `KuDE de ${template.docDisplayName}`;
-      doc.font('Helvetica-Bold').fontSize(12).fillColor(BK)
-        .text(kudeTitle, L, y, { width: W, align: 'center' });
-      y += 10;
+      const titulo = () => {
+        y = escribir(doc, `KuDE de ${template.docDisplayName}`, L, 20, W, { tamano: 12, negrita: true, align: 'center' });
+        if (marca) y = escribir(doc, `*** ${marca} ***`, L, y, W, { tamano: 12, negrita: true, align: 'center' });
+      };
+      titulo();
 
       const leftPct  = 0.58;
       const leftW    = Math.floor(W * leftPct);
@@ -417,34 +459,7 @@ async function generatePDF(data, outputPath, logoPath) {
       // ── Calcular altura dinámica según actividades económicas ──────────
       // Mostrar solo los códigos (ej: 47300, 10103, 46301)
       const actLines    = data.codigosActEco?.length ? data.codigosActEco : (data.actividadesEconomicas || []);
-      const actFontSize = 7.5;
-      const actColW     = leftW - 16;   // ancho disponible para texto de actividades
-
-      // Estimación de líneas reales por actividad (Helvetica 7.5pt ≈ 0.52px/char)
-      const charsPerLine = Math.floor(actColW / (actFontSize * 0.52));
-      const actLinesRendered = actLines.reduce((sum, act) => {
-        return sum + Math.ceil(act.length / charsPerLine);
-      }, 0);
-      const actLineH = actFontSize * 1.4;   // interlineado real
-
-      // altura bloque izquierdo:
-      //   padding(10) + nombre(16) + 6 datos(10ea) + label actividades(13) + líneas + padding(8)
-      const leftH  = 10 + 16 + 6 * 10 + (actLines.length > 0 ? 13 + actLinesRendered * actLineH + 4 : 0) + 8;
-      // altura bloque derecho fija
-      const rightH = 100;
-      const hdrH   = Math.max(leftH, rightH);
-
-      // Borde externo del encabezado completo
-      doc.rect(L, y, W, hdrH).strokeColor(GR_DARK).lineWidth(0.6).stroke();
-
-      // Línea vertical divisoria
-      doc.moveTo(rightX, y).lineTo(rightX, y + hdrH)
-        .strokeColor(GR_MED).lineWidth(0.5).stroke();
-
-      // ── Izquierda: datos del emisor (con clip para no invadir bloque derecho) ──
-      doc.save();
-      doc.rect(L, y, leftW, hdrH).clip();
-
+      // ── Izquierda: datos del emisor ────────────────────────────────────
       let ey = y + 10;
       const logoFilePath = resolveExistingPath(logoPath);
       const logoW = 42;
@@ -473,11 +488,8 @@ async function generatePDF(data, outputPath, logoPath) {
         }
       }
 
-      doc.font('Helvetica-Bold').fontSize(10).fillColor(BK)
-        .text(data.nombreEmisor, emisorTextX, ey, { width: emisorTextW });
-      ey += 16;
+      ey = escribir(doc, data.nombreEmisor, emisorTextX, ey, emisorTextW, { tamano: 10, negrita: true, separacion: 4.4 });
 
-      doc.font('Helvetica').fontSize(8).fillColor(BK);
       const emisorData = [
         data.direccionEmisor,
         `Ciudad: ${data.ciudadEmisor}`,
@@ -485,30 +497,24 @@ async function generatePDF(data, outputPath, logoPath) {
         `Email: ${data.emailEmisor}`,
       ];
       emisorData.forEach(line => {
-        doc.text(line, emisorInfoX, ey, { width: emisorInfoW, lineBreak: false });
-        ey += 10;
+        ey = escribir(doc, line, emisorInfoX, ey, emisorInfoW, { separacion: 0.75 });
       });
 
       // Actividades económicas — una por línea, con wrap automático
       if (actLines.length > 0) {
-        ey += 3;
-        doc.font('Helvetica-Bold').fontSize(7.5).fillColor(BK)
-          .text('Actividad económica:', L + 8, ey, { width: leftW - 16, lineBreak: false });
-        ey += 12;
-        doc.font('Helvetica').fontSize(actFontSize).fillColor(BK);
+        ey = escribir(doc, 'Actividad económica:', L + 8, ey + 3, leftW - 16, { tamano: 7.5, negrita: true, separacion: 2 });
         actLines.forEach(act => {
-          // Dibuja con wrap; avanzar ey según las líneas que ocupe
-          const linesUsed = Math.max(1, Math.ceil(act.length / charsPerLine));
-          doc.text(act, L + 8, ey, { width: leftW - 16, lineBreak: true });
-          ey += linesUsed * actLineH;
+          ey = escribir(doc, act, L + 8, ey, leftW - 16, { tamano: 7.5, separacion: 1.8 });
         });
       }
-
-      doc.restore(); // fin del clip del bloque izquierdo
 
       // ── Derecha: tipo de documento y número ──────────────────────────
       // Sub-bloque superior gris claro: RUC, Timbrado, Fecha vigencia
       const topInfoH = 46;
+      // El título puede ocupar dos renglones («NOTA DE CRÉDITO ELECTRÓNICA»): el número va debajo de lo que ocupe.
+      const titleH = altoTexto(doc, template.docTitle, rightW - 12, 14, true) + 6;
+      const numberH = titleH + altoTexto(doc, data.serie, rightW - 12, 16);
+      const hdrH = Math.max(ey - y + 6, topInfoH + numberH + 14);
       doc.rect(rightX, y, rightW, topInfoH).fillColor(HIGHLIGHT_BG).fill();
       doc.rect(rightX, y, rightW, topInfoH).strokeColor(GR_MED).lineWidth(0.4).stroke();
 
@@ -523,11 +529,12 @@ async function generatePDF(data, outputPath, logoPath) {
       doc.rect(rightX, botY, rightW, botH).fillColor(WH).fill();
       doc.rect(rightX, botY, rightW, botH).strokeColor(GR_MED).lineWidth(0.4).stroke();
 
-      doc.font('Helvetica-Bold').fontSize(14).fillColor(BK)
-        .text(template.docTitle, rightX + 6, botY + 12, { width: rightW - 12, align: 'center' });
+      const titleY = botY + (botH - numberH) / 2;
+      escribir(doc, template.docTitle, rightX + 6, titleY, rightW - 12, { tamano: 14, negrita: true, align: 'center' });
+      escribir(doc, data.serie, rightX + 6, titleY + titleH, rightW - 12, { tamano: 16, align: 'center' });
 
-      doc.font('Helvetica').fontSize(16).fillColor(BK)
-        .text(data.serie, rightX + 6, botY + 34, { width: rightW - 12, align: 'center' });
+      // Borde externo del encabezado completo
+      doc.rect(L, y, W, hdrH).strokeColor(GR_DARK).lineWidth(0.6).stroke();
 
       y += hdrH + 2;
 
@@ -536,7 +543,6 @@ async function generatePDF(data, outputPath, logoPath) {
       // Dos columnas iguales con borde externo y divisor central
       // ════════════════════════════════════════════════════════════════════
       const col2W   = Math.floor(W / 2);
-      const lineGap = 11;
 
       // Líneas izquierda (operación)
       const opRows = [
@@ -565,8 +571,14 @@ async function generatePDF(data, outputPath, logoPath) {
         [`Tipo de Operación:`, data.tipoOperacion || ''],
       ];
 
-      const maxRows = Math.max(opRows.length, recRows.length);
-      const secH    = 10 + maxRows * lineGap + 6;
+      // El dato largo sigue abajo, alineado con su comienzo, y corre las filas que siguen.
+      const filaDeDatos = ([label, value]) => {
+        const labelW = doc.font('Helvetica').fontSize(7.5).widthOfString(`${label}  `);
+        const valueW = col2W - 12 - labelW;
+        return { label, value, labelW, valueW, h: Math.max(11, altoTexto(doc, value, valueW, 7.5, true) + 2.3) };
+      };
+      const columnas = [opRows, recRows].map(filas => filas.map(filaDeDatos));
+      const secH = 16 + Math.max(...columnas.map(filas => filas.reduce((s, f) => s + f.h, 0)));
 
       // Borde externo
       doc.rect(L, y, W, secH).strokeColor(GR_DARK).lineWidth(0.6).stroke();
@@ -574,19 +586,14 @@ async function generatePDF(data, outputPath, logoPath) {
       doc.moveTo(L + col2W, y).lineTo(L + col2W, y + secH)
         .strokeColor(GR_MED).lineWidth(0.4).stroke();
 
-      let ly = y + 8;
-      doc.font('Helvetica').fontSize(7.5).fillColor(BK);
-      opRows.forEach(([label, value]) => {
-        doc.font('Helvetica').text(`${label}  `, L + 6, ly, { continued: true, width: col2W - 12 });
-        doc.font('Helvetica-Bold').text(value, { width: col2W - 12, lineBreak: false });
-        ly += lineGap;
-      });
-
-      let ry = y + 8;
-      recRows.forEach(([label, value]) => {
-        doc.font('Helvetica').text(`${label}  `, L + col2W + 6, ry, { continued: true, width: col2W - 12 });
-        doc.font('Helvetica-Bold').text(value, { width: col2W - 12, lineBreak: false });
-        ry += lineGap;
+      columnas.forEach((filas, i) => {
+        const x = L + 6 + i * col2W;
+        let fy = y + 8;
+        filas.forEach(f => {
+          escribir(doc, f.label, x, fy, col2W - 12, { tamano: 7.5 });
+          escribir(doc, f.value, x + f.labelW, fy, f.valueW, { tamano: 7.5, negrita: true });
+          fy += f.h;
+        });
       });
 
       y += secH + 2;
@@ -597,8 +604,8 @@ async function generatePDF(data, outputPath, logoPath) {
 
       const cols = [
         { key: 'cod',    label: 'Cod',               pct: 0.11, align: 'center' },
-        { key: 'desc',   label: 'Descripción',        pct: 0.29, align: 'left'   },
-        { key: 'um',     label: 'Unidad de\nmedida',  pct: 0.07, align: 'center' },
+        { key: 'desc',   label: 'Descripción',        pct: 0.28, align: 'left'   },
+        { key: 'um',     label: 'Unidad de\nmedida',  pct: 0.08, align: 'center' },
         { key: 'cant',   label: 'Cantidad',           pct: 0.08, align: 'right'  },
         { key: 'precio', label: 'Precio Unitario',    pct: 0.12, align: 'right'  },
         { key: 'desc2',  label: 'Descuento',          pct: 0.08, align: 'right'  },
@@ -620,36 +627,53 @@ async function generatePDF(data, outputPath, logoPath) {
       const vvW      = vvEndX - vvStartX;
       const otherW   = vvStartX - L;
 
-      // Fila superior: "Valor de Venta" sobre las 3 últimas columnas
-      const vvH = 12;
-      // Celda vacía sobre las primeras columnas
-      doc.rect(L, y, otherW, vvH).strokeColor(GR_MED).lineWidth(0.4).stroke();
-      // Celda "Valor de Venta"
-      doc.rect(vvStartX, y, vvW, vvH).fillColor(HIGHLIGHT_BG).fill();
-      doc.rect(vvStartX, y, vvW, vvH).strokeColor(GR_MED).lineWidth(0.4).stroke();
-      doc.font('Helvetica-Bold').fontSize(7).fillColor(BK)
-        .text('Valor de Venta', vvStartX, y + 2, { width: vvW, align: 'center', lineBreak: false });
-      y += vvH;
+      // Encabezado de la tabla: se repite en cada hoja
+      const encabezadoDeTabla = () => {
+        // Fila superior: "Valor de Venta" sobre las 3 últimas columnas
+        const vvH = 12;
+        // Celda vacía sobre las primeras columnas
+        doc.rect(L, y, otherW, vvH).strokeColor(GR_MED).lineWidth(0.4).stroke();
+        // Celda "Valor de Venta"
+        doc.rect(vvStartX, y, vvW, vvH).fillColor(HIGHLIGHT_BG).fill();
+        doc.rect(vvStartX, y, vvW, vvH).strokeColor(GR_MED).lineWidth(0.4).stroke();
+        escribir(doc, 'Valor de Venta', vvStartX, y + 2, vvW, { tamano: 7, negrita: true, align: 'center' });
+        y += vvH;
 
-      // Fila de encabezados de columna
-      const thH = 20;
-      cols.forEach(c => {
-        doc.rect(c.x, y, c.w, thH).fillColor(HIGHLIGHT_BG).fill();
-        doc.rect(c.x, y, c.w, thH).strokeColor(GR_MED).lineWidth(0.4).stroke();
-        doc.font('Helvetica-Bold').fontSize(7).fillColor(BK)
-          .text(c.label, c.x + 3, y + 3, { width: c.w - 6, align: 'center', lineBreak: true });
-      });
-      y += thH;
+        // Fila de encabezados de columna
+        const alturas = cols.map(c => altoTexto(doc, c.label, c.w - 6, 7, true));
+        const thH = Math.max(20, ...alturas.map(h => h + 3.8));
+        cols.forEach((c, i) => {
+          doc.rect(c.x, y, c.w, thH).fillColor(HIGHLIGHT_BG).fill();
+          doc.rect(c.x, y, c.w, thH).strokeColor(GR_MED).lineWidth(0.4).stroke();
+          escribir(doc, c.label, c.x + 3, y + (thH - alturas[i]) / 2, c.w - 6, { tamano: 7, negrita: true, align: 'center' });
+        });
+        y += thH;
+      };
+      encabezadoDeTabla();
 
-      // Filas de datos
-      const minRows = Math.max(19, data.items.length);
-      const rowH    = 16;
+      // Filas de datos: cada una tan alta como su texto más largo
+      const rowH = 16;
+      const dibujarFila = (rowData, h) => {
+        cols.forEach(c => {
+          // Sólo borde inferior y líneas verticales (estilo limpio como la referencia)
+          doc.rect(c.x, y, c.w, h).strokeColor(GR_MED).lineWidth(0.4).stroke();
+          if (rowData[c.key] === undefined || rowData[c.key] === '') return;
+          if (c.align === 'right') escribirNumero(doc, rowData[c.key], c.x + 3, y + 4, c.w - 6);
+          else escribir(doc, rowData[c.key], c.x + 3, y + 4, c.w - 6, { tamano: 7.5, align: c.align });
+        });
+        y += h;
+      };
+      // Lo que va después de la última fila: totales (39), QR (91) y nota al pie (42).
+      const cierreH = 172;
+      const otraHoja = () => {
+        doc.addPage();
+        titulo();
+        y = escribir(doc, `${data.nombreEmisor} · RUC ${data.rucEmisor} · Timbrado ${data.timbrado} · N° ${data.serie} (continuación)`, L, y + 2, W, { align: 'center', separacion: 4 });
+        encabezadoDeTabla();
+      };
 
-      for (let i = 0; i < minRows; i++) {
-        const item    = data.items[i];
-        const rowBg   = WH;   // fondo blanco uniforme, igual que la referencia
-
-        const rowData = item ? {
+      data.items.forEach((item, i) => {
+        const rowData = {
           cod:    item.codigo,
           desc:   item.descripcion,
           um:     item.unidadMedida,
@@ -659,21 +683,15 @@ async function generatePDF(data, outputPath, logoPath) {
           exenta: formatNumber(item.exentas),
           pct5:   formatNumber(item.iva5),
           pct10:  formatNumber(item.iva10),
-        } : {};
-
-        cols.forEach(c => {
-          // Fondo
-          doc.rect(c.x, y, c.w, rowH).fillColor(rowBg).fill();
-          // Sólo borde inferior y líneas verticales (estilo limpio como la referencia)
-          doc.rect(c.x, y, c.w, rowH).strokeColor(GR_MED).lineWidth(0.4).stroke();
-          if (rowData[c.key] !== undefined && rowData[c.key] !== '') {
-            doc.font('Helvetica').fontSize(7.5).fillColor(BK)
-              .text(String(rowData[c.key]), c.x + 3, y + 4, {
-                width: c.w - 6, align: c.align, lineBreak: false,
-              });
-          }
-        });
-        y += rowH;
+        };
+        const h = Math.max(rowH, ...cols.filter(c => c.align !== 'right').map(c => altoTexto(doc, rowData[c.key], c.w - 6, 7.5) + 7.3));
+        // La última va siempre con los totales y el QR: ninguna hoja sale sin productos.
+        if (y + h + (i === data.items.length - 1 ? cierreH : 0) > LIMITE) otraHoja();
+        dibujarFila(rowData, h);
+      });
+      // Renglones vacíos hasta 19, como el formulario de siempre, mientras quede lugar para el cierre
+      if (doc.bufferedPageRange().count === 1) {
+        for (let i = data.items.length; i < 19 && y + rowH + cierreH <= LIMITE; i++) dibujarFila({}, rowH);
       }
 
       // ── Subtotales ───────────────────────────────────────────────────────
@@ -691,8 +709,7 @@ async function generatePDF(data, outputPath, logoPath) {
         const amt = k === 'exenta' ? data.subExenta : k === 'pct5' ? data.sub5 : data.sub10;
         doc.rect(c.x, y, c.w, subH).fillColor(HIGHLIGHT_BG).fill();
         doc.rect(c.x, y, c.w, subH).strokeColor(GR_MED).lineWidth(0.4).stroke();
-        doc.font('Helvetica-Bold').fontSize(7.5).fillColor(BK)
-          .text(formatNumber(amt), c.x + 3, y + 3, { width: c.w - 6, align: 'right', lineBreak: false });
+        escribirNumero(doc, formatNumber(amt), c.x + 3, y + 3, c.w - 6, true);
       });
       y += subH;
 
@@ -706,8 +723,7 @@ async function generatePDF(data, outputPath, logoPath) {
 
       doc.rect(totCol.x, y, totCol.w, subH).fillColor(HIGHLIGHT_BG).fill();
       doc.rect(totCol.x, y, totCol.w, subH).strokeColor(GR_MED).lineWidth(0.4).stroke();
-      doc.font('Helvetica-Bold').fontSize(7.5).fillColor(BK)
-        .text(formatNumber(data.totalOperacion), totCol.x + 3, y + 3, { width: totCol.w - 6, align: 'right', lineBreak: false });
+      escribirNumero(doc, formatNumber(data.totalOperacion), totCol.x + 3, y + 3, totCol.w - 6, true);
       y += subH;
 
       // LIQUIDACIÓN IVA
@@ -794,10 +810,14 @@ async function generatePDF(data, outputPath, logoPath) {
       y += 20;
 
       hLine(doc, L, y, W, GR_MED, 0.5);
-      y += 6;
 
-      doc.font('Helvetica').fontSize(7).fillColor(GR_DARK)
-        .text('Página 1 de 1', L, y, { width: W, align: 'center' });
+      const { start, count } = doc.bufferedPageRange();
+      for (let i = 0; i < count; i++) {
+        doc.switchToPage(start + i);
+        if (marca) marcaDeAgua(doc, marca);
+        doc.font('Helvetica').fontSize(7).fillColor(GR_DARK)
+          .text(`Página ${i + 1} de ${count}`, L, LIMITE + 4, { width: W, align: 'center' });
+      }
 
       doc.end();
       stream.on('finish', () => resolve(outputPath));
@@ -816,9 +836,12 @@ async function generatePDF(data, outputPath, logoPath) {
  * columnas, separadores, logo y QR). Se recorre dos veces: una para medir
  * la altura total del documento y otra para dibujarlo.
  */
-function buildTicketPlan(data) {
+function buildTicketPlan(data, marca = null) {
   const plan = [];
   const push = (block) => plan.push(block);
+  // ADAPTADO para farmacia: aviso de documento anulado, arriba y al pie.
+  const aviso = { type: 'text', text: `*** ${marca} ***`, size: 12, font: TICKET_FONT_BOLD, align: 'center', gapBefore: 2, gapAfter: 4 };
+  if (marca) push(aviso);
 
   push({ type: 'logo' });
 
@@ -903,6 +926,7 @@ function buildTicketPlan(data) {
 
   push({ type: 'hr' });
   push({ type: 'text', text: 'ESTE DOCUMENTO ES UNA REPRESENTACION GRAFICA DE UN DOCUMENTO ELECTRONICO (XML)', size: TICKET_SIZE_SMALL - 1, align: 'center' });
+  if (marca) push(aviso);
 
   return plan;
 }
@@ -990,8 +1014,8 @@ function renderTicketPlan(doc, plan, logoFilePath) {
   }
 }
 
-async function generateTicketPDF(data, outputPath, logoPath) {
-  const plan = buildTicketPlan(data);
+async function generateTicketPDF(data, outputPath, logoPath, marca = null) {
+  const plan = buildTicketPlan(data, marca);
 
   const urlQR = data.urlQR || `https://ekuatia.set.gov.py/consultas/qr?nVersion=150&Id=${data.cdc}`;
   let qrBuffer = null;
@@ -1041,7 +1065,8 @@ async function generateTicketPDF(data, outputPath, logoPath) {
 
 // ─── Función principal exportada ─────────────────────────────────────────────
 
-async function generateKuDE(xmlInput, outputPath, logoPath = null, formato = 'A4') {
+// ADAPTADO para farmacia: `marca` («ANULADA» o «ANULACIÓN EN TRÁMITE») para la reimpresión de lo que ya no vale.
+async function generateKuDE(xmlInput, outputPath, logoPath = null, formato = 'A4', marca = null) {
   let xmlContent;
   if (fs.existsSync(xmlInput)) {
     xmlContent = fs.readFileSync(xmlInput, 'utf-8');
@@ -1051,9 +1076,9 @@ async function generateKuDE(xmlInput, outputPath, logoPath = null, formato = 'A4
   const data = await parseXML(xmlContent);
 
   if (String(formato).trim() === 'Ticket') {
-    await generateTicketPDF(data, outputPath, logoPath);
+    await generateTicketPDF(data, outputPath, logoPath, marca);
   } else {
-    await generatePDF(data, outputPath, logoPath);
+    await generatePDF(data, outputPath, logoPath, marca);
   }
 
   return outputPath;

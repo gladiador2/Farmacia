@@ -3,8 +3,10 @@
 import { useState, type FormEvent } from 'react'
 import { RotateCcw, X } from 'lucide-react'
 import { money } from '@/lib/format'
-import { ErrorApiPos, llamarApi } from '@/lib/api-cliente'
+import { llamarApi, respondio } from '@/lib/api-cliente'
+import { uuidNuevo } from '@/lib/pos/uuid'
 import type { DevolucionResumen, VentaDetalle } from '@/lib/pos-types'
+import estilos from './pos-devolucion-dialog.module.css'
 import styles from './pos-workspace.module.css'
 
 // Motivos de la nota de crédito (SIFEN, iMotEmi). La devolución de mercadería usa 2.
@@ -29,6 +31,8 @@ export default function PosDevolucionDialog({ venta, onHecha, onCancelar }: {
   const [motivo, setMotivo] = useState('')
   const pideCliente = venta.documentoId !== null && venta.cliente === null
   const [cliente, setCliente] = useState<{ tipo: 'ruc' | 'ci'; documento: string; nombre: string }>({ tipo: 'ci', documento: '', nombre: '' })
+  // Una clave por ventana: si se pierde la respuesta y se vuelve a registrar, el servidor la reconoce y no devuelve otra vez.
+  const [idempotencia] = useState(uuidNuevo)
   const [enviando, setEnviando] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
@@ -51,6 +55,7 @@ export default function PosDevolucionDialog({ venta, onHecha, onCancelar }: {
     setError(null)
     try {
       const d = await llamarApi<DevolucionResumen>('POST', `/api/ventas/${venta.id}/devoluciones`, {
+        idempotencia,
         items: elegidos.map((i) => ({ ventaItemId: i.id, cantidad: cantidades[i.id] })),
         motivoSifen,
         motivo: motivo.trim(),
@@ -58,7 +63,7 @@ export default function PosDevolucionDialog({ venta, onHecha, onCancelar }: {
       })
       onHecha(d)
     } catch (err) {
-      setError(err instanceof ErrorApiPos ? err.message : 'No se pudo registrar la devolución. Revisá la conexión.')
+      setError(respondio(err) ? err.message : 'No llegó la respuesta del servidor: puede que la devolución ya esté registrada. Volvé a apretar «Registrar devolución»; si ya estaba, no se hace otra vez.')
     } finally {
       setEnviando(false)
     }
@@ -68,7 +73,7 @@ export default function PosDevolucionDialog({ venta, onHecha, onCancelar }: {
     <form className={styles.productModal} role="dialog" aria-modal="true" aria-labelledby="devolucion-titulo" onSubmit={enviar}>
       <div className={styles.modalHeading}><div><span className={styles.eyebrow}>VENTA N° {venta.id}{venta.documento ? ` · FACTURA ${venta.documento.numero}` : ''}</span><h2 id="devolucion-titulo">Devolución</h2></div><button type="button" onClick={onCancelar} disabled={enviando} aria-label="Cerrar"><X size={19}/></button></div>
       <p className={styles.paymentNote}>{venta.documento ? 'Se emite una nota de crédito electrónica.' : 'La venta no tiene factura: se registra la devolución y se repone el stock.'} Cada unidad vuelve al mismo lote del que salió.</p>
-      <div className={styles.tableWrap}><table className={styles.dataTable} style={{ minWidth: 0 }}>
+      <div className={styles.tableWrap}><table className={`${styles.dataTable} ${estilos.tabla}`}>
         <thead><tr><th>PRODUCTO</th><th>LOTE</th><th className={styles.numeric}>VENDIDO</th><th className={styles.numeric}>YA DEVUELTO</th><th className={styles.numeric}>DEVOLVER</th></tr></thead>
         <tbody>{disponibles.map((i) => {
           const maximo = i.cantidad - i.devuelto
@@ -77,7 +82,7 @@ export default function PosDevolucionDialog({ venta, onHecha, onCancelar }: {
             <td>{i.numeroLote}{i.vencimiento ? <small>vto. {i.vencimiento}</small> : null}</td>
             <td className={styles.numeric}>{i.cantidad}</td>
             <td className={styles.numeric}>{i.devuelto}</td>
-            <td className={styles.numeric}><input type="number" min={0} max={maximo} value={cantidades[i.id] ?? 0} onChange={(e) => fijar(i.id, Number(e.target.value), maximo)} aria-label={`Cantidad a devolver de ${i.descripcion}`} style={{ width: 70 }}/></td>
+            <td className={styles.numeric}><input type="number" min={0} max={maximo} value={cantidades[i.id] ?? 0} onChange={(e) => fijar(i.id, Number(e.target.value), maximo)} aria-label={`Cantidad a devolver de ${i.descripcion}`}/></td>
           </tr>
         })}</tbody>
       </table></div>

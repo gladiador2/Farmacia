@@ -90,6 +90,10 @@ async function main() {
             SIFEN_DATA_DIR: dirDatos,
             SIFEN_LOG_DIR: join(dirDatos, 'logs'),
             SIFEN_LOG_LEVEL: 'warn',
+            // El POS abierto desde otra PC (E2E-LAN-01); Chrome resuelve ese nombre a 127.0.0.1.
+            SIFEN_HOSTS_PERMITIDOS: 'pos.farmacia.lan',
+            // Las pruebas hacen de proxy: cada una manda su propia dirección (tests/e2e/utils.ts).
+            SIFEN_PROXIES_CONFIABLES: '1',
             E2E_DATOS: join(dirDatos, 'e2e-datos.json'),
             E2E_PUERTO: PUERTO,
         };

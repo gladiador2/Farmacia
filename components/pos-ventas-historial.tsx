@@ -201,7 +201,8 @@ function DetalleVenta({ id, onCerrar, onCambio }: { id: number; onCerrar: () => 
       setAviso(v.estado === 'anulada' ? 'Venta anulada: el stock volvió a cada lote.' : 'Anulación pedida a SIFEN: la venta queda pendiente hasta su respuesta.')
       onCambio()
     }}/>}
-    {venta && dialogo === 'devolver' && <PosDevolucionDialog venta={venta} onCancelar={() => setDialogo(null)} onHecha={(d) => {
+    {/* Al cerrar sin terminar se relee la venta: si se perdió la respuesta de una devolución que sí se hizo, se tiene que ver. */}
+    {venta && dialogo === 'devolver' && <PosDevolucionDialog venta={venta} onCancelar={() => { setDialogo(null); cargar(); onCambio() }} onHecha={(d) => {
       setDialogo(null)
       setAviso(d.estado === 'confirmada' ? `Devolución N° ${d.id} confirmada: el stock volvió a cada lote.` : `La devolución N° ${d.id} quedó en curso${d.error ? `: ${d.error}` : ''}. Reintentala desde aquí.`)
       cargar()
@@ -252,7 +253,7 @@ export default function PosVentasHistorial() {
       <button className={styles.secondaryButton} onClick={() => setVersion((v) => v + 1)}><RefreshCw size={15}/> Actualizar</button></div>
     <div className={styles.tablePanel}>
       <div className={styles.tableToolbar}>
-        <div className={styles.searchBox}><Search size={16}/><input value={q} onChange={(e) => setQ(e.target.value)} placeholder="N° de venta, referencia o cliente" aria-label="Buscar ventas"/></div>
+        <div className={styles.searchBox}><Search size={16}/><input value={q} onChange={(e) => setQ(e.target.value)} placeholder="N° de venta o factura, RUC, cédula o cliente" aria-label="Buscar ventas"/></div>
         <div className={styles.filterPills} role="group" aria-label="Filtrar por estado">{ESTADOS.map((e) => <button key={e.valor} type="button" className={estado === e.valor ? styles.filterSelected : ''} onClick={() => { setEstado(e.valor); setPagina(1) }}>{e.texto}{estado === e.valor && listado ? <span>{listado.total}</span> : null}</button>)}</div>
         <label className={styles.cardSelectLabel}><span>Desde</span><input type="date" value={desde} max={hasta || undefined} onChange={(e) => { setDesde(e.target.value); setPagina(1) }}/></label>
         <label className={styles.cardSelectLabel}><span>Hasta</span><input type="date" value={hasta} min={desde || undefined} onChange={(e) => { setHasta(e.target.value); setPagina(1) }}/></label>

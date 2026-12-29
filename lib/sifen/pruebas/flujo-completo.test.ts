@@ -6,6 +6,7 @@
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import { after, before, describe, it } from 'node:test';
+import { paginasDePdf, textoDePagina } from '../../pos/pruebas/textos-pdf.ts';
 import { arrancarSifen } from '../arranque.ts';
 import { cerrarPool } from '../db/pool.ts';
 import { detenerCola } from '../nucleo/cola.ts';
@@ -280,6 +281,7 @@ describe('facturación electrónica (simulador)', { concurrency: false }, () => 
       assert.equal(kude.estado, 200, kude.cuerpo.toString('utf8').slice(0, 300));
       assert.match(kude.tipo, /application\/pdf/);
       assert.equal(kude.cuerpo.subarray(0, 5).toString('latin1'), '%PDF-');
+      assert.doesNotMatch(paginasDePdf(kude.cuerpo).map(textoDePagina).join(' '), /ANULA/);
     }
     const xml = await pedir('GET', `/documentos/${factura.id}/xml`);
     assert.equal(xml.estado, 200);
@@ -326,6 +328,11 @@ describe('facturación electrónica (simulador)', { concurrency: false }, () => 
     assert.equal(cancelada.estado, 200, JSON.stringify(cancelada.json));
     const despues = datos<Documento>(await pedir('GET', `/documentos/${venta.id}`));
     assert.equal(despues.estado, 'cancelado');
+    // El KUDE de un documento cancelado lo dice, en los dos formatos: si no, se reimprime como si valiera.
+    for (const formato of ['A4', 'Ticket']) {
+      const kude = await pedir('GET', `/documentos/${venta.id}/kude?formato=${formato}`);
+      assert.match(paginasDePdf(kude.cuerpo).map(textoDePagina).join(' '), /ANULADA/, formato);
+    }
   });
 
   it('I-SIF-01: ítem con lote y vencimiento (gRasMerc), exento y gravado parcial', async () => {

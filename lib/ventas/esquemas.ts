@@ -2,13 +2,13 @@
 import { z } from 'zod'
 import { esquemaClienteMinimo } from '../sifen/domain/esquemas.ts'
 import { ErrorPos } from '../pos/errores.ts'
+import { esDia } from '../pos/fechas.ts'
 
 export const TIPOS_PAGO_VENTA = ['efectivo', 'tarjeta_debito', 'tarjeta_credito', 'transferencia', 'billetera', 'pago_electronico', 'otro'] as const
 export type TipoPagoVenta = (typeof TIPOS_PAGO_VENTA)[number]
 
 const id = z.number().int().positive()
 const monto = z.number().int().positive().max(1_000_000_000)
-const dia = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Fecha AAAA-MM-DD')
 const ref = z.string().trim().min(1).max(40)
 
 export const esquemaItemPedido = z
@@ -27,7 +27,7 @@ export const esquemaRecetaPedido = z
         ref,
         tipo: z.enum(['simple', 'archivada', 'oficial']),
         numero: z.string().trim().min(1).max(40),
-        fechaEmision: dia,
+        fechaEmision: z.string().refine(esDia, 'Fecha de la receta: no existe (AAAA-MM-DD)'),
         prescriptor: z
             .object({
                 nombre: z.string().trim().min(3).max(120),
@@ -114,18 +114,4 @@ export function validarPedido(datos: unknown): PedidoVenta {
         )
     }
     return r.data
-}
-
-/** JSON canónico (claves ordenadas) del pedido sin la idempotencia: base de hash_pedido. */
-export function jsonCanonico(valor: unknown): string {
-    if (Array.isArray(valor)) return `[${valor.map(jsonCanonico).join(',')}]`
-    if (valor !== null && typeof valor === 'object') {
-        const obj = valor as Record<string, unknown>
-        return `{${Object.keys(obj)
-            .filter((k) => obj[k] !== undefined)
-            .sort()
-            .map((k) => `${JSON.stringify(k)}:${jsonCanonico(obj[k])}`)
-            .join(',')}}`
-    }
-    return JSON.stringify(valor)
 }

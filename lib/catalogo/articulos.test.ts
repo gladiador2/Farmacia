@@ -80,6 +80,62 @@ test('editarArticulo: cambia datos, reemplaza presentaciones (las quitadas queda
     await assert.rejects(() => obtenerArticulo(999999), esCodigo('NO_ENCONTRADO'))
 })
 
+const ultimaEdicion = async (id: number): Promise<unknown> => {
+    const [fila] = await consultar<{ detalle: unknown }>(
+        "SELECT detalle FROM pos.bitacora WHERE accion = 'articulo.editar' AND entidad = 'articulo' AND entidad_id = $1 ORDER BY id DESC LIMIT 1",
+        [String(id)]
+    )
+    return fila?.detalle
+}
+
+test('I-CAT-01: editar un artículo deja en la bitácora qué cambió, con el valor anterior y el nuevo', async () => {
+    const admin = await crearUsuarioConRol('administrador')
+    const a = await crearArticulo(datosArticulo({ nombreComercial: 'Nombre viejo', stockMinimo: 5 }), admin.id)
+    const [caja, blister, unidad] = a.presentaciones
+    const barras = `78${Date.now().toString().slice(-11)}`
+    const d = datosArticulo({ sku: a.sku, nombreComercial: 'Nombre nuevo', stockMinimo: 5, principios: [{ nombre: 'Paracetamol', concentracion: '650 mg' }] })
+    d.presentaciones = [
+        { id: caja.id, nombre: caja.nombre, factor: 20, precio: 25000, precioLista: 27000, codigoItem: caja.codigoItem, codigosBarra: [barras] },
+        // El blíster se quita (queda inactivo) y se agrega un sobre.
+        { id: unidad.id, nombre: 'Comprimido', factor: 1, precio: unidad.precio, codigoItem: unidad.codigoItem, esBase: true },
+        { nombre: 'Sobre x 2', factor: 2, precio: 2100, codigoItem: `${a.sku}-SB2` },
+    ]
+    await editarArticulo(a.id, d, admin.id)
+    assert.deepEqual(await ultimaEdicion(a.id), {
+        sku: a.sku,
+        cambios: {
+            nombreComercial: { antes: 'Nombre viejo', despues: 'Nombre nuevo' },
+            principios: { antes: ['Paracetamol 500 mg'], despues: ['Paracetamol 650 mg'] },
+            [`presentación ${caja.nombre}: precio`]: { antes: 20000, despues: 25000 },
+            [`presentación ${caja.nombre}: precioLista`]: { antes: null, despues: 27000 },
+            [`presentación ${caja.nombre}: codigosBarra`]: { antes: [], despues: [barras] },
+            [`presentación ${blister.nombre}: activo`]: { antes: true, despues: false },
+            [`presentación ${blister.nombre}: vendible`]: { antes: true, despues: false },
+            // Con el nombre que tenía: es como la busca quien revisa.
+            [`presentación ${unidad.nombre}: nombre`]: { antes: 'Unidad', despues: 'Comprimido' },
+            'presentación Sobre x 2': {
+                antes: null,
+                despues: {
+                    nombre: 'Sobre x 2', factor: 2, precio: 2100, precioLista: null, codigoItem: `${a.sku}-SB2`, unidadMedidaSifen: 77,
+                    esBase: false, vendible: true, activo: true, codigosBarra: [],
+                },
+            },
+        },
+    })
+})
+
+test('I-CAT-02: guardar un artículo sin tocar nada no inventa cambios; una edición rechazada no deja rastro', async () => {
+    const admin = await crearUsuarioConRol('administrador')
+    const datos = datosArticulo({ ivaTipo: 4, ivaTasa: 10, ivaBase: 30, requiereCadenaFrio: true, temperaturaMin: 2, temperaturaMax: 8.5 })
+    const a = await crearArticulo(datos, admin.id)
+    await editarArticulo(a.id, { ...datos, presentaciones: datos.presentaciones.map((p, i) => ({ ...p, id: a.presentaciones[i].id })) }, admin.id)
+    assert.deepEqual(await ultimaEdicion(a.id), { sku: a.sku, cambios: {} })
+
+    const otro = await crearArticulo(datosArticulo(), admin.id)
+    await assert.rejects(() => editarArticulo(otro.id, datosArticulo({ sku: a.sku }), admin.id), esCodigo('CONFLICTO'))
+    assert.equal(await ultimaEdicion(otro.id), undefined)
+})
+
 test('listarArticulos pagina y filtra', async () => {
     const admin = await crearUsuarioConRol('administrador')
     const a = await crearArticulo(datosArticulo({ nombreComercial: 'Zzzlistado Único' }), admin.id)

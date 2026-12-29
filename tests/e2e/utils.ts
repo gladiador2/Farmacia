@@ -29,7 +29,8 @@ export function usuario(clave: ClaveE2E): UsuarioE2E {
 }
 
 /**
- * El login limita 30 intentos cada 15 min por IP (lib/auth/limite-intentos.ts), y la IP sale de X-Forwarded-For.
+ * El login limita 30 intentos cada 15 min por IP (lib/auth/limite-intentos.ts), y la IP sale de X-Forwarded-For: las
+ * pruebas hacen de proxy (SIFEN_PROXIES_CONFIABLES=1 en scripts/pos-e2e.mjs).
  * Cada prueba usa su propia «IP» para que la corrida completa no choque con ese límite ni una prueba con otra.
  */
 function ipDePrueba(info: TestInfo, sufijo = ''): string {
@@ -167,6 +168,31 @@ export async function crearArticulo(a: ArticuloNuevo): Promise<ArticuloCreado> {
     }
 }
 
+/** Contraste WCAG entre el texto de un elemento y el fondo que tiene detrás, con los colores que pinta el navegador. */
+export async function contraste(l: Locator): Promise<number> {
+    return l.evaluate((el) => {
+        const lienzo = document.createElement('canvas').getContext('2d', { willReadFrequently: true })
+        if (!lienzo) throw new Error('Sin canvas')
+        const rgba = (color: string): number[] => {
+            lienzo.clearRect(0, 0, 1, 1)
+            lienzo.fillStyle = color
+            lienzo.fillRect(0, 0, 1, 1)
+            return [...lienzo.getImageData(0, 0, 1, 1).data]
+        }
+        const luz = (color: number[]): number => {
+            const [r, g, b] = color.map((v) => (v / 255 <= 0.03928 ? v / 255 / 12.92 : ((v / 255 + 0.055) / 1.055) ** 2.4))
+            return 0.2126 * r + 0.7152 * g + 0.0722 * b
+        }
+        let fondo = [255, 255, 255, 255]
+        for (let n: Element | null = el; n; n = n.parentElement) {
+            const color = rgba(getComputedStyle(n).backgroundColor)
+            if (color[3] === 255) { fondo = color; break }
+        }
+        const [clara, oscura] = [luz(rgba(getComputedStyle(el).color)), luz(fondo)].sort((a, b) => b - a)
+        return (clara + 0.05) / (oscura + 0.05)
+    })
+}
+
 export async function saldoLote(loteId: number): Promise<number> {
     const [f] = await consultarBase<{ saldo: number }>('SELECT l.saldo FROM pos.lotes l WHERE l.id = $1', [loteId])
     return f.saldo
@@ -247,7 +273,7 @@ export async function abrirVenta(page: Page, id: number): Promise<Locator> {
 interface VentaApi {
     id: number
     estado: string
-    documento: { estado: string; numero: string } | null
+    documento: { estado: string; numero: string; cdc: string } | null
     items: { id: number; cantidad: number; devuelto: number; numeroLote: string }[]
 }
 

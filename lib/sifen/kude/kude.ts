@@ -11,7 +11,7 @@ import { generateKuDE } from './kudeGenerador.ts';
 export type FormatoKude = 'A4' | 'Ticket';
 
 // El generador (con @ts-nocheck) infiere logoPath como null: se declara su firma real.
-const generar = generateKuDE as (xml: string, salida: string, logo: string | null, formato: FormatoKude) => Promise<string>;
+const generar = generateKuDE as (xml: string, salida: string, logo: string | null, formato: FormatoKude, marca: string | null) => Promise<string>;
 
 async function existe(ruta: string): Promise<boolean> {
   try {
@@ -39,14 +39,15 @@ async function rutaDelLogo(): Promise<string | null> {
   return destino;
 }
 
-export async function generarKude(xmlFirmado: string, formato: FormatoKude): Promise<Buffer> {
+// ADAPTADO para farmacia: `marca` avisa en el PDF que el documento ya no vale (p. ej. «ANULADA»).
+export async function generarKude(xmlFirmado: string, formato: FormatoKude, marca: string | null = null): Promise<Buffer> {
   // No se usa asegurarDirectorios(): vaciaría DIR_TEMP y pisaría otros KUDE en curso.
   await fs.mkdir(DIR_TEMP, { recursive: true });
   await fs.mkdir(DIR_CACHE, { recursive: true });
   const rutaPdf = path.join(DIR_TEMP, `kude-${randomUUID()}.pdf`);
   try {
     const rutaLogo = await rutaDelLogo();
-    await generar(xmlFirmado, rutaPdf, rutaLogo, formato);
+    await generar(xmlFirmado, rutaPdf, rutaLogo, formato, marca);
     return await fs.readFile(rutaPdf);
   } catch (e) {
     logger.error('No se pudo generar el KUDE', { error: e instanceof Error ? e.message : String(e) });

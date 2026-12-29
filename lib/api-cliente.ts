@@ -20,6 +20,16 @@ export class ErrorApiPos extends Error {
     }
 }
 
+/**
+ * La API contestó con su error: se sabe qué pasó con el pedido. Si no (se cortó la conexión, contestó un intermediario
+ * con 502 o 504, llegó media respuesta), puede que el servidor lo haya hecho igual: se reintenta con la misma clave.
+ */
+export function respondio(e: unknown): e is ErrorApiPos {
+    return e instanceof ErrorApiPos && e.codigo !== SIN_RESPUESTA
+}
+
+const SIN_RESPUESTA = 'SIN_RESPUESTA'
+
 type Envoltorio<T> = { ok: true; data: T } | { ok: false; error: { codigo: string; mensaje: string; detalles?: unknown[] } }
 
 // Rutas donde un 401 puede ser CREDENCIALES_INVALIDAS: una clave mal escrita (la propia en el login o al cambiarla,
@@ -55,7 +65,7 @@ export async function llamarApi<T>(metodo: 'GET' | 'POST' | 'PUT' | 'DELETE', ru
     try {
         json = (await respuesta.json()) as Envoltorio<T>
     } catch {
-        throw new ErrorApiPos('INTERNO', `Respuesta inesperada del servidor (HTTP ${respuesta.status})`, respuesta.status)
+        throw new ErrorApiPos(SIN_RESPUESTA, `Respuesta inesperada del servidor (HTTP ${respuesta.status})`, respuesta.status)
     }
     if (!json.ok) {
         if (respuesta.status === 401 && pideClave(ruta) && CODIGOS_SESION.has(json.error.codigo) && typeof window !== 'undefined') avisarSesionTerminada(json.error.codigo)

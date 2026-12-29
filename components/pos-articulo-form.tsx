@@ -17,6 +17,8 @@ interface PresentacionBorrador {
   esBase: boolean
   vendible: boolean
   codigosBarra: string
+  /** No se edita acá, pero se manda igual: si falta, el servidor pone la predeterminada (77). */
+  unidadMedidaSifen?: number
 }
 
 interface Borrador {
@@ -38,6 +40,9 @@ interface Borrador {
   ivaBase: string
   stockMinimo: number
   activo: boolean
+  /** Tampoco se editan acá: van como estaban. */
+  color?: string
+  icono?: string
   principios: { nombre: string; concentracion: string }[]
   presentaciones: PresentacionBorrador[]
 }
@@ -66,10 +71,11 @@ function desdeArticulo(a: ArticuloCatalogo | null): Borrador {
     maxUnidadesPorReceta: a.maxUnidadesPorReceta?.toString() ?? '', requiereCadenaFrio: a.requiereCadenaFrio,
     temperaturaMin: a.temperaturaMin?.toString() ?? '', temperaturaMax: a.temperaturaMax?.toString() ?? '',
     ivaTipo: a.ivaTipo, ivaTasa: a.ivaTasa, ivaBase: a.ivaTipo === 4 ? String(a.ivaBase) : '', stockMinimo: a.stockMinimo, activo: a.activo,
+    color: a.color, icono: a.icono,
     principios: a.principios.map((p) => ({ nombre: p.nombre, concentracion: p.concentracion ?? '' })),
     presentaciones: a.presentaciones.filter((p) => p.activo).map((p) => ({
       id: p.id, nombre: p.nombre, factor: p.factor, precio: p.precio, precioLista: p.precioLista?.toString() ?? '', codigoItem: p.codigoItem, esBase: p.esBase, vendible: p.vendible,
-      codigosBarra: p.codigosBarra.join(', '),
+      codigosBarra: p.codigosBarra.join(', '), unidadMedidaSifen: p.unidadMedidaSifen,
     })),
   }
 }
@@ -83,11 +89,11 @@ function aEntrada(b: Borrador): Record<string, unknown> {
     maxUnidadesPorReceta: numeroONulo(b.maxUnidadesPorReceta), requiereCadenaFrio: b.requiereCadenaFrio,
     temperaturaMin: b.requiereCadenaFrio ? numeroONulo(b.temperaturaMin) : null, temperaturaMax: b.requiereCadenaFrio ? numeroONulo(b.temperaturaMax) : null,
     ivaTipo: b.ivaTipo, ivaTasa: b.ivaTipo === 2 || b.ivaTipo === 3 ? 0 : b.ivaTasa, ivaBase: b.ivaTipo === 4 ? Number(b.ivaBase) : undefined,
-    stockMinimo: b.stockMinimo, activo: b.activo,
+    stockMinimo: b.stockMinimo, activo: b.activo, color: b.color, icono: b.icono,
     principios: b.principios.filter((p) => p.nombre.trim() !== ''),
     presentaciones: b.presentaciones.map((p) => ({
       id: p.id, nombre: p.nombre, factor: p.factor, precio: p.precio, precioLista: numeroONulo(p.precioLista), codigoItem: p.codigoItem || `${b.sku}-${p.nombre.replace(/[^A-Za-z0-9]/g, '').slice(0, 8).toUpperCase()}`,
-      esBase: p.esBase, vendible: p.vendible, codigosBarra: p.codigosBarra.split(/[\s,;]+/).filter(Boolean),
+      esBase: p.esBase, vendible: p.vendible, codigosBarra: p.codigosBarra.split(/[\s,;]+/).filter(Boolean), unidadMedidaSifen: p.unidadMedidaSifen,
     })),
   }
 }

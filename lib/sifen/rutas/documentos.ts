@@ -128,7 +128,8 @@ rutasDocumentos.get('/documentos/:id/kude', ver, validarConsulta(esquemaKude), a
     doc, { notasCreditoActivas: 0, eventoPendiente: false, correoConfigurado: false }, new Date(),
   ).descargarKude;
   if (!permiso.permitido) throw new ErrorApi('ESTADO_NO_PERMITE', permiso.motivo ?? 'El documento no tiene KUDE');
-  const pdf = await generarKude(doc.xmlFirmado, q.formato ?? await leerConfig('kude.formato'));
+  // ADAPTADO para farmacia: el KUDE de un documento cancelado lo dice.
+  const pdf = await generarKude(doc.xmlFirmado, q.formato ?? await leerConfig('kude.formato'), doc.estado === 'cancelado' ? 'ANULADA' : null);
   res.removeHeader('Content-Security-Policy');
   res.setHeader('Content-Type', 'application/pdf');
   res.setHeader('Content-Disposition', `${q.descarga === '1' ? 'attachment' : 'inline'}; filename="kude-${doc.numeroCompleto}.pdf"`);

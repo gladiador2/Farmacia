@@ -4,6 +4,7 @@ import type { Ejecutor } from '../pos/db.ts'
 import { ErrorPos, traducirErrorPg } from '../pos/errores.ts'
 import { registrarBitacora } from '../pos/bitacora.ts'
 import type { ArticuloCatalogo, CondicionVenta, EstadoLote, LoteCatalogo, PresentacionCatalogo, PrincipioCatalogo } from '../pos-types.ts'
+import { cambiosDeArticulo } from './cambios.ts'
 import { esquemaArticulo } from './esquemas.ts'
 import type { ArticuloEntrada, ArticuloValidado } from './esquemas.ts'
 
@@ -142,18 +143,23 @@ export async function crearArticulo(datos: ArticuloEntrada, usuarioId: number): 
 export async function editarArticulo(id: number, datos: ArticuloEntrada, usuarioId: number): Promise<ArticuloCatalogo> {
     const a = validar(datos)
     try {
-        await enTransaccion(async (c) => {
+        return await enTransaccion(async (c) => {
             // Mismo orden de bloqueo que las ventas: primero el artículo.
-            const [actual] = await consultar<{ controla_lote: boolean }>('SELECT controla_lote FROM pos.articulos WHERE id = $1 FOR UPDATE', [id], c)
+            const [actual] = await consultar<{ id: number }>('SELECT id FROM pos.articulos WHERE id = $1 FOR UPDATE', [id], c)
             if (!actual) throw new ErrorPos('NO_ENCONTRADO', 'No existe el artículo')
+            const antes = await obtenerArticulo(id, c)
             const asignaciones = COLUMNAS.split(',').map((col, i) => `${col.trim()} = $${i + 2}`).join(', ')
             await c.query(`UPDATE pos.articulos SET ${asignaciones} WHERE id = $1`, [id, ...valores(a)])
             await guardarPrincipios(c, id, a.principios)
             await guardarPresentaciones(c, id, a.presentaciones)
             if (!a.controlaLote) await asegurarLoteGenerico(c, id)
-            await registrarBitacora(c, { accion: 'articulo.editar', exito: true, usuarioId, entidad: 'articulo', entidadId: String(id), detalle: { sku: a.sku } })
+            const despues = await obtenerArticulo(id, c)
+            await registrarBitacora(c, {
+                accion: 'articulo.editar', exito: true, usuarioId, entidad: 'articulo', entidadId: String(id),
+                detalle: { sku: a.sku, cambios: cambiosDeArticulo(antes, despues) },
+            })
+            return despues
         })
-        return obtenerArticulo(id)
     } catch (e) {
         return traducir(e)
     }

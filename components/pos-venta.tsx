@@ -3,27 +3,32 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent as EventoTeclado } from 'react'
 import { AlertTriangle, Barcode, Check, CreditCard, FileText, Minus, Plus, Printer, Search, ShieldCheck, ShoppingBag, Snowflake, X } from 'lucide-react'
 import { money } from '@/lib/format'
-import { ErrorApiPos, llamarApi } from '@/lib/api-cliente'
+import { ErrorApiPos, llamarApi, respondio } from '@/lib/api-cliente'
 import type { AutorizacionCreada, ContextoAutorizacion, PermisoAutorizable } from '@/lib/auth/autorizaciones'
 import type { Listado } from '@/lib/catalogo/articulos'
 import type { ResultadoBusqueda } from '@/lib/catalogo/busqueda'
+import { CODIGO_BARRAS } from '@/lib/catalogo/codigo-barras'
 import type { ConfigTicket } from '@/lib/comprobantes/plantillas'
 import type { Renglon } from '@/lib/comprobantes/ticket'
 import { textoIva } from '@/lib/comprobantes/impuestos'
 import type { ContextoFefo } from '@/lib/farmacia/fefo'
 import { hoyParaguay } from '@/lib/pos/fechas'
+import { uuidNuevo } from '@/lib/pos/uuid'
 import type { ArticuloCatalogo, PosMode, ResultadoVenta } from '@/lib/pos-types'
 import {
   agregarPresentacion, aplicarDescuento, aplicarLote, articulosConReceta, cambiarCantidad, elegirLote, factorDe, itemsPedido, liquidacionCarrito,
   descuentoListaLinea, descuentoMaximo, descuentosCarrito, precioListaLinea, presentacionDe, refrescarArticulos, totalCarrito, totalLinea,
 } from '@/lib/ventas/carrito'
 import type { LineaCarrito } from '@/lib/ventas/carrito'
+import { clienteDelCobro } from '@/lib/ventas/cliente-cobro'
+import type { ClienteCobro, DatosCliente } from '@/lib/ventas/cliente-cobro'
 import type { PagoPedido, PedidoVentaEntrada, RecetaPedido } from '@/lib/ventas/esquemas'
 import PosAutorizacionDialog from './pos-autorizacion-dialog'
 import PosLoteCombobox from './pos-lote-combobox'
 import PosRecetaDialog from './pos-receta-dialog'
 import { useSesion } from './pos-sesion-provider'
 import PosTicketPreview from './pos-ticket-preview'
+import estilos from './pos-venta.module.css'
 import styles from './pos-workspace.module.css'
 
 interface AjustesVenta {
@@ -119,18 +124,21 @@ export default function PosVenta({ mode }: { mode: PosMode }) {
   const [lineas, setLineas] = useState<LineaCarrito[]>([])
   const [aviso, setAviso] = useState('')
   const [cobroAbierto, setCobroAbierto] = useState(false)
-  const [idempotencia, setIdempotencia] = useState<string | null>(null)
+  // La clave del cobro no cambia con el carrito: si se pierde la respuesta puede que la venta ya esté registrada, y con la
+  // misma clave el servidor dice cuál es en lugar de cobrar otra.
+  const [idempotencia, setIdempotencia] = useState(uuidNuevo)
   const [autorizaciones, setAutorizaciones] = useState<{ id: string; permiso: PermisoAutorizable; articuloIds: number[] }[]>([])
   const [receta, setReceta] = useState<RecetaPedido | null>(null)
   const [recetaAbierta, setRecetaAbierta] = useState(false)
   const [pedidoAutorizacion, setPedidoAutorizacion] = useState<PedidoAutorizacion | null>(null)
   const [medio, setMedio] = useState<MedioPago>('efectivo')
   const [entregado, setEntregado] = useState('')
-  const [cliente, setCliente] = useState<{ tipo: 'ruc' | 'ci'; documento: string; nombre: string }>({ tipo: 'ci', documento: '', nombre: '' })
+  const [cliente, setCliente] = useState<DatosCliente>({ tipo: 'ci', documento: '', nombre: '' })
   const [cobrando, setCobrando] = useState(false)
   const [errorCobro, setErrorCobro] = useState<string | null>(null)
   const [resultado, setResultado] = useState<ResultadoVenta | null>(null)
   const entrada = useRef<HTMLInputElement>(null)
+  const carrito = useRef<HTMLElement>(null)
 
   const ctx: ContextoFefo = useMemo(() => ({ hoy: hoyParaguay(), diasBloqueo: ajustes.diasBloqueo }), [ajustes.diasBloqueo])
   const total = totalCarrito(lineas)
@@ -167,9 +175,6 @@ export default function PosVenta({ mode }: { mode: PosMode }) {
 
   useEffect(() => { if (mode === 'keyboard') entrada.current?.focus() }, [mode])
 
-  // Un cambio en el carrito es otro cobro: nueva idempotencia al abrir el cobro.
-  useEffect(() => { setIdempotencia(null) }, [lineas])
-
   const agregar = useCallback((articulo: ArticuloCatalogo, presentacionId: number) => {
     setLineas((actuales) => {
       const r = agregarPresentacion(actuales, articulo, presentacionId, ctx)
@@ -178,18 +183,19 @@ export default function PosVenta({ mode }: { mode: PosMode }) {
     })
   }, [ctx, avisar])
 
-  /** Enter en el buscador: un código de barras agrega la presentación escaneada con su lote FEFO. */
+  /** Enter en el buscador: un código de barras agrega la presentación escaneada con su lote FEFO. Solo si coincide entero:
+      con un nombre, Enter no agrega nada (los resultados ya están a la vista). */
   async function alEnter(e: EventoTeclado<HTMLInputElement>) {
     if (e.key !== 'Enter') return
     const q = query.trim()
-    if (!/^\d{8,14}$/.test(q)) return
+    if (!CODIGO_BARRAS.test(q)) return
     e.preventDefault()
     try {
       const r = await llamarApi<ResultadoBusqueda>('GET', `/api/articulos/buscar?q=${encodeURIComponent(q)}`)
       if (r.coincidencia) {
         agregar(r.coincidencia.articulo, r.coincidencia.presentacionId)
         setQuery('')
-      } else avisar(`Ningún producto tiene el código ${q}`)
+      } else if (/^\d+$/.test(q)) avisar(`Ningún producto tiene el código ${q}`)
     } catch (err) { avisar(err instanceof ErrorApiPos ? err.message : 'No se pudo buscar el código.') }
   }
 
@@ -234,7 +240,6 @@ export default function PosVenta({ mode }: { mode: PosMode }) {
   const abrirCobro = useCallback(() => {
     if (lineas.length === 0) return
     if (lineas.some((l) => l.revisar)) return avisar('Revisá las líneas marcadas antes de cobrar')
-    setIdempotencia((actual) => actual ?? crypto.randomUUID())
     setEntregado(String(total))
     setErrorCobro(null)
     setCobroAbierto(true)
@@ -269,17 +274,14 @@ export default function PosVenta({ mode }: { mode: PosMode }) {
     })
   }
 
-  function armarPedido(ids: string[]): PedidoVentaEntrada {
+  function armarPedido(ids: string[], receptor: ClienteCobro['cliente']): PedidoVentaEntrada {
     const monto = total
     const pago: PagoPedido = medio === 'efectivo'
       ? { tipo: 'efectivo', monto, ...(Number(entregado) > monto ? { entregado: Math.round(Number(entregado)) } : {}) }
       : { tipo: medio, monto }
-    const doc = cliente.documento.trim()
-    const nombre = cliente.nombre.trim()
-    const conCliente = doc !== '' && nombre.length >= 4
     return {
-      idempotencia: idempotencia ?? crypto.randomUUID(),
-      ...(conCliente ? { cliente: cliente.tipo === 'ruc' ? { ruc: doc, nombre } : { documento: doc, documentoTipo: 1 as const, nombre } } : {}),
+      idempotencia,
+      ...(receptor ? { cliente: receptor } : {}),
       items: itemsPedido(lineas, (articuloId) => (receta && conReceta.some((a) => a.id === articuloId) ? receta.ref : undefined)),
       ...(receta && conReceta.length > 0 ? { recetas: [receta] } : {}),
       ...(ids.length > 0 ? { autorizaciones: ids } : {}),
@@ -288,6 +290,8 @@ export default function PosVenta({ mode }: { mode: PosMode }) {
   }
 
   async function cobrar(idsExtra: string[] = []) {
+    const receptor = clienteDelCobro(cliente)
+    if (receptor.error) { setErrorCobro(receptor.error); return }
     if (conReceta.length > 0 && !receta) { setRecetaAbierta(true); return }
     const vigentes = [...autorizaciones.map((a) => a.id), ...idsExtra]
     const tieneDispensa = tiene('farmacia.controlados.dispensar') || autorizaciones.some((a) => a.permiso === 'farmacia.controlados.dispensar' && controlados.every((id) => a.articuloIds.includes(id))) || idsExtra.length > 0
@@ -296,17 +300,17 @@ export default function PosVenta({ mode }: { mode: PosMode }) {
     setCobrando(true)
     setErrorCobro(null)
     try {
-      const r = await llamarApi<ResultadoVenta>('POST', '/api/ventas', armarPedido(vigentes))
+      const r = await llamarApi<ResultadoVenta>('POST', '/api/ventas', armarPedido(vigentes, receptor.cliente))
       setResultado(r)
       setCobroAbierto(false)
       setLineas([])
       setReceta(null)
       setAutorizaciones([])
       setCliente({ tipo: 'ci', documento: '', nombre: '' })
-      setIdempotencia(null)
+      setIdempotencia(uuidNuevo())
       setQuery('')
     } catch (e) {
-      if (!(e instanceof ErrorApiPos)) { setErrorCobro('No se pudo cobrar: revisá la conexión y reintentá (no se cobra dos veces).'); return }
+      if (!respondio(e)) { setErrorCobro('No llegó la respuesta del servidor: puede que la venta ya esté registrada. Volvé a apretar «Confirmar cobro»; si ya estaba, no se cobra otra vez.'); return }
       if (e.codigo === 'STOCK_INSUFICIENTE' || e.codigo === 'LOTE_NO_VENDIBLE') {
         await refrescarCarrito()
         setCobroAbierto(false)
@@ -321,6 +325,10 @@ export default function PosVenta({ mode }: { mode: PosMode }) {
       } else if (e.codigo === 'RECETA_REQUERIDA' || e.codigo === 'RECETA_INVALIDA') {
         setErrorCobro(e.message)
         setRecetaAbierta(true)
+      } else if (e.codigo === 'CONFLICTO' && e.detalles.some((d) => (d as { ventaId?: number }).ventaId !== undefined)) {
+        // El cobro anterior sí se registró y después cambió el pedido: lo que se cobre ahora es otra venta.
+        setIdempotencia(uuidNuevo())
+        setErrorCobro(`${e.message} Si confirmás de nuevo, se registra otra venta.`)
       } else setErrorCobro(e.message)
     } finally {
       setCobrando(false)
@@ -346,7 +354,9 @@ export default function PosVenta({ mode }: { mode: PosMode }) {
         </div>}
     </section>
 
-    <section className={`${styles.cartPanel} ${mode === 'keyboard' ? styles.keyboardCart : ''}`}>
+    {lineas.length > 0 && <button type="button" className={estilos.resumen} onClick={() => carrito.current?.scrollIntoView({ block: 'end' })}><ShoppingBag size={17} aria-hidden="true"/> <span>Ver la venta ({lineas.length})</span> <b>Gs. {money(total)}</b></button>}
+
+    <section ref={carrito} className={`${styles.cartPanel} ${estilos.carrito} ${mode === 'keyboard' ? styles.keyboardCart : ''}`}>
       <div className={styles.cartHeader}><div><h2>Venta actual</h2><span>{lineas.length} líneas</span></div><button onClick={() => { setLineas([]); setReceta(null); setAutorizaciones([]) }} disabled={!lineas.length} className={styles.clearButton}>Limpiar</button></div>
       <div className={styles.cartColumns}><span>PRODUCTO</span><span>CANT.</span><span>IMPORTE</span></div>
       <div className={styles.cartItems}>
@@ -395,27 +405,35 @@ export default function PosVenta({ mode }: { mode: PosMode }) {
     {aviso && <div role="status" className={styles.toast}><Check size={17}/>{aviso}<button onClick={() => setAviso('')} aria-label="Cerrar aviso"><X size={15}/></button></div>}
 
     {cobroAbierto && <div className={styles.modalBackdrop} role="presentation">
-      <section className={styles.paymentModal} role="dialog" aria-modal="true" aria-labelledby="cobro-titulo">
-        <div className={styles.modalHeading}><div><span className={styles.eyebrow}>FINALIZAR VENTA</span><h2 id="cobro-titulo">Cobrar venta</h2></div><button onClick={() => setCobroAbierto(false)} disabled={cobrando} aria-label="Cerrar"><X size={19}/></button></div>
-        <div className={styles.paymentTotal}><span>Total a pagar</span><b>Gs. {money(total)}</b></div>
-        <label className={styles.fieldLabel}>MEDIO DE PAGO</label>
-        <div className={styles.methodGrid}>{MEDIOS.map((m) => <button key={m.valor} type="button" className={medio === m.valor ? styles.methodActive : ''} onClick={() => setMedio(m.valor)}>{m.texto}</button>)}</div>
-        {medio === 'efectivo' && <>
-          <label className={styles.fieldLabel} htmlFor="entregado">MONTO RECIBIDO</label>
-          <input id="entregado" className={styles.receivedInput} inputMode="numeric" value={entregado} onChange={(e) => setEntregado(e.target.value.replace(/\D/g, ''))}/>
-          <div className={styles.changeRow}><span>Vuelto</span><b>Gs. {money(vuelto)}</b></div>
-          <div className={styles.numpad}>{['1', '2', '3', '4', '5', '6', '7', '8', '9', '00', '0', '⌫'].map((k) => <button key={k} type="button" onClick={() => setEntregado((x) => (k === '⌫' ? x.slice(0, -1) : `${x}${k}`))}>{k}</button>)}</div>
-        </>}
-        <label className={styles.fieldLabel}>CLIENTE (opcional: sin datos sale innominado)</label>
-        <div className={styles.formGrid}>
-          <label className={styles.cardSelectLabel}><span>Documento</span><select value={cliente.tipo} onChange={(e) => setCliente((c) => ({ ...c, tipo: e.target.value as 'ruc' | 'ci' }))}><option value="ci">Cédula</option><option value="ruc">RUC (con DV)</option></select></label>
-          <label className={styles.cardSelectLabel}><span>Número</span><input value={cliente.documento} onChange={(e) => setCliente((c) => ({ ...c, documento: e.target.value }))} placeholder={cliente.tipo === 'ruc' ? '80012345-6' : '1234567'} maxLength={20}/></label>
-          <label className={styles.cardSelectLabel}><span>Nombre o razón social</span><input value={cliente.nombre} onChange={(e) => setCliente((c) => ({ ...c, nombre: e.target.value }))} maxLength={250}/></label>
+      <section className={`${styles.paymentModal} ${estilos.cobro}`} role="dialog" aria-modal="true" aria-labelledby="cobro-titulo">
+        <div className={estilos.cobroTitulo}><div className={styles.modalHeading}><div><span className={styles.eyebrow}>FINALIZAR VENTA</span><h2 id="cobro-titulo">Cobrar venta</h2></div><button onClick={() => setCobroAbierto(false)} disabled={cobrando} aria-label="Cerrar"><X size={19}/></button></div></div>
+        <div className={estilos.cobroCuerpo}>
+          <div className={`${styles.paymentTotal} ${estilos.cobroTotal}`}><span>Total a pagar</span><b>Gs. {money(total)}</b></div>
+          <div>
+            <label className={styles.fieldLabel}>MEDIO DE PAGO</label>
+            <div className={styles.methodGrid}>{MEDIOS.map((m) => <button key={m.valor} type="button" className={medio === m.valor ? styles.methodActive : ''} onClick={() => setMedio(m.valor)}>{m.texto}</button>)}</div>
+            {medio === 'efectivo' && <>
+              <label className={styles.fieldLabel} htmlFor="entregado">MONTO RECIBIDO</label>
+              <input id="entregado" className={styles.receivedInput} inputMode="numeric" value={entregado} onChange={(e) => setEntregado(e.target.value.replace(/\D/g, ''))}/>
+              <div className={styles.changeRow}><span>Vuelto</span><b>Gs. {money(vuelto)}</b></div>
+              <div className={styles.numpad}>{['1', '2', '3', '4', '5', '6', '7', '8', '9', '00', '0', '⌫'].map((k) => <button key={k} type="button" onClick={() => setEntregado((x) => (k === '⌫' ? x.slice(0, -1) : `${x}${k}`))}>{k}</button>)}</div>
+            </>}
+          </div>
+          <div>
+            <label className={styles.fieldLabel}>CLIENTE (opcional: sin datos sale innominado)</label>
+            <div className={styles.formGrid}>
+              <label className={styles.cardSelectLabel}><span>Documento</span><select value={cliente.tipo} onChange={(e) => setCliente((c) => ({ ...c, tipo: e.target.value as 'ruc' | 'ci' }))}><option value="ci">Cédula</option><option value="ruc">RUC (con DV)</option></select></label>
+              <label className={styles.cardSelectLabel}><span>Número</span><input value={cliente.documento} onChange={(e) => setCliente((c) => ({ ...c, documento: e.target.value }))} placeholder={cliente.tipo === 'ruc' ? '80012345-6' : '1234567'} maxLength={20}/></label>
+              <label className={`${styles.cardSelectLabel} ${estilos.nombreCliente}`}><span>Nombre o razón social</span><input value={cliente.nombre} onChange={(e) => setCliente((c) => ({ ...c, nombre: e.target.value }))} maxLength={250}/></label>
+            </div>
+            {conReceta.length > 0 && <p className={styles.paymentNote}><FileText size={14}/> {receta ? `Receta N° ${receta.numero}` : 'Falta cargar la receta'} <button type="button" className={styles.rowAction} onClick={() => setRecetaAbierta(true)}>{receta ? 'Editar' : 'Cargar'}</button></p>}
+          </div>
         </div>
-        {conReceta.length > 0 && <p className={styles.paymentNote}><FileText size={14}/> {receta ? `Receta N° ${receta.numero}` : 'Falta cargar la receta'} <button type="button" className={styles.rowAction} onClick={() => setRecetaAbierta(true)}>{receta ? 'Editar' : 'Cargar'}</button></p>}
-        {errorCobro && <p className={styles.logoError} role="alert">{errorCobro}</p>}
-        <button className={styles.confirmButton} onClick={() => void cobrar()} disabled={cobrando}><Check size={18}/> {cobrando ? 'Cobrando…' : 'Confirmar cobro'}</button>
-        <p className={styles.paymentNote}><ShieldCheck size={14}/> El servidor revisa precios, lotes y recetas; si se corta la conexión, reintentar no cobra dos veces.</p>
+        <div className={estilos.cobroPie}>
+          {errorCobro && <p className={styles.logoError} role="alert">{errorCobro}</p>}
+          <button className={styles.confirmButton} onClick={() => void cobrar()} disabled={cobrando}><Check size={18}/> {cobrando ? 'Cobrando…' : 'Confirmar cobro'}</button>
+          <p className={styles.paymentNote}><ShieldCheck size={14}/> El servidor revisa precios, lotes y recetas; si se corta la conexión, reintentar no cobra dos veces.</p>
+        </div>
       </section>
     </div>}
 

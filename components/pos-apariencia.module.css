@@ -69,6 +69,11 @@
 .botonPrimario {
     border-color: var(--acento);
     background: var(--acento);
+}
+
+/* Con dos clases: `.appShell button { color: inherit }` pesa más que una sola y dejaba el texto oscuro sobre el acento. */
+.acciones .botonPrimario,
+.previa .previaBoton {
     color: var(--acento-texto);
 }
 
@@ -371,7 +376,6 @@
     border: 0;
     border-radius: var(--radio);
     background: var(--acento);
-    color: var(--acento-texto);
     font-weight: 700;
     font-size: 12.5px;
     display: inline-flex;

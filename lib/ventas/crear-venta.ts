@@ -1,5 +1,4 @@
 // Crear la venta (SPEC 3 pasos 3–15 y 5.4): una sola transacción para venta, stock, libro, autorizaciones y factura.
-import { createHash } from 'node:crypto'
 import type { PoolClient } from 'pg'
 import { consumirAutorizaciones } from '../auth/autorizaciones.ts'
 import { archivarLogoActual, plantillaVigente } from '../comprobantes/plantillas.ts'
@@ -7,13 +6,14 @@ import { registrarMovimiento } from '../inventario/movimientos.ts'
 import { registrarBitacora } from '../pos/bitacora.ts'
 import { consultar, enTransaccion } from '../pos/db.ts'
 import { ErrorPos, traducirErrorPg } from '../pos/errores.ts'
+import { bloquearClave, hashDePedido } from '../pos/idempotencia.ts'
 import type { ResultadoVenta } from '../pos-types.ts'
 import { leerConfig } from '../sifen/config/configuracion.ts'
 import { ErrorApi } from '../sifen/domain/errores.ts'
 import { despuesDeConfirmar, emitirFacturaEnTransaccion, snapshotEmisor } from '../sifen/pos-puente.ts'
 import { documentoVenta, resumenVenta } from './consultas.ts'
 import { ventaADocumentoMinimo } from './documento-sifen.ts'
-import { jsonCanonico, validarPedido } from './esquemas.ts'
+import { validarPedido } from './esquemas.ts'
 import type { PedidoVenta, RecetaPedido } from './esquemas.ts'
 import { prepararVenta } from './preparar-venta.ts'
 import type { LineaPlan, PlanVenta, SesionVenta } from './preparar-venta.ts'
@@ -21,7 +21,7 @@ import type { LineaPlan, PlanVenta, SesionVenta } from './preparar-venta.ts'
 /** sha256 del JSON canónico del pedido sin la idempotencia (para reconocer un reintento del mismo cobro). */
 export function hashPedido(p: PedidoVenta): string {
     const { idempotencia: _idempotencia, ...resto } = p
-    return createHash('sha256').update(jsonCanonico(resto), 'utf8').digest('hex')
+    return hashDePedido(resto)
 }
 
 type Escrita = { ventaId: number; documentoId: number | null; yaExistia: boolean; advertencias: string[]; esperar: number }
@@ -153,14 +153,16 @@ export async function crearVenta(datos: unknown, sesion: SesionVenta, opciones: 
     try {
         escrita = await enTransaccion(async (c) => {
             // 4. Idempotencia: un solo cobro por intento, aunque lleguen dos pedidos a la vez.
-            await c.query('SELECT pg_advisory_xact_lock(hashtextextended($1::text, 0))', [pedido.idempotencia])
+            await bloquearClave(c, pedido.idempotencia)
             const [existente] = await consultar<{ id: number; hash_pedido: string; documento_id: number | null }>(
                 'SELECT id, hash_pedido, documento_id FROM pos.ventas WHERE idempotencia = $1',
                 [pedido.idempotencia],
                 c
             )
             if (existente) {
-                if (existente.hash_pedido !== hash) throw new ErrorPos('CONFLICTO', 'Ese cobro ya se registró con otros datos; vuelva a armar la venta')
+                if (existente.hash_pedido !== hash) {
+                    throw new ErrorPos('CONFLICTO', `El cobro anterior ya quedó registrado: es la venta N° ${existente.id}, de antes de los últimos cambios. Revisala en «Ventas».`, [{ ventaId: existente.id }])
+                }
                 return { ventaId: existente.id, documentoId: existente.documento_id, yaExistia: true, advertencias: [], esperar: 0 }
             }
             const plan = await prepararVenta(c, pedido, sesion, { ahora: opciones.ahora })

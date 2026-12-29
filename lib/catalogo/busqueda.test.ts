@@ -38,6 +38,23 @@ test('búsqueda: código de barras exacto, principio sin tildes y orden (empieza
     assert.deepEqual((await buscarArticulos('%%')).articulos, [])
 })
 
+test('U-BUS-02: todo código de barras que se puede guardar se encuentra al escanearlo (con letras, corto, con guion)', async () => {
+    const admin = await crearUsuarioConRol('administrador')
+    const n = Date.now().toString().slice(-8)
+    const codigos = [`QA${n}`, `7-${n}`, n.slice(-4), n.repeat(4)]
+    const d = datosArticulo({})
+    d.presentaciones[1].codigosBarra = codigos
+    const a = await crearArticulo(d, admin.id)
+    for (const codigo of codigos) {
+        const r = await buscarArticulos(` ${codigo} `)
+        assert.equal(r.coincidencia?.presentacionId, a.presentaciones[1].id, codigo)
+    }
+    // Un nombre que además tiene forma de código sigue buscando por nombre.
+    const porNombre = await buscarArticulos(a.nombreComercial)
+    assert.equal(porNombre.coincidencia, null)
+    assert.ok(porNombre.articulos.some((x) => x.id === a.id))
+})
+
 test('alternativas con el mismo principio activo', async () => {
     const admin = await crearUsuarioConRol('administrador')
     const principio = `Principioalt${Date.now().toString(36)}`

@@ -30,12 +30,17 @@ corepack pnpm start            # dejarlo corriendo como servicio: la cola de fac
 5. **Otras PC de la red:** agregar el nombre o la IP de la PC servidor a `SIFEN_HOSTS_PERMITIDOS` en `.env` (por
    ejemplo `SIFEN_HOSTS_PERMITIDOS=192.168.1.10,farmacia-pc`) y reiniciar. Sin eso, el POS rechaza los pedidos que no
    llegan por `localhost`.
+6. **Reloj de la PC servidor:** en hora y en la zona horaria de Paraguay (Asunción). De ahí sale la hora de la firma de
+   cada factura.
+
+Al instalar una versión nueva, repetir `corepack pnpm install`, `sifen:migrar`, `pos:migrar` y `build`, y reiniciar.
 
 ## 2. Usuarios, roles y permisos
 
 Cada persona entra con su usuario y su clave. Lo que puede hacer depende de sus roles, más los permisos sueltos que el
-administrador le agregue o le quite en «Usuarios». El menú muestra solo las pantallas permitidas, y el servidor
-rechaza (403) cualquier acción sin permiso aunque alguien la intente por fuera de la pantalla.
+administrador le agregue o le quite en «Usuarios». El menú muestra solo las pantallas permitidas (en el celular, la
+barra de abajo lleva las cuatro principales y «Menú» abre todas), y el servidor rechaza (403) cualquier acción sin
+permiso aunque alguien la intente por fuera de la pantalla.
 
 | Rol | Para quién | Qué puede hacer |
 |---|---|---|
@@ -94,6 +99,9 @@ para el bloqueo del regente, no cierra la sesión del cajero.
 
 - **Ingreso** («Compras»): cada lote con su número, vencimiento, cantidad y costo. El vencimiento es el último día
   válido: si el envase dice «VTO 12/2027», se carga `31/12/2027`.
+- **Avisos al ingresar.** Antes de sumar el stock, el sistema avisa si ese comprobante del proveedor ya está cargado
+  (dice en qué ingreso, qué día y por quién) y si un lote está vencido o vence dentro de las franjas de alerta. No lo
+  impide: con «Registrar igual» se carga, y en la bitácora queda qué se confirmó.
 - **Estados de un lote:** disponible, en cuarentena, bloqueado o retirado. Solo se vende un lote **disponible, con
   saldo y no vencido**. Opcionalmente, se puede bloquear la venta N días antes del vencimiento (ajuste
   `farmacia.bloqueoVentaDiasAntesVencimiento`, sección 9).
@@ -160,13 +168,22 @@ puede aplicar descuentos manuales.
 ### Cobro
 
 Medios: efectivo (con vuelto), débito, crédito y transferencia o QR. El cliente es opcional: sin datos, la factura
-sale innominada. El servidor vuelve a validar precios, lotes, recetas y permisos; si mientras tanto otra caja vendió
-el último stock de un lote, el cobro se rechaza, el carrito se actualiza y la línea queda marcada para revisar. Si se
-corta la conexión, reintentar no cobra dos veces.
+sale innominada. Si se carga, van los dos datos, el RUC o la cédula y el nombre; con uno solo, el cobro pide el que
+falta. El servidor vuelve a validar precios, lotes, recetas y permisos; si mientras tanto otra caja vendió el último
+stock de un lote, el cobro se rechaza, el carrito se actualiza y la línea queda marcada para revisar.
+
+**Si se corta la conexión** al cobrar, puede que la venta ya esté registrada. Volver a apretar «Confirmar cobro» no
+cobra dos veces: si ya estaba, muestra esa venta. Si antes de reintentar se cambió el carrito, avisa con qué número
+quedó la anterior; recién al confirmar de nuevo se registra otra. Tampoco se duplican los ingresos de mercadería ni las
+devoluciones. Si se recarga la página, el sistema ya no puede reconocer el cobro: mirar «Ventas» antes de repetirlo.
 
 Con la factura aprobada se imprime el KuDE en PDF (o el ticket con los datos de la factura, según «Ticket y KuDE»).
 Con el ajuste «Emitir factura electrónica» apagado («Factura electrónica» > General), la venta sale con un
 comprobante interno sin valor fiscal.
+
+El tamaño del papel lo pone la impresora: en la ventana de impresión del navegador hay que elegir la impresora de
+tickets y su papel de 80 mm. En una hoja A4 el ticket sale arriba a la izquierda. Antes de atender, probarlo con «Imprimir
+prueba» en «Ticket y KuDE».
 
 ## 6. Libro de controlados
 
@@ -181,8 +198,8 @@ En «Libro de controlados» (permiso `farmacia.controlados.auditar`):
 
 ## 7. Anular y devolver
 
-Desde «Ventas» (el historial), en el detalle de cada venta. Los botones se habilitan según lo que permite cada venta,
-y si no se puede, dicen por qué.
+Desde «Ventas» (el historial), en el detalle de cada venta. Se busca por número de venta o de factura, nombre, RUC o
+cédula del cliente, o CDC. Los botones se habilitan según lo que permite cada venta, y si no se puede, dicen por qué.
 
 | Situación | Anular | Devolver |
 |---|---|---|
@@ -198,13 +215,16 @@ y si no se puede, dicen por qué.
   cliente.
 - Si la nota de crédito no se pudo emitir, la devolución queda «En curso» con un botón «Reintentar».
 - «Reimprimir ticket» saca una copia fiel: la venta se reimprime como salió, aunque después hayan cambiado la
-  plantilla, el logo, el precio o el IVA.
+  plantilla, el logo, el precio o el IVA. La única diferencia es la de una venta anulada: el ticket y el KuDE salen con
+  «ANULADA» (o «ANULACIÓN EN TRÁMITE» mientras responde SIFEN).
 
 ## 8. Bitácora
 
 En «Bitácora» (permiso `auditoria.ver`): entradas y salidas, intentos fallidos, ventas, anulaciones, devoluciones,
-autorizaciones, exportaciones del libro y cambios de usuarios, permisos y ajustes, con filtros por acción, usuario,
-fecha y «solo fallidas». No guarda claves ni datos de pacientes, y no se puede borrar.
+autorizaciones, exportaciones del libro y cambios de artículos, usuarios, permisos y ajustes, con filtros por acción,
+usuario, fecha y «solo fallidas». Al editar un artículo o un ajuste queda cada dato con el valor anterior y el nuevo
+(por ejemplo, «presentación Caja x 20: precio: 18.500 → **19.900**»). La columna IP es la dirección de la terminal. No
+guarda claves ni datos de pacientes, y no se puede borrar.
 
 ## 9. Ajustes
 

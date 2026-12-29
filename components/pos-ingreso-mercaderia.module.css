@@ -1,0 +1,43 @@
+/* Ingreso de mercadería: lo que hay que leer antes de sumar el stock (comprobante repetido, lote vencido o por vencer). */
+
+/* Solo agrupa para bloquear los controles mientras se envía: no cambia la disposición. */
+.bloque {
+    display: contents;
+}
+
+.revisar {
+    display: grid;
+    gap: 9px;
+    padding: 13px 15px;
+    border: 1px solid var(--aviso-borde);
+    border-radius: var(--radio);
+    background: var(--aviso-suave);
+    color: var(--texto);
+    font-size: 12px;
+    line-height: 1.5;
+}
+
+.revisar b {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    font-size: 13px;
+}
+
+.revisar svg {
+    flex: 0 0 auto;
+    color: var(--aviso);
+}
+
+.revisar ul {
+    display: grid;
+    gap: 4px;
+    margin: 0;
+    padding-left: 20px;
+}
+
+.acciones {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+}

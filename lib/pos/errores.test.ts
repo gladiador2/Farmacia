@@ -26,6 +26,16 @@ test('traducirErrorPg: P0002', () => {
     assert.equal(e.codigo, 'NO_ENCONTRADO')
 })
 
+test('traducirErrorPg: un dato que la base no acepta es un dato inválido, no una falla del sistema', () => {
+    for (const [codigo, dice] of [['22007', /fecha/], ['22008', /fecha/], ['22003', /número/], ['22P02', /formato/], ['22021', /caracteres/]] as const) {
+        const e = traducirErrorPg(errorPg(codigo))
+        assert.equal(e.codigo, 'VALIDACION', codigo)
+        assert.match(e.message, dice)
+    }
+    // Una división por cero también es de la clase 22, pero es un error del programa: tiene que quedar en el registro.
+    assert.equal(traducirErrorPg(errorPg('22012')).codigo, 'INTERNO')
+})
+
 test('traducirErrorPg: otro error', () => {
     assert.equal(traducirErrorPg(new Error('x')).codigo, 'INTERNO')
 })

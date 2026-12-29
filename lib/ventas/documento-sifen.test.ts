@@ -3,7 +3,8 @@ import assert from 'node:assert/strict'
 import { esquemaDocumentoMinimo } from '../sifen/domain/esquemas.ts'
 import { ventaADocumentoMinimo } from './documento-sifen.ts'
 import type { ItemParaDocumento } from './documento-sifen.ts'
-import { jsonCanonico, validarPedido } from './esquemas.ts'
+import { jsonCanonico } from '../pos/idempotencia.ts'
+import { validarPedido } from './esquemas.ts'
 
 function item(extra: Partial<ItemParaDocumento> = {}): ItemParaDocumento {
     return {

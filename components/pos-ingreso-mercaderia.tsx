@@ -1,9 +1,13 @@
 'use client'
 
-import { useState, type FormEvent } from 'react'
-import { Plus, Trash2 } from 'lucide-react'
-import { ErrorApiPos, llamarApi } from '@/lib/api-cliente'
+import { useEffect, useState, type FormEvent } from 'react'
+import { AlertTriangle, Plus, Trash2 } from 'lucide-react'
+import { ErrorApiPos, llamarApi, respondio } from '@/lib/api-cliente'
+import type { AvisoIngreso, TipoAvisoIngreso } from '@/lib/inventario/avisos-ingreso'
+import type { ResultadoIngreso } from '@/lib/inventario/movimientos'
+import { uuidNuevo } from '@/lib/pos/uuid'
 import type { ArticuloCatalogo } from '@/lib/pos-types'
+import propio from './pos-ingreso-mercaderia.module.css'
 import styles from './pos-workspace.module.css'
 
 interface Linea {
@@ -23,6 +27,14 @@ export default function PosIngresoMercaderia() {
   const [resultados, setResultados] = useState<ArticuloCatalogo[]>([])
   const [aviso, setAviso] = useState('')
   const [error, setError] = useState<string | null>(null)
+  const [errorIngreso, setErrorIngreso] = useState<string | null>(null)
+  // Una clave por ingreso: si se pierde la respuesta y se vuelve a registrar, el servidor lo reconoce y no lo suma otra vez.
+  const [clave, setClave] = useState(uuidNuevo)
+  const [enviando, setEnviando] = useState(false)
+  const [porConfirmar, setPorConfirmar] = useState<AvisoIngreso[]>([])
+
+  // Lo que se confirma son los datos que se leyeron: con cualquier cambio hay que volver a mirarlos.
+  useEffect(() => { setPorConfirmar([]) }, [proveedor, comprobante, lineas])
 
   async function buscar(e: FormEvent) {
     e.preventDefault()
@@ -46,22 +58,35 @@ export default function PosIngresoMercaderia() {
   }
   const cambiar = (i: number, c: Partial<Linea>) => setLineas((ls) => ls.map((l, j) => (j === i ? { ...l, ...c } : l)))
 
-  async function guardar(e: FormEvent) {
-    e.preventDefault()
-    setError(null)
+  async function registrar(confirmar: TipoAvisoIngreso[]) {
+    setEnviando(true)
+    setAviso('')
+    setErrorIngreso(null)
+    setPorConfirmar([])
     try {
-      const r = await llamarApi<{ ingresoId: number }>('POST', '/api/lotes', {
-        proveedor, comprobante: comprobante || null,
+      const r = await llamarApi<ResultadoIngreso>('POST', '/api/lotes', {
+        idempotencia: clave, confirmar, proveedor, comprobante: comprobante || null,
         items: lineas.map((l) => ({
           articuloId: l.articulo.id, presentacionId: l.presentacionId, cantidad: l.cantidad, costoUnitario: l.costoUnitario,
           lote: l.articulo.controlaLote ? l.lote : null, vencimiento: l.articulo.controlaLote ? l.vencimiento : null,
         })),
       })
-      setAviso(`Ingreso ${r.ingresoId} registrado.`)
+      setAviso(r.yaExistia ? `El ingreso N° ${r.ingresoId} ya estaba registrado: no se cargó otra vez.` : `Ingreso N° ${r.ingresoId} registrado.`)
       setLineas([])
       setComprobante('')
+      setClave(uuidNuevo())
     } catch (err) {
-      setError(err instanceof ErrorApiPos ? err.message : 'No se pudo registrar el ingreso.')
+      if (!respondio(err)) {
+        setErrorIngreso('No llegó la respuesta del servidor: puede que el ingreso ya esté guardado. Volvé a apretar «Registrar ingreso»; si ya estaba, no se carga otra vez.')
+      } else if (err.codigo === 'REQUIERE_CONFIRMACION') {
+        setPorConfirmar(err.detalles as AvisoIngreso[])
+      } else {
+        setErrorIngreso(err.message)
+        // El intento anterior sí se guardó y después se cambiaron los datos: lo que se registre ahora es otro ingreso.
+        if (err.codigo === 'CONFLICTO' && err.detalles.some((d) => (d as { ingresoId?: number }).ingresoId !== undefined)) setClave(uuidNuevo())
+      }
+    } finally {
+      setEnviando(false)
     }
   }
 
@@ -69,9 +94,10 @@ export default function PosIngresoMercaderia() {
     <div className={styles.sectionTitle}><div><span className={styles.eyebrow}>COMPRAS</span><h1>Ingreso de mercadería</h1><p>Cada ítem entra a un lote (nuevo o existente con el mismo vencimiento).</p></div></div>
     {aviso && <p className={styles.moduleNotice} role="status">{aviso}</p>}
     {error && <p className={styles.logoError} role="alert">{error}</p>}
+    <fieldset className={propio.bloque} disabled={enviando}>
     <form className={styles.tableToolbar} onSubmit={buscar}><div className={styles.searchBox}><input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Buscar artículo o escanear código" aria-label="Buscar artículo"/></div><button className={styles.secondaryButton} type="submit">Buscar</button></form>
     {resultados.length > 0 && <ul className={styles.moduleFeatures}>{resultados.map((a) => <li key={a.id}><button type="button" className={styles.rowAction} onClick={() => { agregar(a); setResultados([]); setQ('') }}><Plus size={14}/> {a.nombreComercial} <small>{a.sku}</small></button></li>)}</ul>}
-    <form onSubmit={guardar} className={styles.productForm}>
+    <form onSubmit={(e) => { e.preventDefault(); void registrar([]) }} className={styles.productForm}>
       <div className={styles.formGrid}>
         <label>Proveedor<input required maxLength={120} value={proveedor} onChange={(e) => setProveedor(e.target.value)}/></label>
         <label>Comprobante<input maxLength={60} value={comprobante} onChange={(e) => setComprobante(e.target.value)} placeholder="001-001-0000123"/></label>
@@ -87,7 +113,13 @@ export default function PosIngresoMercaderia() {
           <td><button type="button" className={styles.removePresentation} onClick={() => setLineas((ls) => ls.filter((_, j) => j !== i))} aria-label="Quitar"><Trash2 size={14}/></button></td>
         </tr>)}</tbody></table>
         {lineas.length === 0 && <p className={styles.noProducts}>Busque artículos para agregarlos al ingreso.</p>}</div>
-      <div className={styles.formActions}><button className={styles.primarySmall} type="submit" disabled={lineas.length === 0}>Registrar ingreso</button></div>
+      {porConfirmar.length > 0 && <div className={propio.revisar}>
+        <div role="alert"><b><AlertTriangle size={16}/> Revisá antes de registrar</b><ul>{porConfirmar.map((a) => <li key={a.mensaje}>{a.mensaje}</li>)}</ul></div>
+        <div className={propio.acciones}><button type="button" className={styles.secondaryButton} onClick={() => void registrar([...new Set(porConfirmar.map((a) => a.aviso))])}>Registrar igual</button></div>
+      </div>}
+      {errorIngreso && <p className={styles.logoError} role="alert">{errorIngreso}</p>}
+      <div className={styles.formActions}><button className={styles.primarySmall} type="submit" disabled={lineas.length === 0}>{enviando ? 'Registrando…' : 'Registrar ingreso'}</button></div>
     </form>
+    </fieldset>
   </div>
 }

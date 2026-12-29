@@ -1,5 +1,6 @@
 // Recetas y dispensa (SPEC 6.3). Puro: lo usan la venta (servidor) y el diálogo de receta (navegador).
 // Las reglas deben validarse con el regente y la normativa vigente de la DNVS antes de producción (riesgo R1).
+import { esDia } from '../pos/fechas.ts'
 import type { DetalleError } from '../sifen/domain/contratos.ts'
 import type { CondicionVenta } from '../pos-types.ts'
 import { diasHasta } from './vencimientos.ts'
@@ -72,7 +73,7 @@ export function validarReceta(
     }
     if (vacio(receta.numero)) falla('numero', 'Falta el número de receta')
     if (vacio(receta.prescriptor?.nombre) || receta.prescriptor.nombre.trim().length < 3) falla('prescriptor.nombre', 'Falta el nombre del prescriptor')
-    if (/^\d{4}-\d{2}-\d{2}$/.test(receta.fechaEmision)) {
+    if (esDia(receta.fechaEmision)) {
         const antiguedad = -diasHasta(receta.fechaEmision, hoy)
         if (antiguedad < 0) falla('fechaEmision', 'La fecha de la receta es posterior a hoy')
         else if (antiguedad > validezDias) falla('fechaEmision', `La receta venció: tiene ${antiguedad} días y vale ${validezDias}`)

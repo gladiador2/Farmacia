@@ -6,6 +6,7 @@ import { bloquearArticulosYLotes, registrarMovimiento } from '../inventario/movi
 import { registrarBitacora } from '../pos/bitacora.ts'
 import { consultar, enTransaccion } from '../pos/db.ts'
 import { ErrorPos, traducirErrorPg } from '../pos/errores.ts'
+import { bloquearClave, hashDePedido } from '../pos/idempotencia.ts'
 import type { DevolucionResumen } from '../pos-types.ts'
 import { ErrorApi } from '../sifen/domain/errores.ts'
 import { esquemaClienteMinimo } from '../sifen/domain/esquemas.ts'
@@ -13,6 +14,8 @@ import { emitirNotaCredito, nominarFactura, resumenDocumento } from '../sifen/po
 
 export const esquemaDevolucion = z
     .object({
+        /** La genera la pantalla para cada devolución: repetir el mismo pedido porque se cortó la respuesta no devuelve dos veces. */
+        idempotencia: z.uuid('idempotencia debe ser un UUID').optional(),
         items: z.array(z.object({ ventaItemId: z.number().int().positive(), cantidad: z.number().int().min(1).max(10_000) }).strict()).min(1, 'Indique qué se devuelve').max(200),
         motivoSifen: z.number().int().min(1).max(8),
         motivo: z.string().trim().min(5, 'Motivo: de 5 a 500 caracteres').max(500),
@@ -20,6 +23,11 @@ export const esquemaDevolucion = z
     })
     .strict()
 export type DevolucionEntrada = z.input<typeof esquemaDevolucion>
+
+export interface ResultadoDevolucion extends DevolucionResumen {
+    /** Era un reintento con la misma clave: la devolución ya estaba registrada. */
+    yaExistia: boolean
+}
 
 function lanzar(e: unknown): never {
     if (e instanceof ErrorPos || e instanceof ErrorApi) throw e
@@ -77,10 +85,12 @@ async function emitirNc(devolucionId: number, usuarioId: number): Promise<number
         'SELECT d.referencia_sifen, d.motivo_sifen, d.motivo, v.documento_id FROM pos.devoluciones d JOIN pos.ventas v ON v.id = d.venta_id WHERE d.id = $1',
         [devolucionId]
     )
-    const items = await consultar<{ codigo: string; cantidad: number }>(
-        `SELECT vi.codigo_item AS codigo, sum(di.cantidad)::int AS cantidad
+    // Un renglón por código y precio cobrado: el mismo producto puede estar en dos líneas (dos lotes) y solo una con
+    // descuento. Sin el precio, el motor acredita el mayor de la factura.
+    const items = await consultar<{ codigo: string; precioUnitario: number; cantidad: number }>(
+        `SELECT vi.codigo_item AS codigo, vi.precio_unitario - vi.descuento AS "precioUnitario", sum(di.cantidad)::int AS cantidad
          FROM pos.devolucion_items di JOIN pos.venta_items vi ON vi.id = di.venta_item_id
-         WHERE di.devolucion_id = $1 GROUP BY vi.codigo_item ORDER BY vi.codigo_item`,
+         WHERE di.devolucion_id = $1 GROUP BY 1, 2 ORDER BY 1, 2 DESC`,
         [devolucionId]
     )
     try {
@@ -97,13 +107,27 @@ async function emitirNc(devolucionId: number, usuarioId: number): Promise<number
     }
 }
 
+/** La devolución que ya se registró con esa clave, o null. Con otros datos no es un reintento → CONFLICTO. */
+async function devolucionRegistrada(c: PoolClient, idempotencia: string, hash: string): Promise<number | null> {
+    const [previa] = await consultar<{ id: number; hash_pedido: string }>("SELECT id, hash_pedido FROM pos.devoluciones WHERE idempotencia = $1 AND estado <> 'fallida'", [idempotencia], c)
+    if (!previa) return null
+    if (previa.hash_pedido !== hash) {
+        throw new ErrorPos('CONFLICTO', `La devolución ya quedó registrada con el N° ${previa.id}, antes de los últimos cambios. Cerrá esta ventana y revisala en la venta.`, [{ devolucionId: previa.id }])
+    }
+    return previa.id
+}
+
 /** POST /api/ventas/{id}/devoluciones */
-export async function crearDevolucion(ventaId: number, datos: unknown, usuarioId: number): Promise<DevolucionResumen> {
+export async function crearDevolucion(ventaId: number, datos: unknown, usuarioId: number): Promise<ResultadoDevolucion> {
     const r = esquemaDevolucion.safeParse(datos)
     if (!r.success) throw new ErrorPos('VALIDACION', r.error.issues.map((i) => i.message).join('; '), r.error.issues.map((i) => ({ ruta: i.path.join('.'), mensaje: i.message })))
     const d = r.data
     const pedidos = new Map<number, number>()
     for (const it of d.items) pedidos.set(it.ventaItemId, (pedidos.get(it.ventaItemId) ?? 0) + it.cantidad)
+    const { idempotencia } = d
+    const hash = idempotencia
+        ? hashDePedido({ ventaId, items: [...pedidos].sort((a, b) => a[0] - b[0]), motivoSifen: d.motivoSifen, motivo: d.motivo, cliente: d.cliente })
+        : null
 
     // Antes de crear nada: SIFEN no acepta una nota de crédito a un receptor innominado.
     const [venta] = await consultar<{ documento_id: number | null }>('SELECT documento_id FROM pos.ventas WHERE id = $1', [ventaId])
@@ -120,8 +144,14 @@ export async function crearDevolucion(ventaId: number, datos: unknown, usuarioId
     }
 
     let devolucionId: number
+    let yaExistia: boolean
     try {
-        devolucionId = await enTransaccion(async (c) => {
+        ;({ devolucionId, yaExistia } = await enTransaccion(async (c) => {
+            if (idempotencia && hash) {
+                await bloquearClave(c, idempotencia)
+                const previa = await devolucionRegistrada(c, idempotencia, hash)
+                if (previa !== null) return { devolucionId: previa, yaExistia: true }
+            }
             // A: valida contra lo vendido menos lo devuelto (borradores y confirmadas) con la venta bloqueada.
             const [v] = await consultar<{ estado: string; documento_id: number | null }>('SELECT estado, documento_id FROM pos.ventas WHERE id = $1 FOR UPDATE', [ventaId], c)
             if (v.estado !== 'confirmada') throw new ErrorPos('ESTADO_NO_PERMITE', v.estado === 'anulada' ? 'La venta está anulada' : 'La venta se está anulando')
@@ -143,8 +173,8 @@ export async function crearDevolucion(ventaId: number, datos: unknown, usuarioId
                 total += (it.precio_unitario - it.descuento) * cantidad
             }
             const [nueva] = await consultar<{ id: number }>(
-                'INSERT INTO pos.devoluciones (venta_id, motivo_sifen, motivo, total, usuario_id) VALUES ($1, $2, $3, $4, $5) RETURNING id',
-                [ventaId, d.motivoSifen, d.motivo, total, usuarioId],
+                'INSERT INTO pos.devoluciones (venta_id, motivo_sifen, motivo, total, usuario_id, idempotencia, hash_pedido) VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id',
+                [ventaId, d.motivoSifen, d.motivo, total, usuarioId, idempotencia ?? null, hash],
                 c
             )
             await consultar('UPDATE pos.devoluciones SET referencia_sifen = $2 WHERE id = $1', [nueva.id, `D-${nueva.id}`], c)
@@ -155,12 +185,14 @@ export async function crearDevolucion(ventaId: number, datos: unknown, usuarioId
             await registrarBitacora(c, { accion: 'devolucion.crear', exito: true, usuarioId, entidad: 'devolucion', entidadId: String(nueva.id), detalle: { ventaId, total } })
             // Sin factura: C en la misma transacción.
             if (v.documento_id === null) await confirmar(c, nueva.id, usuarioId, null)
-            return nueva.id
-        })
+            return { devolucionId: nueva.id, yaExistia: false }
+        }))
     } catch (e) {
         return lanzar(e)
     }
-    if (venta.documento_id === null) return resumen(devolucionId)
+    // Un reintento de una devolución que quedó en curso sigue de largo: completa la nota de crédito y el stock que faltan.
+    const actual = await resumen(devolucionId)
+    if (actual.estado !== 'borrador' || venta.documento_id === null) return { ...actual, yaExistia }
     if (nominar && d.cliente) {
         try {
             await nominarFactura(venta.documento_id, d.cliente, `Nominación para la devolución D-${devolucionId}`, { usuarioId, tokenId: null })
@@ -169,7 +201,7 @@ export async function crearDevolucion(ventaId: number, datos: unknown, usuarioId
             return lanzar(e)
         }
     }
-    return completar(devolucionId, usuarioId)
+    return { ...(await completar(devolucionId, usuarioId)), yaExistia }
 }
 
 async function completar(devolucionId: number, usuarioId: number): Promise<DevolucionResumen> {

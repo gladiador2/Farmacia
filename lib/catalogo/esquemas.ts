@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { CODIGO_BARRAS } from './codigo-barras.ts'
 
 export const CONDICIONES_VENTA = ['venta_libre', 'bajo_receta', 'receta_archivada', 'controlado_psicotropico', 'controlado_estupefaciente'] as const
 export const CONDICIONES_CONTROLADAS: readonly string[] = ['controlado_psicotropico', 'controlado_estupefaciente']
@@ -18,7 +19,7 @@ export const esquemaPresentacion = z.object({
     esBase: z.boolean().default(false),
     vendible: z.boolean().default(true),
     activo: z.boolean().default(true),
-    codigosBarra: z.array(z.string().trim().regex(/^[0-9A-Za-z-]{4,32}$/, 'Código de barras inválido')).default([]),
+    codigosBarra: z.array(z.string().trim().regex(CODIGO_BARRAS, 'Código de barras inválido')).default([]),
 })
 
 export const esquemaPrincipio = z.object({

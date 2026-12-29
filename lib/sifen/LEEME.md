@@ -22,10 +22,10 @@ extensión `.ts`) y sus reglas de tipos, más estrictas que las del resto de far
 
 | Tipo | Archivos |
 |---|---|
-| Copias idénticas (salvo `.js` → `.ts` en los imports) | `completado/*` (menos `documento.ts`), `correo/*`, `domain/*` (menos `catalogos.ts` y `esquemas.ts`), `kude/kude.ts`, `nucleo/{conciliacion,contexto,emision,posproceso}.ts`, `repositorios/*`, `seguridad/cifrado.ts`, `servicios/*` (menos `sistema.ts`), `sifen/{libConfig,respuestas,semaforo}.ts`, `utils/{describirError,xml}.ts` |
-| Copias con `from 'express'` → `from '../http/express.ts'` | `rutas/{catalogos,configuracion,documentos,numeracion,plantillas,respuesta,sifen,sistema}.ts` |
+| Copias idénticas (salvo `.js` → `.ts` en los imports) | `completado/*` (menos `documento.ts`), `correo/*`, `domain/*` (menos `catalogos.ts` y `esquemas.ts`), `nucleo/{conciliacion,contexto,emision,posproceso}.ts`, `repositorios/*`, `seguridad/cifrado.ts`, `servicios/*` (menos `sistema.ts`), `sifen/{libConfig,respuestas,semaforo}.ts`, `utils/{describirError,xml}.ts` |
+| Copias con `from 'express'` → `from '../http/express.ts'` | `rutas/{catalogos,configuracion,numeracion,plantillas,respuesta,sifen,sistema}.ts` |
 | Adaptadas | ver la tabla siguiente |
-| Nuevas | `arranque.ts`, `http/express.ts`, `utils/global.ts`, `utils/interop.ts`, `pruebas/flujo-completo.test.ts`, `pruebas/configurar.ts`, `tsconfig.json` |
+| Nuevas | `arranque.ts`, `http/express.ts`, `seguridad/ip.ts`, `utils/global.ts`, `utils/interop.ts`, `pruebas/flujo-completo.test.ts`, `pruebas/configurar.ts`, `tsconfig.json` |
 | No copiadas | usuarios, sesiones, tokens de integración, auditoría por API, el asistente de consultas (SQLCoder/Ollama), la CLI y el servidor Express (`app.ts`, `servidor.ts`) |
 
 | Archivo adaptado | Cambio |
@@ -42,7 +42,8 @@ extensión `.ts`) y sus reglas de tipos, más estrictas que las del resto de far
 | `rutas/salud.ts`, `servicios/sistema.ts` | Comentarios y datos del servidor (no hay host/puerto propios ni `AUTH_MODE`) |
 | `utils/logger.ts` | Sin el registro de peticiones de Express; el logger no falla si falta la carpeta |
 | `domain/esquemas.ts`, `completado/documento.ts` | El ítem acepta `lote`, `vencimiento` (gRasMerc), `ivaTipo` e `ivaBase` (gravado parcial, exonerado) — SPEC 8.6 |
-| `kude/kudeGenerador.ts` | `turbopackIgnore` en un `path.resolve` (si no, `next build` arrastra todo el proyecto) |
+| `kude/kudeGenerador.ts` | `turbopackIgnore` en un `path.resolve` (si no, `next build` arrastra todo el proyecto). En A4, cada bloque mide sus textos antes de dibujarse (los largos se encimaban: pdfkit corta en renglones si recibe `width`, aunque lleve `lineBreak: false`) y las facturas largas siguen en otra hoja con encabezado y número. `marca` («ANULADA») en A4 y Ticket. Pruebas: `lib/comprobantes/kude.test.ts` |
+| `kude/kude.ts`, `rutas/documentos.ts` | El KUDE de un documento cancelado sale con la marca «ANULADA» |
 
 ## Piezas propias de farmacia
 
@@ -51,6 +52,9 @@ extensión `.ts`) y sus reglas de tipos, más estrictas que las del resto de far
   de Next.js en ese formato: lee el JSON (límite 2 MB, errores como body-parser) y la consulta (claves repetidas →
   arreglo).
 - **`app/api/sifen/[...ruta]/route.ts`**: entrega todo `/api/sifen/*` a `rutas/index.ts`.
+- **`seguridad/ip.ts`**: de qué dirección viene cada pedido. `anotarConexiones()` (la llama `instrumentation.ts`) agrega a
+  `X-Forwarded-For` la de quien se conectó, porque Next.js no se la da a las rutas, e `ipDePeticion()` elige la que vale.
+  También la usa el ingreso al POS (`lib/auth/rutas.ts`). Variable: `SIFEN_PROXIES_CONFIABLES` (`docs/SIFEN.md` §9).
 - **`arranque.ts`** + **`instrumentation.ts`** (raíz del proyecto): al iniciar el servidor verifican migraciones y
   parches, recuperan documentos y eventos interrumpidos y arrancan la cola, la consulta de lotes y la recuperación de
   eventos. Nunca lanzan: si algo falta, queda en el log y la ruta reintenta (como mucho cada 30 s).

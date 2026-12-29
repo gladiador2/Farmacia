@@ -7,6 +7,7 @@ import type { ConfigTicket } from '@/lib/comprobantes/plantillas'
 import type { EstadoComprobantes } from '@/lib/comprobantes/rutas'
 import { renglonesTicket, type DatosTicket } from '@/lib/comprobantes/ticket'
 import PosTicketPreview from './pos-ticket-preview'
+import estilos from './pos-comprobantes-config.module.css'
 import styles from './pos-workspace.module.css'
 
 const INTERRUPTORES: Array<[keyof ConfigTicket, string]> = [
@@ -85,7 +86,7 @@ export default function PosComprobantesConfig() {
     <div className={styles.sectionTitle}><div><span className={styles.eyebrow}>COMPROBANTES</span><h1>Ticket y KuDE</h1><p>Plantilla versión {estado.plantilla.version}. Cada cambio guarda una versión nueva: las ventas anteriores se reimprimen como salieron.</p></div></div>
     {aviso && <p className={styles.moduleNotice} role="status">{aviso}</p>}
     {error && <p className={styles.logoError} role="alert">{error}</p>}
-    <div className={styles.formGrid} style={{ alignItems: 'start' }}>
+    <div className={`${styles.formGrid} ${estilos.paneles}`} style={{ alignItems: 'start' }}>
       <form className={styles.productForm} onSubmit={(e) => { e.preventDefault(); void accion('PUT', '/api/comprobantes/plantilla', config, 'Plantilla guardada') }}>
         <label>Ancho del papel<select value={config.anchoPapel} onChange={(e) => set('anchoPapel', Number(e.target.value) === 58 ? 58 : 80)}><option value={80}>80 mm</option><option value={58}>58 mm</option></select></label>
         <label>Encabezado (hasta 4 renglones de 42 caracteres)<textarea rows={4} value={renglonesTexto(config.encabezado)} onChange={(e) => set('encabezado', deTexto(e.target.value))} placeholder="Tel., redes, horario"/></label>

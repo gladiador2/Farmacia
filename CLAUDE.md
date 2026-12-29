@@ -43,7 +43,7 @@ farmacia/
 │   ├── api-cliente.ts, sifen-api.ts  # clientes del navegador
 │   └── pos-types.ts               # Tipos del dominio del POS
 ├── db/
-│   ├── pos/                       # Migraciones del esquema pos (0001–0008) y semillas/demo.sql
+│   ├── pos/                       # Migraciones del esquema pos (0001–0009) y semillas/demo.sql
 │   └── sifen/                     # Migraciones del esquema sifen
 ├── docs/                          # FARMACIA.md (operación), SIFEN.md (facturación)
 ├── tests/e2e/                     # Specs de Playwright (playwright.config.ts en la raíz)
@@ -126,6 +126,9 @@ corepack pnpm sifen:generar-clave     # Nueva SIFEN_CLAVE_CIFRADO
 - El stock cambia solo por `pos.registrar_movimiento`; movimientos, libro, bitácora y recetas no se editan ni se borran
 - Nunca editar una migración aplicada: los cambios van en `db/pos/00NN_*.sql` nuevo
 - Bloqueos: el `FOR UPDATE` en una sentencia y lo demás en otra; orden artículos → lotes, por `id`
+- Lo que suma stock, cobra o emite lleva una clave de reintento (`idempotencia` + `hash_pedido`, `lib/pos/idempotencia.ts`):
+  la pantalla la genera con `uuidNuevo()` y la cambia solo cuando el servidor contesta qué se registró, nunca porque
+  cambiaron los datos
 
 ### Facturación electrónica (SIFEN)
 - `lib/sifen/pos-puente.ts` es el único punto de contacto entre el POS y el motor; desde la UI, `lib/sifen-api.ts`
@@ -164,7 +167,7 @@ corepack pnpm sifen:generar-clave     # Nueva SIFEN_CLAVE_CIFRADO
 
 ---
 
-**Última actualización:** 2026-12-22  
+**Última actualización:** 2026-12-29  
 **Versión del Stack:** Next.js 16.4.6, React 19, TypeScript 5.7.3
 
 ## Progreso de SPEC_TECNICO (T01–T56 hechos)
@@ -275,3 +278,48 @@ Pedido del usuario: «aun le falta mucho diseño frontend empezando por el login
   en tablet y celular → `@container (max-width: 212px)` sobre `.productCard` baja el precio a su propio renglón.
 - Pruebas: `tests/e2e/apariencia.spec.ts` (E2E-APA-01/02) y U-EST-01/02. Verificado: `tsc`, `test` 210/210,
   `test:e2e` 18/18, `build` (lo corre `capturas`).
+
+## Correcciones de la revisión QA (2026-12-29)
+
+De la revisión de la demo publicada salieron 39 fallas: 6 graves, 13 importantes y 20 menores. Pedido del usuario:
+«corrige lo importante primero la firma no importa se corregira al usar en un hosting local». Hechas 4 graves y las 13
+importantes. **No tocar** la hora de la firma (sale del reloj del servidor; en una PC en Paraguay queda bien,
+`docs/SIFEN.md` §9). **Sin decidir:** qué hacer cuando un controlado se vende otra vez con una receta ya usada
+(bloquear, o avisar y pedir la autorización del regente). Sin hacer: las menores.
+
+- **Nota de crédito:** `emitirNc` agrupa por código **y precio cobrado**; con solo el código, el motor acreditaba el
+  precio mayor cuando el mismo producto estaba en dos líneas y una llevaba descuento.
+- **Reintentos** (`db/pos/0009_reintentos.sql`, `lib/pos/idempotencia.ts`): ingresos y devoluciones usan la misma clave
+  que ya tenían las ventas. `respondio(e)` (`lib/api-cliente.ts`) separa «la API contestó un error» de «no se sabe si se
+  hizo». La misma clave con otros datos → `CONFLICTO` con el número de lo ya registrado en `detalles`. `uuidNuevo()`
+  (`lib/pos/uuid.ts`) reemplaza a `crypto.randomUUID`, que no existe en `http://` fuera de localhost (otras PC de la red).
+- **Cobro:** `lib/ventas/cliente-cobro.ts` (un RUC sin nombre se descartaba en silencio); el pie con «Confirmar cobro»
+  queda siempre a la vista (`pos-venta.module.css`). `CODIGO_BARRAS` (`lib/catalogo/codigo-barras.ts`) es una sola regla
+  para guardar, buscar y escanear.
+- **Compras:** `lib/inventario/avisos-ingreso.ts` (comprobante repetido, lote vencido o por vencer) → error
+  `REQUIERE_CONFIRMACION` (409); la pantalla repite el pedido con `confirmar: [avisos]`.
+- **Historial:** busca por número de factura, RUC o cédula y CDC. **Venta anulada:** `marcaDeAnulacion`
+  (`lib/comprobantes/ticket.ts`) en el ticket y en el KuDE.
+- **KuDE A4** (`lib/sifen/kude/kudeGenerador.ts`): los textos largos se encimaban y una factura de 40 ítems salía en 64
+  hojas. `lib/comprobantes/kude.test.ts` lee el PDF con `lib/pos/pruebas/textos-pdf.ts` y comprueba que nada se pise.
+- **Bitácora:** `articulo.editar` guarda qué cambió (`lib/catalogo/cambios.ts`) y la pantalla lo muestra
+  (`lib/pos/bitacora-texto.ts`). El formulario de productos reiniciaba el color, el icono y la unidad de medida SIFEN en
+  cada edición.
+- **Dirección IP** (`lib/sifen/seguridad/ip.ts`, `SIFEN_PROXIES_CONFIABLES`): se tomaba la primera de `X-Forwarded-For`,
+  que escribe el navegador; con eso se evitaba también el límite de intentos de ingreso.
+- **Datos inválidos:** `esDia` y `diaDeFiltro` (`lib/pos/fechas.ts`) para toda fecha que llega de afuera, y los errores
+  22xxx de PostgreSQL son `VALIDACION` (antes, 500).
+- **Estilos:** `.appShell button { font: inherit; color: inherit }` pesa más que una clase sola y dejaba texto oscuro
+  sobre el acento: un botón de color lleva dos clases. En las tablas, `td b` y `td small` son `display: block` y `small`
+  corta con «…»: dentro del renglón, `span` con clase propia.
+- **Celular:** menú completo y resumen de la venta. E2E-CEL-02 mide que ningún botón ni campo de los diálogos quede fuera
+  de la pantalla a 390 px con tamaño 125 %: las filas de botones bajan de renglón (`.modalActions`) y las grillas van con
+  `minmax(0, 1fr)`, porque `1fr` se ensancha con lo que tiene adentro.
+- **Impresión del ticket** (`components/pos-ticket-preview.tsx`): en papel de 80 mm salían 3 hojas, la primera en blanco y
+  el ticket partido. `backdrop-filter` (fondo de los diálogos) hace que un `position: absolute` de adentro se ubique
+  respecto de ese fondo, y lo escondido con `visibility: hidden` sigue ocupando papel. Ahora, al imprimir, lo que no es el
+  ticket no se dibuja (`display: none`) y sus contenedores no cuentan (`display: contents`). El tamaño del papel lo pone la
+  impresora. `tests/e2e/impresion.spec.ts` cuenta las hojas del PDF; falta probarlo con una impresora de tickets.
+- Pruebas E2E nuevas: `tests/e2e/{reintentos,venta-mostrador,historial,celular,bitacora,impresion}.spec.ts`.
+  Verificado: `tsc`, `test` 254/254, `sifen:tipos`, `sifen:prueba` 15/15, `build` y `test:e2e` 34/34.
+  `sifen:comparar-origen` no se pudo correr (BackendApp no está en esta PC).

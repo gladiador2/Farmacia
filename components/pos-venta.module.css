@@ -1,0 +1,94 @@
+/* Punto de venta: el cobro y el resumen de la venta en el celular. */
+
+/* Cobro: el detalle se desplaza y el pie (el error y «Confirmar cobro») queda siempre a la vista. */
+section.cobro {
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    padding: 0;
+}
+
+.cobroTitulo {
+    flex: 0 0 auto;
+    padding: 20px 22px 0;
+}
+
+.cobroCuerpo {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+    padding: 0 22px 16px;
+}
+
+/* Un nombre o una razón social necesita el renglón entero. */
+.cobroCuerpo .nombreCliente {
+    grid-column: 1 / -1;
+}
+
+/* Con lugar, el pago y el cliente van lado a lado: en una pantalla de 768 px de alto entra todo sin desplazarse. */
+@media (min-width: 900px) {
+    section.cobro {
+        width: min(100%, 790px);
+    }
+
+    .cobroCuerpo {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        column-gap: 28px;
+        align-items: start;
+    }
+
+    .cobroTotal {
+        grid-column: 1 / -1;
+    }
+}
+
+.cobroPie {
+    flex: 0 0 auto;
+    padding: 0 22px 14px;
+    border-top: 1px solid var(--borde);
+}
+
+.cobroPie [role='alert'] {
+    margin: 11px 0 0;
+}
+
+/* En el celular el carrito queda debajo del catálogo: cuánto va la venta se ve siempre y un toque lleva al carrito. */
+.resumen {
+    display: none;
+}
+
+@media (max-width: 650px) {
+    .resumen {
+        position: sticky;
+        bottom: 63px;
+        z-index: 3;
+        display: flex;
+        align-items: center;
+        gap: 9px;
+        min-height: 46px;
+        margin: 0 12px 6px;
+        padding: 0 14px;
+        border: 0;
+        border-radius: var(--radio);
+        background: var(--acento);
+        box-shadow: 0 6px 18px color-mix(in oklab, var(--sombra-tinte) 22%, transparent);
+    }
+
+    .resumen > * {
+        color: var(--acento-texto);
+        font-size: 13px;
+        font-weight: 700;
+    }
+
+    .resumen > b {
+        margin-left: auto;
+        font-variant-numeric: tabular-nums;
+        white-space: nowrap;
+    }
+
+    /* Al llegar desde el resumen, la barra de secciones no tapa «Cobrar». */
+    .carrito {
+        scroll-margin-bottom: 62px;
+    }
+}

@@ -1,0 +1,6 @@
+/* Ticket y KuDE: formulario y vista previa lado a lado mientras entren los 80 mm del papel; si no, uno debajo del otro. */
+@media (max-width: 800px) {
+    div.paneles {
+        grid-template-columns: minmax(0, 1fr);
+    }
+}
