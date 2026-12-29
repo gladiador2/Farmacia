@@ -15,12 +15,18 @@ export const PERMISOS_AUTORIZABLES = ['farmacia.controlados.dispensar', 'ventas.
 export type PermisoAutorizable = (typeof PERMISOS_AUTORIZABLES)[number]
 
 const id = z.number().int().positive()
-const esquemaContextoDispensa = z.object({ articuloIds: z.array(id).min(1).max(200) }).strict()
+const esquemaContextoDispensa = z
+    .object({
+        articuloIds: z.array(id).min(1).max(200),
+        /** Recetas que ya se usaron: quien autoriza lo vio en la pantalla antes de firmar. */
+        recetasRepetidas: z.array(z.string().trim().min(1).max(40)).min(1).max(50).optional(),
+    })
+    .strict()
 const esquemaContextoCambioLote = z
     .object({ lotes: z.array(z.object({ articuloId: id, loteId: id }).strict()).min(1).max(200), motivo: z.string().trim().max(200).optional() })
     .strict()
 
-export type ContextoAutorizacion = { articuloIds?: number[]; lotes?: { articuloId: number; loteId: number }[]; motivo?: string }
+export type ContextoAutorizacion = { articuloIds?: number[]; recetasRepetidas?: string[]; lotes?: { articuloId: number; loteId: number }[]; motivo?: string }
 
 export const esquemaSolicitudAutorizacion = z.discriminatedUnion('permiso', [
     z.object({ usuario: z.string().trim().min(1).max(60), clave: z.string().min(1).max(200), permiso: z.literal('farmacia.controlados.dispensar'), contexto: esquemaContextoDispensa }),
@@ -114,15 +120,19 @@ export async function cargarAutorizaciones(c: PoolClient, ids: readonly string[]
     return filas.map((f) => ({ id: f.id, permiso: f.permiso, autorizadoPor: f.autorizado_por, contexto: f.contexto, vigente: f.vigente }))
 }
 
-/** La primera autorización vigente con ese permiso cuyo contexto cubre el artículo (y el lote, en un cambio de lote). */
+/**
+ * La primera autorización vigente con ese permiso cuyo contexto cubre el artículo (y el lote, en un cambio de lote). Con
+ * una receta que ya se usó solo sirve la que la nombra: la otra se dio sin saberlo.
+ */
 export function autorizacionPara(
     lista: readonly AutorizacionCargada[],
     permiso: PermisoAutorizable,
-    uso: { articuloId: number; loteId?: number }
+    uso: { articuloId: number; loteId?: number; recetaRepetida?: string }
 ): AutorizacionCargada | null {
     for (const a of lista) {
         if (!a.vigente || a.permiso !== permiso) continue
-        if (permiso === 'farmacia.controlados.dispensar' && a.contexto.articuloIds?.includes(uso.articuloId)) return a
+        const sabeDeLaReceta = uso.recetaRepetida === undefined || a.contexto.recetasRepetidas?.includes(uso.recetaRepetida) === true
+        if (permiso === 'farmacia.controlados.dispensar' && a.contexto.articuloIds?.includes(uso.articuloId) && sabeDeLaReceta) return a
         if (permiso === 'ventas.cambiar_lote' && a.contexto.lotes?.some((l) => l.articuloId === uso.articuloId && l.loteId === uso.loteId)) return a
     }
     return null

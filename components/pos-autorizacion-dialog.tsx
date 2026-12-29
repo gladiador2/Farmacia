@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, type FormEvent } from 'react'
+import { useState, type FormEvent, type ReactNode } from 'react'
 import { ShieldCheck, X } from 'lucide-react'
 import { ErrorApiPos, llamarApi } from '@/lib/api-cliente'
 import type { AutorizacionCreada, ContextoAutorizacion, PermisoAutorizable } from '@/lib/auth/autorizaciones'
@@ -13,12 +13,14 @@ const TITULO: Record<PermisoAutorizable, string> = {
 
 /**
  * Autorización de supervisor en el mostrador (SPEC 7.5): el regente escribe SU usuario y clave. La clave no se guarda:
- * se manda una vez a POST /api/autorizaciones y se borra del estado al terminar.
+ * se manda una vez a POST /api/autorizaciones y se borra del estado al terminar. `children`: lo que tiene que leer antes
+ * de firmar.
  */
-export default function PosAutorizacionDialog({ permiso, contexto, detalle, onAutorizada, onCancelar }: {
+export default function PosAutorizacionDialog({ permiso, contexto, detalle, children, onAutorizada, onCancelar }: {
   permiso: PermisoAutorizable
   contexto: ContextoAutorizacion
   detalle?: string
+  children?: ReactNode
   onAutorizada: (a: AutorizacionCreada) => void
   onCancelar: () => void
 }) {
@@ -45,6 +47,7 @@ export default function PosAutorizacionDialog({ permiso, contexto, detalle, onAu
     <form className={styles.paymentModal} role="dialog" aria-modal="true" aria-labelledby="autorizacion-titulo" onSubmit={(e) => void enviar(e)}>
       <div className={styles.modalHeading}><div><span className={styles.eyebrow}>AUTORIZACIÓN DE SUPERVISOR</span><h2 id="autorizacion-titulo">{TITULO[permiso]}</h2></div><button type="button" onClick={onCancelar} aria-label="Cerrar"><X size={19}/></button></div>
       {detalle && <p className={styles.paymentNote}>{detalle}</p>}
+      {children}
       <label className={styles.fieldLabel} htmlFor="aut-usuario">USUARIO DEL SUPERVISOR</label>
       <input id="aut-usuario" className={styles.receivedInput} autoComplete="off" value={usuario} onChange={(e) => setUsuario(e.target.value)} required autoFocus/>
       <label className={styles.fieldLabel} htmlFor="aut-clave">CLAVE</label>

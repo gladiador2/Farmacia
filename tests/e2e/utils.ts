@@ -115,7 +115,7 @@ export interface ArticuloNuevo {
     precio: number
     /** Precio de lista (caja): mayor que `precio`. */
     precioLista?: number
-    condicionVenta?: 'venta_libre' | 'bajo_receta'
+    condicionVenta?: 'venta_libre' | 'bajo_receta' | 'controlado_psicotropico'
     lotes: LoteNuevo[]
 }
 
@@ -138,9 +138,9 @@ export async function crearArticulo(a: ArticuloNuevo): Promise<ArticuloCreado> {
     try {
         await c.query('BEGIN')
         const { rows: [art] } = await c.query<{ id: number }>(
-            `INSERT INTO pos.articulos (sku, nombre_comercial, categoria, rubro, laboratorio, unidad_base, controla_lote, condicion_venta, stock_minimo, color, icono)
-             VALUES ($1, $2, 'Pruebas E2E', 'farmacia', 'Laboratorio E2E', 'unidad', true, $3, 0, 'mint', '◈') RETURNING id`,
-            [a.sku, a.nombre, a.condicionVenta ?? 'venta_libre']
+            `INSERT INTO pos.articulos (sku, nombre_comercial, categoria, rubro, laboratorio, unidad_base, controla_lote, condicion_venta, es_controlado, stock_minimo, color, icono)
+             VALUES ($1, $2, 'Pruebas E2E', 'farmacia', 'Laboratorio E2E', 'unidad', true, $3, $4, 0, 'mint', '◈') RETURNING id`,
+            [a.sku, a.nombre, a.condicionVenta ?? 'venta_libre', a.condicionVenta === 'controlado_psicotropico']
         )
         const { rows: [pres] } = await c.query<{ id: number }>(
             `INSERT INTO pos.presentaciones (articulo_id, nombre, factor, precio, precio_lista, codigo_item, es_base, orden)
@@ -238,6 +238,14 @@ export async function abrirCobro(page: Page, cliente?: { ci: string; nombre: str
         await d.getByLabel('Nombre o razón social').fill(cliente.nombre)
     }
     return d
+}
+
+/** El próximo POST a la ruta llega al servidor y se guarda, pero su respuesta se pierde. */
+export async function perderRespuesta(page: Page, ruta: string): Promise<void> {
+    await page.route(ruta, async (r) => {
+        await r.fetch()
+        await r.abort('connectionreset')
+    }, { times: 1 })
 }
 
 /** Espera el comprobante de la venta y devuelve su número. */

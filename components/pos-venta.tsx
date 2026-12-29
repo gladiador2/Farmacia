@@ -1,6 +1,6 @@
 'use client'
 
-import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent as EventoTeclado } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent as EventoTeclado, type ReactNode } from 'react'
 import { AlertTriangle, Barcode, Check, CreditCard, FileText, Minus, Plus, Printer, Search, ShieldCheck, ShoppingBag, Snowflake, X } from 'lucide-react'
 import { money } from '@/lib/format'
 import { ErrorApiPos, llamarApi, respondio } from '@/lib/api-cliente'
@@ -12,6 +12,7 @@ import type { ConfigTicket } from '@/lib/comprobantes/plantillas'
 import type { Renglon } from '@/lib/comprobantes/ticket'
 import { textoIva } from '@/lib/comprobantes/impuestos'
 import type { ContextoFefo } from '@/lib/farmacia/fefo'
+import type { AvisoReceta } from '@/lib/farmacia/recetas-usadas'
 import { hoyParaguay } from '@/lib/pos/fechas'
 import { uuidNuevo } from '@/lib/pos/uuid'
 import type { ArticuloCatalogo, PosMode, ResultadoVenta } from '@/lib/pos-types'
@@ -26,6 +27,7 @@ import type { PagoPedido, PedidoVentaEntrada, RecetaPedido } from '@/lib/ventas/
 import PosAutorizacionDialog from './pos-autorizacion-dialog'
 import PosLoteCombobox from './pos-lote-combobox'
 import PosRecetaDialog from './pos-receta-dialog'
+import PosRevisar from './pos-revisar'
 import { useSesion } from './pos-sesion-provider'
 import PosTicketPreview from './pos-ticket-preview'
 import estilos from './pos-venta.module.css'
@@ -51,7 +53,7 @@ const MEDIOS: { valor: MedioPago; texto: string }[] = [
   { valor: 'efectivo', texto: 'Efectivo' }, { valor: 'tarjeta_debito', texto: 'Débito' }, { valor: 'tarjeta_credito', texto: 'Crédito' }, { valor: 'transferencia', texto: 'Transferencia / QR' },
 ]
 
-type PedidoAutorizacion = { permiso: PermisoAutorizable; contexto: ContextoAutorizacion; detalle: string; alAutorizar: (a: AutorizacionCreada) => void }
+type PedidoAutorizacion = { permiso: PermisoAutorizable; contexto: ContextoAutorizacion; detalle: string; recetaUsada?: AvisoReceta; alAutorizar: (a: AutorizacionCreada) => void }
 
 function aAjustes(a: Record<string, unknown>): AjustesVenta {
   const u = a['farmacia.alertasVencimientoDias']
@@ -83,6 +85,10 @@ function TarjetaArticulo({ articulo, onAgregar }: { articulo: ArticuloCatalogo; 
     </div>
     {articulo.saldoVendible <= articulo.stockMinimo && <span className={styles.stockWarning}><AlertTriangle size={12}/> {articulo.saldoVendible} {articulo.unidadBase}</span>}
   </article>
+}
+
+function RecetaUsada({ aviso, children }: { aviso: AvisoReceta; children?: ReactNode }) {
+  return <PosRevisar titulo={`La receta N° ${aviso.receta} ya se usó`} avisos={aviso.usos}>{children}</PosRevisar>
 }
 
 function ResultadoModal({ resultado, impresion, onCerrar }: { resultado: ResultadoVenta; impresion: 'kude_pdf' | 'ticket'; onCerrar: () => void }) {
@@ -130,6 +136,9 @@ export default function PosVenta({ mode }: { mode: PosMode }) {
   const [autorizaciones, setAutorizaciones] = useState<{ id: string; permiso: PermisoAutorizable; articuloIds: number[] }[]>([])
   const [receta, setReceta] = useState<RecetaPedido | null>(null)
   const [recetaAbierta, setRecetaAbierta] = useState(false)
+  // La receta de un controlado ya se usó: quien puede dispensar la acepta en el cobro; si vende otro, firma el regente.
+  const [porAceptar, setPorAceptar] = useState<AvisoReceta | null>(null)
+  const [recetaAceptada, setRecetaAceptada] = useState<string | null>(null)
   const [pedidoAutorizacion, setPedidoAutorizacion] = useState<PedidoAutorizacion | null>(null)
   const [medio, setMedio] = useState<MedioPago>('efectivo')
   const [entregado, setEntregado] = useState('')
@@ -242,6 +251,7 @@ export default function PosVenta({ mode }: { mode: PosMode }) {
     if (lineas.some((l) => l.revisar)) return avisar('Revisá las líneas marcadas antes de cobrar')
     setEntregado(String(total))
     setErrorCobro(null)
+    setPorAceptar(null)
     setCobroAbierto(true)
   }, [lineas, total, avisar])
 
@@ -261,20 +271,23 @@ export default function PosVenta({ mode }: { mode: PosMode }) {
     setLineas((actuales) => refrescarArticulos(actuales, frescos.filter((a): a is ArticuloCatalogo => a !== null), ctx))
   }
 
-  function pedirDispensa(alAutorizar: () => void) {
+  /** Con una receta que ya se usó, la firma la nombra: el regente ve en el diálogo en qué ventas. */
+  function pedirDispensa(recetaUsada?: AvisoReceta) {
     setPedidoAutorizacion({
       permiso: 'farmacia.controlados.dispensar',
-      contexto: { articuloIds: controlados },
+      contexto: { articuloIds: controlados, ...(recetaUsada ? { recetasRepetidas: [recetaUsada.receta] } : {}) },
       detalle: 'La venta tiene medicamentos controlados: el regente debe autorizar la dispensa.',
+      recetaUsada,
       alAutorizar: (a) => {
         setAutorizaciones((x) => [...x, { id: a.id, permiso: 'farmacia.controlados.dispensar', articuloIds: controlados }])
         avisar(`Dispensa autorizada por ${a.autorizadoPor}`)
-        alAutorizar()
       },
     })
   }
 
-  function armarPedido(ids: string[], receptor: ClienteCobro['cliente']): PedidoVentaEntrada {
+  function armarPedido(receptor: ClienteCobro['cliente'], aceptada: string | null): PedidoVentaEntrada {
+    // Una dispensa firmada antes de agregar otro controlado no alcanza: sin ella, el servidor pide la que los cubre a todos.
+    const vigentes = autorizaciones.filter((a) => a.permiso !== 'farmacia.controlados.dispensar' || controlados.every((id) => a.articuloIds.includes(id)))
     const monto = total
     const pago: PagoPedido = medio === 'efectivo'
       ? { tipo: 'efectivo', monto, ...(Number(entregado) > monto ? { entregado: Math.round(Number(entregado)) } : {}) }
@@ -284,28 +297,38 @@ export default function PosVenta({ mode }: { mode: PosMode }) {
       ...(receptor ? { cliente: receptor } : {}),
       items: itemsPedido(lineas, (articuloId) => (receta && conReceta.some((a) => a.id === articuloId) ? receta.ref : undefined)),
       ...(receta && conReceta.length > 0 ? { recetas: [receta] } : {}),
-      ...(ids.length > 0 ? { autorizaciones: ids } : {}),
+      ...(aceptada ? { recetasRepetidas: [aceptada] } : {}),
+      ...(vigentes.length > 0 ? { autorizaciones: vigentes.map((a) => a.id) } : {}),
       pagos: [pago],
     }
   }
 
-  async function cobrar(idsExtra: string[] = []) {
+  function vaciar() {
+    setLineas([])
+    cambiarReceta(null)
+    setAutorizaciones([])
+  }
+
+  /** Lo que se aceptó era de la receta anterior. */
+  function cambiarReceta(r: RecetaPedido | null) {
+    setReceta(r)
+    setPorAceptar(null)
+    setRecetaAceptada(null)
+  }
+
+  async function cobrar(aceptada = recetaAceptada) {
     const receptor = clienteDelCobro(cliente)
     if (receptor.error) { setErrorCobro(receptor.error); return }
     if (conReceta.length > 0 && !receta) { setRecetaAbierta(true); return }
-    const vigentes = [...autorizaciones.map((a) => a.id), ...idsExtra]
-    const tieneDispensa = tiene('farmacia.controlados.dispensar') || autorizaciones.some((a) => a.permiso === 'farmacia.controlados.dispensar' && controlados.every((id) => a.articuloIds.includes(id))) || idsExtra.length > 0
-    if (controlados.length > 0 && !tieneDispensa) { pedirDispensa(() => {}); return }
     if (medio === 'efectivo' && entregado !== '' && Number(entregado) < total) { setErrorCobro('Lo entregado no cubre el total'); return }
     setCobrando(true)
     setErrorCobro(null)
+    setPorAceptar(null)
     try {
-      const r = await llamarApi<ResultadoVenta>('POST', '/api/ventas', armarPedido(vigentes, receptor.cliente))
+      const r = await llamarApi<ResultadoVenta>('POST', '/api/ventas', armarPedido(receptor.cliente, aceptada))
       setResultado(r)
       setCobroAbierto(false)
-      setLineas([])
-      setReceta(null)
-      setAutorizaciones([])
+      vaciar()
       setCliente({ tipo: 'ci', documento: '', nombre: '' })
       setIdempotencia(uuidNuevo())
       setQuery('')
@@ -315,10 +338,12 @@ export default function PosVenta({ mode }: { mode: PosMode }) {
         await refrescarCarrito()
         setCobroAbierto(false)
         avisar(`${e.message}. Se actualizaron los lotes: revisá el carrito.`)
+      } else if (e.codigo === 'REQUIERE_CONFIRMACION') {
+        setPorAceptar(e.detalles[0] as AvisoReceta)
       } else if (e.codigo === 'REQUIERE_AUTORIZACION') {
-        const permiso = (e.detalles[0] as { permiso?: PermisoAutorizable } | undefined)?.permiso
-        if (permiso === 'farmacia.controlados.dispensar') pedirDispensa(() => {})
-        setErrorCobro(e.message)
+        const falta = e.detalles[0] as { permiso: PermisoAutorizable } & Partial<AvisoReceta>
+        if (falta.permiso !== 'farmacia.controlados.dispensar') setErrorCobro(e.message)
+        else pedirDispensa(falta.receta && falta.usos ? { receta: falta.receta, usos: falta.usos } : undefined)
       } else if (e.codigo === 'AUTORIZACION_INVALIDA') {
         setAutorizaciones([])
         setErrorCobro(`${e.message}. Pedí la autorización de nuevo.`)
@@ -357,7 +382,7 @@ export default function PosVenta({ mode }: { mode: PosMode }) {
     {lineas.length > 0 && <button type="button" className={estilos.resumen} onClick={() => carrito.current?.scrollIntoView({ block: 'end' })}><ShoppingBag size={17} aria-hidden="true"/> <span>Ver la venta ({lineas.length})</span> <b>Gs. {money(total)}</b></button>}
 
     <section ref={carrito} className={`${styles.cartPanel} ${estilos.carrito} ${mode === 'keyboard' ? styles.keyboardCart : ''}`}>
-      <div className={styles.cartHeader}><div><h2>Venta actual</h2><span>{lineas.length} líneas</span></div><button onClick={() => { setLineas([]); setReceta(null); setAutorizaciones([]) }} disabled={!lineas.length} className={styles.clearButton}>Limpiar</button></div>
+      <div className={styles.cartHeader}><div><h2>Venta actual</h2><span>{lineas.length} líneas</span></div><button onClick={vaciar} disabled={!lineas.length} className={styles.clearButton}>Limpiar</button></div>
       <div className={styles.cartColumns}><span>PRODUCTO</span><span>CANT.</span><span>IMPORTE</span></div>
       <div className={styles.cartItems}>
         {lineas.length === 0 ? <div className={styles.emptyCart}><div><ShoppingBag size={22}/></div><b>Tu venta comienza aquí</b><span>Buscá o escaneá un producto para agregarlo</span></div>
@@ -431,16 +456,21 @@ export default function PosVenta({ mode }: { mode: PosMode }) {
         </div>
         <div className={estilos.cobroPie}>
           {errorCobro && <p className={styles.logoError} role="alert">{errorCobro}</p>}
-          <button className={styles.confirmButton} onClick={() => void cobrar()} disabled={cobrando}><Check size={18}/> {cobrando ? 'Cobrando…' : 'Confirmar cobro'}</button>
+          {porAceptar && <RecetaUsada aviso={porAceptar}>
+            <button type="button" className={styles.secondaryButton} onClick={() => { setRecetaAceptada(porAceptar.receta); void cobrar(porAceptar.receta) }}>Autorizar y cobrar</button>
+          </RecetaUsada>}
+          <button className={styles.confirmButton} onClick={() => void cobrar()} disabled={cobrando || porAceptar !== null}><Check size={18}/> {cobrando ? 'Cobrando…' : 'Confirmar cobro'}</button>
           <p className={styles.paymentNote}><ShieldCheck size={14}/> El servidor revisa precios, lotes y recetas; si se corta la conexión, reintentar no cobra dos veces.</p>
         </div>
       </section>
     </div>}
 
     {recetaAbierta && <PosRecetaDialog articulos={conReceta} hoy={ctx.hoy} validezDias={ajustes.recetaValidezDias} inicial={receta}
-      onGuardar={(r) => { setReceta(r); setRecetaAbierta(false); setErrorCobro(null) }} onCancelar={() => setRecetaAbierta(false)}/>}
+      onGuardar={(r) => { cambiarReceta(r); setRecetaAbierta(false); setErrorCobro(null) }} onCancelar={() => setRecetaAbierta(false)}/>}
     {pedidoAutorizacion && <PosAutorizacionDialog permiso={pedidoAutorizacion.permiso} contexto={pedidoAutorizacion.contexto} detalle={pedidoAutorizacion.detalle}
-      onAutorizada={(a) => { const p = pedidoAutorizacion; setPedidoAutorizacion(null); p.alAutorizar(a) }} onCancelar={() => setPedidoAutorizacion(null)}/>}
+      onAutorizada={(a) => { const p = pedidoAutorizacion; setPedidoAutorizacion(null); p.alAutorizar(a) }} onCancelar={() => setPedidoAutorizacion(null)}>
+      {pedidoAutorizacion.recetaUsada && <RecetaUsada aviso={pedidoAutorizacion.recetaUsada}/>}
+    </PosAutorizacionDialog>}
     {resultado && <ResultadoModal resultado={resultado} impresion={ajustes.impresionFactura} onCerrar={() => { setResultado(null); entrada.current?.focus() }}/>}
   </div>
 }

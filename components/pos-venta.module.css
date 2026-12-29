@@ -49,8 +49,18 @@ section.cobro {
     border-top: 1px solid var(--borde);
 }
 
-.cobroPie [role='alert'] {
+.cobroPie > p[role='alert'] {
     margin: 11px 0 0;
+}
+
+.cobroPie > div {
+    margin-top: 14px;
+}
+
+/* Con muchas ventas anteriores se desplaza la lista: los botones no salen de la pantalla. */
+.cobroPie > div ul {
+    max-height: calc(var(--alto-ventana) * 0.25);
+    overflow-y: auto;
 }
 
 /* En el celular el carrito queda debajo del catálogo: cuánto va la venta se ve siempre y un toque lleva al carrito. */

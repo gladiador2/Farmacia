@@ -142,6 +142,9 @@ async function escribirVenta(c: PoolClient, pedido: PedidoVenta, hash: string, p
         entidadId: String(ventaId),
         detalle: { total: plan.total, items: plan.lineas.length, documentoId, autorizaciones: plan.autorizacionesUsadas.length },
     })
+    for (const { autorizo, ...detalle } of plan.recetasRepetidas) {
+        await registrarBitacora(c, { accion: 'receta.repetida', exito: true, usuarioId: autorizo, entidad: 'venta', entidadId: String(ventaId), detalle })
+    }
     return { ventaId, documentoId, advertencias }
 }
 

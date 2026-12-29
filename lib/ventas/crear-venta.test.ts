@@ -277,7 +277,7 @@ test('I-VEN-07: si falla la factura se revierte todo: saldo, kardex, libro, auto
     try {
         const hoy = hoyParaguay()
         await assert.rejects(
-            crearVenta(pedido([{ presentacionId: presentacion(articulo, 20), cantidad: 1, loteId, recetaRef: 'r1' }], 20000, { recetas: [{ ...RECETA_CONTROLADA, fechaEmision: hoy }], autorizaciones: [aut.id] }), await sesion(cajero)),
+            crearVenta(pedido([{ presentacionId: presentacion(articulo, 20), cantidad: 1, loteId, recetaRef: 'r1' }], 20000, { recetas: [{ ...RECETA_CONTROLADA, numero: 'RX-007', fechaEmision: hoy }], autorizaciones: [aut.id] }), await sesion(cajero)),
             esCodigo('CONFIGURACION_INCOMPLETA')
         )
     } finally {

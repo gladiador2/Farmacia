@@ -80,8 +80,8 @@ Código que lo declara explícitamente: "No hay persistencia ni base de datos", 
   (`corepack pnpm pos:datos-prueba`): SIFEN simulado con la empresa de prueba (RUC 80069563-1), usuarios `admin` y
   `demo_regente`, `demo_cajero`, `demo_auxiliar`, `demo_auditor` (clave temporal) y la semilla demo (6 artículos,
   11 lotes). Lo que se registra ahí no se borra: para la operación real hay que recrear la base.
-- `0009_reintentos.sql` (2026-12-29) hay que aplicarla con `corepack pnpm pos:migrar` en cada base antes de usar el
-  código nuevo, también en la de Neon.
+- `0009_reintentos.sql` y `0010_recetas_usadas.sql` (2026-12-29) hay que aplicarlas con `corepack pnpm pos:migrar` en
+  cada base antes de usar el código nuevo, también en la de Neon.
 - **Regla:** solo tocar la base principal `farmacia` y, para pruebas, bases temporales `*_test`. Los corredores de
   pruebas (`test`, `test:e2e`, `sifen:prueba`) las crean desde `template0` y las borran al terminar.
 - No tocar las demás bases de datos (p. ej., `karu_db`, `backend`, etc.).

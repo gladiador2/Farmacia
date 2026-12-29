@@ -81,6 +81,8 @@ export const esquemaPedidoVenta = z
         cliente: esquemaClienteMinimo.optional(),
         items: z.array(esquemaItemPedido).min(1, 'La venta no tiene ítems').max(200),
         recetas: z.array(esquemaRecetaPedido).max(50).optional(),
+        /** Números de recetas ya usadas que quien vende vio y acepta. Solo vale si puede dispensar controlados. */
+        recetasRepetidas: z.array(z.string().trim().min(1).max(40)).max(50).optional(),
         autorizaciones: z.array(z.uuid()).max(20).optional(),
         pagos: z.array(esquemaPagoPedido).min(1, 'Indique al menos un pago').max(10),
     })

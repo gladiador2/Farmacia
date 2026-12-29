@@ -3,17 +3,9 @@
 // confirma antes de sumar el stock.
 import type { Page } from '@playwright/test'
 import {
-    abrirCobro, abrirVenta, agregar, apiComo, cerrarResultado, cobrar, consultarBase, crearArticulo, datoDe, dialogoResultado, entrar, expect, idLote, menu, saldoLote,
-    test, ventaRegistrada,
+    abrirCobro, abrirVenta, agregar, apiComo, cerrarResultado, cobrar, consultarBase, crearArticulo, datoDe, dialogoResultado, entrar, expect, idLote, menu, perderRespuesta,
+    saldoLote, test, ventaRegistrada,
 } from './utils.ts'
-
-/** El próximo POST a la ruta llega al servidor y se guarda, pero su respuesta se pierde. */
-async function perderRespuesta(page: Page, ruta: string): Promise<void> {
-    await page.route(ruta, async (r) => {
-        await r.fetch()
-        await r.abort('connectionreset')
-    }, { times: 1 })
-}
 
 const dentroDe = (dias: number) => new Date(Date.now() + dias * 86_400_000).toLocaleDateString('sv-SE', { timeZone: 'America/Asuncion' })
 

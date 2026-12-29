@@ -7,6 +7,8 @@ import { liquidar } from '../comprobantes/impuestos.ts'
 import type { Liquidacion } from '../comprobantes/impuestos.ts'
 import { esCambioDeLote, motivoNoVendible } from '../farmacia/fefo.ts'
 import type { ContextoFefo, EstadoLote, LoteFefo } from '../farmacia/fefo.ts'
+import { recetaUsada, textoRecetaUsada } from '../farmacia/recetas-usadas.ts'
+import type { AvisoReceta, RecetaUsada } from '../farmacia/recetas-usadas.ts'
 import { REGLAS_RECETA, validarReceta } from '../farmacia/recetas.ts'
 import type { RecetaEntrada } from '../farmacia/recetas.ts'
 import { leerAjustes } from '../pos/ajustes.ts'
@@ -72,6 +74,8 @@ export interface PlanVenta {
     lineas: LineaPlan[]
     /** Solo las recetas que usa alguna línea. */
     recetas: RecetaPedido[]
+    /** Recetas de controlados que ya se habían usado, con quién lo autorizó (para la bitácora). */
+    recetasRepetidas: { receta: string; ventasAnteriores: number[]; autorizo: number }[]
     total: number
     descuentoTotal: number
     liquidacion: Liquidacion
@@ -309,10 +313,29 @@ export async function prepararVenta(c: PoolClient, pedido: PedidoVenta, sesion: 
         })
         if (errores.length > 0) throw new ErrorPos('RECETA_INVALIDA', `Ítem ${l.linea}: ${errores.map((e) => e.mensaje).join('; ')}`, errores)
     }
-    if (!sesion.permisos.has('farmacia.controlados.dispensar')) {
-        for (const l of lineas) {
-            if (!REGLAS_RECETA[l.condicionVenta].permisoDispensa) continue
-            const a = autorizacionPara(autorizaciones, 'farmacia.controlados.dispensar', { articuloId: l.articuloId })
+    // Una receta que ya se usó no bloquea la venta, pero el regente tiene que saberlo: lo acepta si vende (o quien tenga
+    // su permiso), y si vende otro, firma una autorización que la nombra.
+    const controladas = lineas.filter((l) => REGLAS_RECETA[l.condicionVenta].permisoDispensa)
+    const repetidas = new Map<string, RecetaUsada>()
+    for (const ref of new Set(controladas.map((l) => l.recetaRef as string))) {
+        const r = await recetaUsada(c, aRecetaEntrada(recetasPorRef.get(ref) as RecetaPedido))
+        if (r) repetidas.set(ref, r)
+    }
+    const avisos: AvisoReceta[] = [...repetidas.values()].map((r) => ({ receta: r.receta, usos: r.usos }))
+    const textoRepetidas = [...repetidas.values()].map(textoRecetaUsada).join(' ')
+    if (sesion.permisos.has('farmacia.controlados.dispensar')) {
+        const sinAceptar = avisos.some((a) => !pedido.recetasRepetidas?.includes(a.receta))
+        if (sinAceptar) throw new ErrorPos('REQUIERE_CONFIRMACION', textoRepetidas, avisos)
+    } else {
+        for (const l of controladas) {
+            const a = autorizacionPara(autorizaciones, 'farmacia.controlados.dispensar', { articuloId: l.articuloId, recetaRepetida: repetidas.get(l.recetaRef as string)?.receta })
+            if (!a && avisos.length > 0) {
+                throw new ErrorPos(
+                    'REQUIERE_AUTORIZACION',
+                    `${textoRepetidas} Para usarla otra vez hace falta la autorización del regente`,
+                    avisos.map((x) => ({ permiso: 'farmacia.controlados.dispensar', ...x }))
+                )
+            }
             if (!a) {
                 throw errorFaltaAutorizacion(
                     autorizaciones,
@@ -325,6 +348,11 @@ export async function prepararVenta(c: PoolClient, pedido: PedidoVenta, sesion: 
             usadas.add(a.id)
         }
     }
+    const recetasRepetidas = [...repetidas].map(([ref, r]) => ({
+        receta: r.receta,
+        ventasAnteriores: r.ventas,
+        autorizo: controladas.find((l) => l.recetaRef === ref)?.autorizadoPor ?? sesion.usuarioId,
+    }))
     const recetasUsadas = [...new Set(lineas.map((l) => l.recetaRef).filter((r): r is string => r !== null))]
         .map((ref) => recetasPorRef.get(ref))
         .filter((r): r is RecetaPedido => r !== undefined)
@@ -349,6 +377,7 @@ export async function prepararVenta(c: PoolClient, pedido: PedidoVenta, sesion: 
     return {
         lineas,
         recetas: recetasUsadas,
+        recetasRepetidas,
         total,
         descuentoTotal,
         liquidacion,

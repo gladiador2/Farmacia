@@ -1,12 +1,13 @@
 'use client'
 
 import { useEffect, useState, type FormEvent } from 'react'
-import { AlertTriangle, Plus, Trash2 } from 'lucide-react'
+import { Plus, Trash2 } from 'lucide-react'
 import { ErrorApiPos, llamarApi, respondio } from '@/lib/api-cliente'
 import type { AvisoIngreso, TipoAvisoIngreso } from '@/lib/inventario/avisos-ingreso'
 import type { ResultadoIngreso } from '@/lib/inventario/movimientos'
 import { uuidNuevo } from '@/lib/pos/uuid'
 import type { ArticuloCatalogo } from '@/lib/pos-types'
+import PosRevisar from './pos-revisar'
 import propio from './pos-ingreso-mercaderia.module.css'
 import styles from './pos-workspace.module.css'
 
@@ -113,10 +114,9 @@ export default function PosIngresoMercaderia() {
           <td><button type="button" className={styles.removePresentation} onClick={() => setLineas((ls) => ls.filter((_, j) => j !== i))} aria-label="Quitar"><Trash2 size={14}/></button></td>
         </tr>)}</tbody></table>
         {lineas.length === 0 && <p className={styles.noProducts}>Busque artículos para agregarlos al ingreso.</p>}</div>
-      {porConfirmar.length > 0 && <div className={propio.revisar}>
-        <div role="alert"><b><AlertTriangle size={16}/> Revisá antes de registrar</b><ul>{porConfirmar.map((a) => <li key={a.mensaje}>{a.mensaje}</li>)}</ul></div>
-        <div className={propio.acciones}><button type="button" className={styles.secondaryButton} onClick={() => void registrar([...new Set(porConfirmar.map((a) => a.aviso))])}>Registrar igual</button></div>
-      </div>}
+      {porConfirmar.length > 0 && <PosRevisar titulo="Revisá antes de registrar" avisos={porConfirmar.map((a) => a.mensaje)}>
+        <button type="button" className={styles.secondaryButton} onClick={() => void registrar([...new Set(porConfirmar.map((a) => a.aviso))])}>Registrar igual</button>
+      </PosRevisar>}
       {errorIngreso && <p className={styles.logoError} role="alert">{errorIngreso}</p>}
       <div className={styles.formActions}><button className={styles.primarySmall} type="submit" disabled={lineas.length === 0}>{enviando ? 'Registrando…' : 'Registrar ingreso'}</button></div>
     </form>

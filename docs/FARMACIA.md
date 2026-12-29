@@ -79,7 +79,8 @@ el permiso de administrar usuarios. Un cambio de permisos vale desde la siguient
 Cuando un cajero necesita algo que no tiene permitido (cambiar de lote o dispensar un controlado), el sistema abre
 «Autorización de supervisor»: el regente escribe **su** usuario y **su** clave en esa misma pantalla. La autorización
 vale para esa venta sola y vence a los 5 minutos. Queda registrado quién autorizó. Una clave mal del regente cuenta
-para el bloqueo del regente, no cierra la sesión del cajero.
+para el bloqueo del regente, no cierra la sesión del cajero. Si la receta de un controlado ya se usó, esa pantalla lo
+dice arriba de todo, con las ventas anteriores: hay que leerlo antes de firmar (sección 5).
 
 ## 3. Catálogo
 
@@ -149,6 +150,19 @@ y quién autorizó; el detalle de la venta los muestra. Dos lotes con el mismo v
   tiene). Un cajero, al cobrar, ve el pedido de autorización: el regente la da en el mostrador (sección 2).
 - Cada entrada y salida de un controlado escribe automáticamente un folio en el **libro de controlados**, con lote,
   saldos, receta, prescriptor, paciente, usuario y quién autorizó.
+
+**Si la receta ya se usó**, el cobro se detiene y muestra en qué ventas: número, fecha y qué se llevó. No se bloquea,
+porque puede ser el resto de una entrega parcial, pero alguien tiene que decidirlo:
+
+- Si vende un cajero, el regente ve esas ventas en la pantalla de autorización y firma. Una firma dada antes de saberlo
+  no sirve: el sistema pide otra.
+- Si vende el regente (o el administrador), las ve en el cobro y sigue con «Autorizar y cobrar».
+
+En la bitácora queda como `receta.repetida`: la receta, las ventas anteriores y quién lo autorizó. Se toma por la misma
+receta la que tiene el mismo número, sin mirar letras, guiones ni ceros adelante, y además la misma matrícula del
+prescriptor o el mismo documento del paciente; sin número («S/N»), también tiene que coincidir la fecha. No cuentan las
+ventas anuladas ni lo que se devolvió entero. Vale para psicotrópicos y estupefacientes: con las demás recetas el sistema
+no avisa.
 
 ### Descuentos
 
@@ -221,10 +235,10 @@ cédula del cliente, o CDC. Los botones se habilitan según lo que permite cada 
 ## 8. Bitácora
 
 En «Bitácora» (permiso `auditoria.ver`): entradas y salidas, intentos fallidos, ventas, anulaciones, devoluciones,
-autorizaciones, exportaciones del libro y cambios de artículos, usuarios, permisos y ajustes, con filtros por acción,
-usuario, fecha y «solo fallidas». Al editar un artículo o un ajuste queda cada dato con el valor anterior y el nuevo
-(por ejemplo, «presentación Caja x 20: precio: 18.500 → **19.900**»). La columna IP es la dirección de la terminal. No
-guarda claves ni datos de pacientes, y no se puede borrar.
+autorizaciones, recetas de controlados usadas otra vez, exportaciones del libro y cambios de artículos, usuarios,
+permisos y ajustes, con filtros por acción, usuario, fecha y «solo fallidas». Al editar un artículo o un ajuste queda
+cada dato con el valor anterior y el nuevo (por ejemplo, «presentación Caja x 20: precio: 18.500 → **19.900**»). La
+columna IP es la dirección de la terminal. No guarda claves ni datos de pacientes, y no se puede borrar.
 
 ## 9. Ajustes
 

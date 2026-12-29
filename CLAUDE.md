@@ -36,14 +36,14 @@ farmacia/
 │   ├── pos/                       # db, errores, respuesta, fechas, ajustes, bitácora; pruebas/ (fixtures, matriz, estáticas)
 │   ├── auth/                      # permisos, claves, usuarios, sesiones, guardas (conPermiso), autorizaciones
 │   ├── catalogo/, inventario/     # artículos, búsqueda; lotes y movimientos
-│   ├── farmacia/                  # FEFO, vencimientos, recetas, alertas, libro de controlados
+│   ├── farmacia/                  # FEFO, vencimientos, recetas (y las ya usadas), alertas, libro de controlados
 │   ├── comprobantes/, ventas/     # impuestos, ticket, plantillas, KuDE histórico; venta, anulación, devoluciones
 │   ├── sifen/                     # Motor SIFEN copiado de BackendApp (ver lib/sifen/LEEME.md); pos-puente.ts
 │   ├── apariencia.ts              # Sistema de apariencia: tema, claro/oscuro, densidad, tamaño, bordes, contraste
 │   ├── api-cliente.ts, sifen-api.ts  # clientes del navegador
 │   └── pos-types.ts               # Tipos del dominio del POS
 ├── db/
-│   ├── pos/                       # Migraciones del esquema pos (0001–0009) y semillas/demo.sql
+│   ├── pos/                       # Migraciones del esquema pos (0001–0010) y semillas/demo.sql
 │   └── sifen/                     # Migraciones del esquema sifen
 ├── docs/                          # FARMACIA.md (operación), SIFEN.md (facturación)
 ├── tests/e2e/                     # Specs de Playwright (playwright.config.ts en la raíz)
@@ -282,10 +282,9 @@ Pedido del usuario: «aun le falta mucho diseño frontend empezando por el login
 ## Correcciones de la revisión QA (2026-12-29)
 
 De la revisión de la demo publicada salieron 39 fallas: 6 graves, 13 importantes y 20 menores. Pedido del usuario:
-«corrige lo importante primero la firma no importa se corregira al usar en un hosting local». Hechas 4 graves y las 13
+«corrige lo importante primero la firma no importa se corregira al usar en un hosting local». Hechas 5 graves y las 13
 importantes. **No tocar** la hora de la firma (sale del reloj del servidor; en una PC en Paraguay queda bien,
-`docs/SIFEN.md` §9). **Sin decidir:** qué hacer cuando un controlado se vende otra vez con una receta ya usada
-(bloquear, o avisar y pedir la autorización del regente). Sin hacer: las menores.
+`docs/SIFEN.md` §9). Sin hacer: las menores.
 
 - **Nota de crédito:** `emitirNc` agrupa por código **y precio cobrado**; con solo el código, el motor acreditaba el
   precio mayor cuando el mismo producto estaba en dos líneas y una llevaba descuento.
@@ -293,11 +292,18 @@ importantes. **No tocar** la hora de la firma (sale del reloj del servidor; en u
   que ya tenían las ventas. `respondio(e)` (`lib/api-cliente.ts`) separa «la API contestó un error» de «no se sabe si se
   hizo». La misma clave con otros datos → `CONFLICTO` con el número de lo ya registrado en `detalles`. `uuidNuevo()`
   (`lib/pos/uuid.ts`) reemplaza a `crypto.randomUUID`, que no existe en `http://` fuera de localhost (otras PC de la red).
+- **Receta de un controlado ya usada** (el usuario: «que pida autorización del regente»): `lib/farmacia/recetas-usadas.ts`
+  y `db/pos/0010_recetas_usadas.sql`. Si vende quien no puede dispensar, `REQUIERE_AUTORIZACION` con
+  `detalles: [{ permiso, receta, usos }]`, y solo sirve la autorización cuyo contexto nombra la receta
+  (`recetasRepetidas`); si puede, `REQUIERE_CONFIRMACION` y el pedido se repite con `recetasRepetidas`. Queda en la
+  bitácora como `receta.repetida`, a nombre de quien autorizó. La pantalla ya no pide la firma antes de mandar el pedido:
+  la pide la respuesta del servidor, así una sola firma cubre la dispensa y la receta. Pruebas: I-REC-01..06, E2E-CTRL-02.
 - **Cobro:** `lib/ventas/cliente-cobro.ts` (un RUC sin nombre se descartaba en silencio); el pie con «Confirmar cobro»
   queda siempre a la vista (`pos-venta.module.css`). `CODIGO_BARRAS` (`lib/catalogo/codigo-barras.ts`) es una sola regla
   para guardar, buscar y escanear.
 - **Compras:** `lib/inventario/avisos-ingreso.ts` (comprobante repetido, lote vencido o por vencer) → error
-  `REQUIERE_CONFIRMACION` (409); la pantalla repite el pedido con `confirmar: [avisos]`.
+  `REQUIERE_CONFIRMACION` (409); la pantalla repite el pedido con `confirmar: [avisos]`. La caja amarilla de esos avisos es
+  `components/pos-revisar.tsx`, la misma del cobro y de la firma del regente.
 - **Historial:** busca por número de factura, RUC o cédula y CDC. **Venta anulada:** `marcaDeAnulacion`
   (`lib/comprobantes/ticket.ts`) en el ticket y en el KuDE.
 - **KuDE A4** (`lib/sifen/kude/kudeGenerador.ts`): los textos largos se encimaban y una factura de 40 ítems salía en 64
@@ -321,5 +327,5 @@ importantes. **No tocar** la hora de la firma (sale del reloj del servidor; en u
   ticket no se dibuja (`display: none`) y sus contenedores no cuentan (`display: contents`). El tamaño del papel lo pone la
   impresora. `tests/e2e/impresion.spec.ts` cuenta las hojas del PDF; falta probarlo con una impresora de tickets.
 - Pruebas E2E nuevas: `tests/e2e/{reintentos,venta-mostrador,historial,celular,bitacora,impresion}.spec.ts`.
-  Verificado: `tsc`, `test` 254/254, `sifen:tipos`, `sifen:prueba` 15/15, `build` y `test:e2e` 34/34.
+  Verificado: `tsc`, `test` 260/260, `sifen:tipos`, `sifen:prueba` 15/15, `build` y `test:e2e` 35/35.
   `sifen:comparar-origen` no se pudo correr (BackendApp no está en esta PC).
