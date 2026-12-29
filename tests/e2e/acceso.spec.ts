@@ -1,4 +1,5 @@
 // E2E-ACC-01..03 (SPEC 10.4): login, bloqueo por intentos, salir, expiración de la sesión y pantallas por permiso.
+// E2E-ACC-05 (fuera de la spec): la referencia a quien desarrolló el sistema (el 04 está en permisos-api.spec.ts).
 import type { Page } from '@playwright/test'
 import { agregar, consultarBase, entrar, expect, menu, test, usuario } from './utils.ts'
 
@@ -95,4 +96,18 @@ test('E2E-ACC-03: el cajero no ve ni usa pantallas sin permiso; el auditor ve el
     await menu(page, 'Libro de controlados').click()
     await expect(page.getByRole('heading', { name: 'Libro de controlados' })).toBeVisible()
     await expect(page.getByRole('button', { name: /^Cobrar/ })).toHaveCount(0)
+})
+
+test('E2E-ACC-05: el ingreso dice quién desarrolló el sistema, también en el celular, y su sitio abre en otra pestaña', async ({ page, context }) => {
+    // El sitio real no se visita: alcanza con ver a dónde lleva el enlace.
+    await context.route('https://sistemasparaguay.com.py/**', (r) => r.fulfill({ contentType: 'text/html', body: 'Sitio de prueba' }))
+    // Con este ancho el panel de la marca no se muestra: la referencia no puede estar solo ahí.
+    await page.setViewportSize({ width: 390, height: 844 })
+    await page.goto('/login')
+    await expect(page.getByText('Desarrollado por Sistemas Paraguay')).toBeVisible()
+
+    const otraPestana = page.waitForEvent('popup')
+    await page.getByRole('link', { name: 'Sistemas Paraguay' }).click()
+    await expect(await otraPestana).toHaveURL('https://sistemasparaguay.com.py/')
+    await expect(page).toHaveURL(/\/login/)
 })

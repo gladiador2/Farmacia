@@ -37,6 +37,8 @@ const MENSAJES_MOTIVO: Record<string, string> = {
 /** Largo mínimo de la clave (lib/auth/claves.ts). */
 const CLAVE_MINIMA = 10
 
+const URL_DESARROLLADOR = 'https://sistemasparaguay.com.py'
+
 function mensajeDeError(e: unknown): string {
   if (e instanceof ErrorApiPos) {
     if (e.codigo === 'CREDENCIALES_INVALIDAS') return 'Usuario o clave incorrectos.'
@@ -453,6 +455,10 @@ export default function PosLoginForm({
         <div className={styles.pie}>
           <span>Farmacia POS · punto de venta</span>
           <ControlesApariencia />
+          <p className={styles.credito}>
+            Desarrollado por{' '}
+            <a href={URL_DESARROLLADOR} target="_blank" rel="noopener noreferrer">Sistemas Paraguay</a>
+          </p>
         </div>
       </section>
     </main>
