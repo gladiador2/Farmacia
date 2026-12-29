@@ -1,0 +1,2 @@
+# pnpm no puede leer los parches con finales de línea de Windows (ERR_PNPM_INVALID_PATCH).
+patches/*.patch text eol=lf
