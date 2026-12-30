@@ -104,15 +104,21 @@ test('I-VAL-06: un filtro con un valor que no existe avisa; ignorarlo devolverí
         [pos.bitacora, '/api/bitacora?usuarioId=admin'], [pos.bitacora, '/api/bitacora?usuarioId=99999999999'],
         [pos.bitacora, '/api/bitacora?pagina=-1'], [pos.bitacora, '/api/bitacora?fallidas=si'],
         [catalogo.listar, '/api/articulos?pagina=dos'], [catalogo.listar, '/api/articulos?inactivos=true'],
+        [inventario.movimientos, '/api/inventario/movimientos?sentido=ingreso'], [inventario.movimientos, '/api/inventario/movimientos?pagina=0'],
+        [inventario.movimientos, '/api/inventario/movimientos?articuloId=abc'], [inventario.movimientos, '/api/inventario/movimientos?loteId=-3'],
+        [inventario.lotesDeUnArticulo, '/api/lotes?articuloId='], [inventario.lotesDeUnArticulo, '/api/lotes?articuloId=1.5'],
     ]
     for (const [atender, ruta] of casos) esperar(await pedir(atender, ruta), new RegExp(`«${/\?(\w+)=/.exec(ruta)?.[1]}»`))
     // Dice qué se puede poner.
     esperar(await pedir(ventas.listar, '/api/ventas?estado=xxx'), /confirmada, anulacion_pendiente o anulada/)
+    esperar(await pedir(inventario.movimientos, '/api/inventario/movimientos?sentido=ingreso'), /entrada o salida/)
     // Vacío es «sin filtro» (así lo manda la pantalla), y los valores buenos siguen andando.
     for (const [atender, ruta] of [
         [ventas.listar, '/api/ventas?estado=&pagina=&q='], [ventas.listar, '/api/ventas?estado=anulada&pagina=2'],
         [pos.bitacora, '/api/bitacora?usuarioId=&fallidas=&pagina='], [pos.bitacora, '/api/bitacora?usuarioId=1&fallidas=1&pagina=1'],
         [catalogo.listar, '/api/articulos?pagina=&inactivos='], [catalogo.listar, '/api/articulos?pagina=1&inactivos=1'],
+        [inventario.movimientos, '/api/inventario/movimientos?sentido=&pagina=&articuloId=&loteId='], [inventario.movimientos, '/api/inventario/movimientos?sentido=salida&pagina=2'],
+        [inventario.lotesDeUnArticulo, `/api/lotes?articuloId=${controladoId}`],
     ] as const) assert.equal((await pedir(atender, ruta)).status, 200, ruta)
 })
 

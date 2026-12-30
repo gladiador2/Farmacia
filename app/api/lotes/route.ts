@@ -1,1 +1,1 @@
-export { ingresar as POST } from '@/lib/inventario/rutas'
+export { ingresar as POST, lotesDeUnArticulo as GET } from '@/lib/inventario/rutas'

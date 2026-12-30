@@ -8,9 +8,10 @@ import { esDia } from '../pos/fechas.ts'
 import { registrarBitacora } from '../pos/bitacora.ts'
 import { bloquearClave, hashDePedido } from '../pos/idempotencia.ts'
 import type { Permiso } from '../auth/catalogo-permisos.ts'
+import type { Listado } from '../catalogo/articulos.ts'
 import { escaparLike, normalizar } from '../catalogo/busqueda.ts'
 import { bajaPorVencimiento } from '../farmacia/fefo.ts'
-import { fechaDia } from '../format.ts'
+import { contar, fechaDia } from '../format.ts'
 import { AVISOS_INGRESO, avisosDelIngreso } from './avisos-ingreso.ts'
 import type { LoteQueEntra } from './avisos-ingreso.ts'
 import { contextoLotes } from './lotes.ts'
@@ -222,8 +223,42 @@ export const esquemaAjuste = z.object({
     tipo: z.enum(['ajuste_positivo', 'ajuste_negativo', 'baja_vencimiento', 'baja_retiro']),
     cantidad: z.number().int().positive().max(MAX_UNIDADES, 'Cantidad: el número es demasiado grande'),
     motivo: z.string().trim().min(5, 'Motivo: de 5 a 200 caracteres').max(200),
+    /**
+     * El último movimiento del lote que vio la pantalla (0 si no tenía ninguno). Con ese dato, repetir el pedido porque no
+     * llegó la respuesta no ajusta dos veces, y un conteo viejo no pisa lo que se vendió mientras se contaba.
+     */
+    despuesDe: z.number().int().min(0).optional(),
 })
 export type AjusteEntrada = z.input<typeof esquemaAjuste>
+
+export interface ResultadoAjuste {
+    movimientoId: number
+    /** Las unidades con que quedó el lote. */
+    saldoLote: number
+    /** Era un reintento: el ajuste ya estaba hecho y no se movió nada. */
+    yaExistia: boolean
+}
+
+/**
+ * Lo primero que le pasó al lote después de lo que vio la pantalla. Si es este mismo ajuste, el pedido es un reintento y ya
+ * está hecho. Si es otra cosa (una venta, otro ajuste), la cuenta ya no vale → CONFLICTO con lo que tiene ahora.
+ * Se llama con el lote bloqueado: los números de movimiento de un lote van en orden.
+ */
+async function ajusteYaHecho(c: Ejecutor, d: z.output<typeof esquemaAjuste>, numero: string, cantidad: number, usuarioId: number): Promise<ResultadoAjuste | null> {
+    if (d.despuesDe === undefined) return null
+    const [m] = await consultar<{ id: number; es_este: boolean | null; saldo_lote: number; saldo_actual: number }>(
+        `SELECT m.id, m.tipo = $3 AND m.cantidad = $4 AND m.motivo = $5 AND m.usuario_id = $6 AS es_este, m.saldo_lote, l.saldo AS saldo_actual
+         FROM pos.movimientos_stock m JOIN pos.lotes l ON l.id = m.lote_id
+         WHERE m.lote_id = $1 AND m.id > $2 ORDER BY m.id LIMIT 1`,
+        [d.loteId, d.despuesDe, d.tipo, cantidad, d.motivo, usuarioId],
+        c
+    )
+    if (!m) return null
+    if (m.es_este) return { movimientoId: m.id, saldoLote: m.saldo_lote, yaExistia: true }
+    throw new ErrorPos('CONFLICTO', `El lote ${numero} se movió mientras tanto: ahora tiene ${contar(m.saldo_actual, 'unidad', 'unidades')}. Revisá la cantidad y volvé a guardar.`, [
+        { loteId: d.loteId, saldo: m.saldo_actual },
+    ])
+}
 
 /** El tipo de baja queda en el kardex y en el libro de controlados: «por vencimiento» tiene que ser cierto. */
 async function exigirVencido(c: Ejecutor, lote: { numero: string; vencimiento: string | null }): Promise<void> {
@@ -233,7 +268,7 @@ async function exigirVencido(c: Ejecutor, lote: { numero: string; vencimiento: s
 }
 
 /** Ajuste o baja de un lote (unidades base). Un controlado exige además farmacia.controlados.ajustar. */
-export async function ajustar(datos: AjusteEntrada, usuarioId: number, permisos: ReadonlySet<Permiso>): Promise<{ movimientoId: number }> {
+export async function ajustar(datos: AjusteEntrada, usuarioId: number, permisos: ReadonlySet<Permiso>): Promise<ResultadoAjuste> {
     const d = validar(esquemaAjuste, datos)
     if (!permisos.has('stock.ajustar')) throw new ErrorPos('SIN_PERMISO', 'No tiene permiso para ajustar el stock')
     try {
@@ -250,10 +285,13 @@ export async function ajustar(datos: AjusteEntrada, usuarioId: number, permisos:
             }
             if (d.tipo === 'baja_vencimiento') await exigirVencido(c, lote)
             await bloquearArticulosYLotes(c, [lote.articulo_id], [d.loteId])
-            const signo = d.tipo === 'ajuste_positivo' ? 1 : -1
-            const movimientoId = await registrarMovimiento(c, d.tipo, d.loteId, signo * d.cantidad, usuarioId, { motivo: d.motivo, libro: { observacion: d.motivo } })
-            await registrarBitacora(c, { accion: 'stock.ajustar', exito: true, usuarioId, entidad: 'lote', entidadId: String(d.loteId), detalle: { tipo: d.tipo, cantidad: d.cantidad } })
-            return { movimientoId }
+            const cantidad = d.tipo === 'ajuste_positivo' ? d.cantidad : -d.cantidad
+            const hecho = await ajusteYaHecho(c, d, lote.numero, cantidad, usuarioId)
+            if (hecho) return hecho
+            const movimientoId = await registrarMovimiento(c, d.tipo, d.loteId, cantidad, usuarioId, { motivo: d.motivo, libro: { observacion: d.motivo } })
+            await registrarBitacora(c, { accion: 'stock.ajustar', exito: true, usuarioId, entidad: 'lote', entidadId: String(d.loteId), detalle: { tipo: d.tipo, cantidad: d.cantidad, motivo: d.motivo } })
+            const [{ saldo }] = await consultar<{ saldo: number }>('SELECT saldo FROM pos.lotes WHERE id = $1', [d.loteId], c)
+            return { movimientoId, saldoLote: saldo, yaExistia: false }
         })
     } catch (e) {
         return lanzar(e)
@@ -283,6 +321,8 @@ export interface MovimientoKardex {
     tipo: TipoMovimiento
     articuloId: number
     articulo: string
+    /** En qué se cuentan la cantidad y los saldos («comprimido», «ml»). */
+    unidadBase: string
     loteId: number
     lote: string
     vencimiento: string | null
@@ -293,10 +333,17 @@ export interface MovimientoKardex {
     ventaId: number | null
     devolucionId: number | null
     ingresoId: number | null
+    /** Del ingreso de la compra. */
+    proveedor: string | null
+    comprobante: string | null
     revierteId: number | null
     usuario: string | null
     motivo: string | null
 }
+
+/** Lo que suma stock y lo que lo resta. */
+export const SENTIDOS_MOVIMIENTO = ['entrada', 'salida'] as const
+export type SentidoMovimiento = (typeof SENTIDOS_MOVIMIENTO)[number]
 
 export interface FiltroKardex {
     /** Nombre, principio activo, laboratorio, código interno o lote (una parte alcanza), o el código de barras entero. */
@@ -305,47 +352,58 @@ export interface FiltroKardex {
     loteId?: number
     desde?: string
     hasta?: string
-    limite?: number
+    sentido?: SentidoMovimiento
+    pagina?: number
+    porPagina?: number
 }
 
-/** Los últimos movimientos primero. Trae también los de artículos dados de baja: el kardex es la historia del stock. */
-export async function listarMovimientos(filtro: FiltroKardex = {}, ejecutor: Ejecutor = pool): Promise<MovimientoKardex[]> {
+const FILTRO_KARDEX = `
+    WHERE ($1::int IS NULL OR m.articulo_id = $1) AND ($2::int IS NULL OR m.lote_id = $2)
+      AND ($3::date IS NULL OR m.fecha >= ($3::date::timestamp AT TIME ZONE 'America/Asuncion'))
+      AND ($4::date IS NULL OR m.fecha < (($4::date + 1)::timestamp AT TIME ZONE 'America/Asuncion'))
+      AND ($5::text IS NULL OR m.lote_id IN (
+          SELECT lb.id FROM pos.lotes lb JOIN pos.articulos ab ON ab.id = lb.articulo_id
+          WHERE pos.normalizar(concat_ws(' ', ab.nombre_comercial, ab.laboratorio, ab.sku, CASE WHEN NOT lb.es_generico THEN lb.numero END)) LIKE '%' || $5 || '%' ESCAPE '\\'
+             OR EXISTS (SELECT 1 FROM pos.articulo_principios ap JOIN pos.principios_activos pa ON pa.id = ap.principio_id
+                        WHERE ap.articulo_id = ab.id AND pa.nombre_normalizado LIKE '%' || $5 || '%' ESCAPE '\\')
+             OR EXISTS (SELECT 1 FROM pos.codigos_barra cb JOIN pos.presentaciones p ON p.id = cb.presentacion_id
+                        WHERE p.articulo_id = ab.id AND cb.codigo = $6)))
+      AND ($7::text IS NULL OR ($7 = 'entrada') = (m.cantidad > 0))`
+
+/** Los últimos movimientos primero, por páginas. Trae también los de artículos dados de baja: el kardex es la historia del stock. */
+export async function listarMovimientos(filtro: FiltroKardex = {}, ejecutor: Ejecutor = pool): Promise<Listado<MovimientoKardex>> {
     const q = filtro.q?.trim().slice(0, 60) || null
+    const pagina = Math.max(1, filtro.pagina ?? 1)
+    const porPagina = Math.min(100, Math.max(1, filtro.porPagina ?? 50))
+    const params = [
+        filtro.articuloId ?? null, filtro.loteId ?? null, filtro.desde ?? null, filtro.hasta ?? null, q && escaparLike(normalizar(q)), q, filtro.sentido ?? null,
+    ]
+    const [{ total }] = await consultar<{ total: number }>(`SELECT count(*)::int AS total FROM pos.movimientos_stock m ${FILTRO_KARDEX}`, params, ejecutor)
     const filas = await consultar<{
-        id: number; fecha: Date; tipo: TipoMovimiento; articulo_id: number; articulo: string; lote_id: number; lote: string; vencimiento: string | null
+        id: number; fecha: Date; tipo: TipoMovimiento; articulo_id: number; articulo: string; unidad_base: string; lote_id: number; lote: string; vencimiento: string | null
         cantidad: number; saldo_lote: number; saldo_articulo: number; costo_unitario: string; venta_id: number | null; devolucion_id: number | null
-        ingreso_id: number | null; revierte_id: number | null; usuario: string | null; motivo: string | null
+        ingreso_id: number | null; proveedor: string | null; comprobante: string | null; revierte_id: number | null; usuario: string | null; motivo: string | null
     }>(
-        `SELECT m.id, m.fecha, m.tipo, m.articulo_id, a.nombre_comercial AS articulo, m.lote_id, l.numero AS lote,
+        `SELECT m.id, m.fecha, m.tipo, m.articulo_id, a.nombre_comercial AS articulo, a.unidad_base, m.lote_id, l.numero AS lote,
                 to_char(l.vencimiento, 'YYYY-MM-DD') AS vencimiento, m.cantidad, m.saldo_lote, m.saldo_articulo, m.costo_unitario,
-                m.venta_id, m.devolucion_id, m.ingreso_id, m.revierte_id, u.usuario, m.motivo
+                m.venta_id, m.devolucion_id, m.ingreso_id, i.proveedor, i.comprobante, m.revierte_id, u.usuario, m.motivo
          FROM pos.movimientos_stock m
          JOIN pos.articulos a ON a.id = m.articulo_id
          JOIN pos.lotes l ON l.id = m.lote_id
+         LEFT JOIN pos.ingresos i ON i.id = m.ingreso_id
          LEFT JOIN sifen.usuarios u ON u.id = m.usuario_id
-         WHERE ($1::int IS NULL OR m.articulo_id = $1) AND ($2::int IS NULL OR m.lote_id = $2)
-           AND ($3::date IS NULL OR m.fecha >= ($3::date::timestamp AT TIME ZONE 'America/Asuncion'))
-           AND ($4::date IS NULL OR m.fecha < (($4::date + 1)::timestamp AT TIME ZONE 'America/Asuncion'))
-           AND ($6::text IS NULL OR m.lote_id IN (
-               SELECT lb.id FROM pos.lotes lb JOIN pos.articulos ab ON ab.id = lb.articulo_id
-               WHERE pos.normalizar(concat_ws(' ', ab.nombre_comercial, ab.laboratorio, ab.sku, CASE WHEN NOT lb.es_generico THEN lb.numero END)) LIKE '%' || $6 || '%' ESCAPE '\\'
-                  OR EXISTS (SELECT 1 FROM pos.articulo_principios ap JOIN pos.principios_activos pa ON pa.id = ap.principio_id
-                             WHERE ap.articulo_id = ab.id AND pa.nombre_normalizado LIKE '%' || $6 || '%' ESCAPE '\\')
-                  OR EXISTS (SELECT 1 FROM pos.codigos_barra cb JOIN pos.presentaciones p ON p.id = cb.presentacion_id
-                             WHERE p.articulo_id = ab.id AND cb.codigo = $7)))
-         ORDER BY m.id DESC LIMIT $5`,
-        [
-            filtro.articuloId ?? null, filtro.loteId ?? null, filtro.desde ?? null, filtro.hasta ?? null, Math.min(1000, filtro.limite ?? 200),
-            q && escaparLike(normalizar(q)), q,
-        ],
+         ${FILTRO_KARDEX}
+         ORDER BY m.id DESC LIMIT $8 OFFSET $9`,
+        [...params, porPagina, (pagina - 1) * porPagina],
         ejecutor
     )
-    return filas.map((f) => ({
+    const items = filas.map((f) => ({
         id: f.id,
         fecha: f.fecha.toISOString(),
         tipo: f.tipo,
         articuloId: f.articulo_id,
         articulo: f.articulo,
+        unidadBase: f.unidad_base,
         loteId: f.lote_id,
         lote: f.lote,
         vencimiento: f.vencimiento,
@@ -356,8 +414,11 @@ export async function listarMovimientos(filtro: FiltroKardex = {}, ejecutor: Eje
         ventaId: f.venta_id,
         devolucionId: f.devolucion_id,
         ingresoId: f.ingreso_id,
+        proveedor: f.proveedor,
+        comprobante: f.comprobante,
         revierteId: f.revierte_id,
         usuario: f.usuario,
         motivo: f.motivo,
     }))
+    return { items, total, pagina, porPagina }
 }

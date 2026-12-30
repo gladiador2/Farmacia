@@ -103,3 +103,28 @@ test('E2E-CEL-02: en el producto, el detalle de la venta y la devolución ningú
     await expect(producto.getByLabel('Nombre presentación 1')).toBeVisible()
     expect(await cortados(producto)).toEqual([])
 })
+
+test('E2E-CEL-04: el kardex y el ajuste de stock entran en la pantalla', async ({ page }) => {
+    const nombre = 'E2E Celular Ajuste con un nombre de producto bastante largo'
+    await crearArticulo({
+        sku: 'E2E-CEL-AJS', nombre, precio: 4500,
+        lotes: [{ numero: 'LOTE-CON-NUMERO-MUY-LARGO-0001', diasVencimiento: 300, saldo: 9 }, { numero: 'CEL-5', diasVencimiento: 400, saldo: 3 }],
+    })
+    await page.addInitScript(() => localStorage.setItem('farmacia.apariencia', JSON.stringify({ escala: '125' })))
+    await entrar(page, 'regente')
+    await page.getByRole('button', { name: 'Menú', exact: true }).click()
+    await page.getByRole('button', { name: 'Kardex', exact: true }).click()
+    await expect(page.getByRole('row').filter({ hasText: nombre }).first()).toBeVisible()
+    expect(await page.evaluate(() => document.documentElement.scrollWidth), 'la página no se ensancha').toBeLessThanOrEqual(390)
+
+    await page.getByRole('button', { name: 'Ajustar stock' }).click()
+    const d = page.getByRole('dialog', { name: 'Ajustar stock' })
+    await d.getByLabel('Producto').fill(nombre)
+    await d.getByRole('button', { name: nombre }).click()
+    await d.getByLabel('Lote').selectOption({ label: await d.getByRole('option', { name: /LARGO-0001/ }).innerText() })
+    await d.getByLabel('Motivo').selectOption('Rotura o daño')
+    await d.getByLabel('Cantidad que sale').fill('2')
+    await expect(d.getByRole('status')).toContainText('de 9 a 7')
+    expect(await cortados(d)).toEqual([])
+    expect(await d.evaluate((e) => e.scrollWidth <= e.clientWidth), 'el diálogo no se desplaza de costado').toBe(true)
+})

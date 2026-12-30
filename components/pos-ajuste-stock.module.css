@@ -1,0 +1,72 @@
+/* Diálogo «Ajustar stock». */
+
+/* Solo agrupa para bloquear los controles mientras se envía: no cambia la disposición. */
+.bloque { display: contents }
+
+.resultados {
+  display: grid;
+  gap: 6px;
+  max-height: 320px;
+  margin: 12px 0 0;
+  padding: 0;
+  overflow: auto;
+  list-style: none;
+}
+
+.resultados button, .producto {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  padding: 10px 12px;
+  border: 1px solid var(--borde);
+  border-radius: var(--radio);
+  background: var(--superficie);
+  color: var(--texto-suave);
+  font-size: 12px;
+  text-align: left;
+}
+
+.resultados button:hover { border-color: var(--acento-borde); background: var(--acento-suave) }
+.producto { background: var(--superficie-2) }
+.resultados b, .producto b { display: block; color: var(--texto); font-size: 13px }
+.resultados small, .producto small { font-size: 11px }
+.resultados button span:last-child { flex: 0 0 auto }
+
+/* En el celular, un campo debajo del otro. */
+.campos {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr));
+  gap: 13px 12px;
+  margin-top: 14px;
+}
+
+.campos .ancho { grid-column: 1 / -1 }
+
+.campos label {
+  display: grid;
+  align-content: start;
+  gap: 5px;
+  margin: 0;
+  font-size: 11px;
+  letter-spacing: normal;
+}
+
+.nota { margin: 0; color: var(--texto-suave); font-size: 11px; line-height: 1.5 }
+
+/* Qué va a pasar con el lote, antes de apretar el botón: con la misma marca que tendrá en el kardex. */
+.cuenta {
+  --cuenta-fondo: var(--sentido-suave, var(--superficie-2));
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 11px;
+  padding: 12px 14px;
+  border: 1px solid var(--sentido-borde, var(--borde));
+  border-radius: var(--radio);
+  background: var(--cuenta-fondo);
+  color: var(--texto);
+  font-size: 13px;
+  line-height: 1.5;
+}

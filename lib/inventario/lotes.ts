@@ -6,7 +6,7 @@ import { ErrorPos } from '../pos/errores.ts'
 import { registrarBitacora } from '../pos/bitacora.ts'
 import { leerAjustes } from '../pos/ajustes.ts'
 import { hoyParaguay } from '../pos/fechas.ts'
-import { motivoNoVendible, ordenarFefo } from '../farmacia/fefo.ts'
+import { bajaPorVencimiento, motivoNoVendible, ordenarFefo } from '../farmacia/fefo.ts'
 import type { ContextoFefo, EstadoLote, LoteFefo, MotivoNoVendible } from '../farmacia/fefo.ts'
 import { nivelVencimiento } from '../farmacia/vencimientos.ts'
 import type { NivelVencimiento } from '../farmacia/vencimientos.ts'
@@ -61,8 +61,41 @@ export async function lotesDeArticulos(c: Ejecutor, articuloIds: readonly number
             dias: nivel.dias,
         })
     }
-    for (const [id, lotes] of resultado) resultado.set(id, ordenarFefo(lotes) as LoteVenta[])
+    for (const [id, lotes] of resultado) resultado.set(id, ordenarFefo(lotes))
     return resultado
+}
+
+export interface LoteAjuste extends LoteFefo {
+    esGenerico: boolean
+    motivoNoVendible: MotivoNoVendible | null
+    /** Ya no se vende por su fecha: si sale por eso es una baja por vencimiento, no un ajuste. */
+    bajaPorVencimiento: boolean
+    /** El último movimiento del lote (0 si no tuvo ninguno): va con el ajuste como `despuesDe`. */
+    ultimoMovimientoId: number
+}
+
+/**
+ * Los lotes que se pueden ajustar: también los agotados (puede aparecer una caja de uno que figuraba en cero).
+ * Primero los que tienen saldo, en el orden en que se venden; después los agotados, del último recibido al primero.
+ */
+export async function lotesParaAjustar(articuloId: number, ejecutor: Ejecutor = pool): Promise<LoteAjuste[]> {
+    const [articulo] = await consultar<{ id: number }>('SELECT id FROM pos.articulos WHERE id = $1', [articuloId], ejecutor)
+    if (!articulo) throw new ErrorPos('NO_ENCONTRADO', 'No existe el artículo')
+    const ctx = await contextoLotes(ejecutor)
+    const filas = await consultar<Omit<LoteAjuste, 'recibidoEn' | 'motivoNoVendible' | 'bajaPorVencimiento'> & { recibido_en: Date }>(
+        `SELECT l.id, l.numero, to_char(l.vencimiento, 'YYYY-MM-DD') AS vencimiento, l.saldo, l.estado, l.recibido_en, l.es_generico AS "esGenerico",
+                coalesce((SELECT max(m.id) FROM pos.movimientos_stock m WHERE m.lote_id = l.id), 0) AS "ultimoMovimientoId"
+         FROM pos.lotes l JOIN pos.articulos a ON a.id = l.articulo_id
+         WHERE l.articulo_id = $1 AND (l.saldo > 0 OR l.es_generico = NOT a.controla_lote)
+         ORDER BY l.recibido_en DESC, l.id DESC`,
+        [articuloId],
+        ejecutor
+    )
+    const lotes = filas.map(({ recibido_en, ...f }): LoteAjuste => {
+        const l = { ...f, recibidoEn: recibido_en.toISOString() }
+        return { ...l, motivoNoVendible: motivoNoVendible(l, ctx), bajaPorVencimiento: bajaPorVencimiento(l.vencimiento, ctx) }
+    })
+    return [...ordenarFefo(lotes.filter((l) => l.saldo > 0)), ...lotes.filter((l) => l.saldo === 0)]
 }
 
 export const esquemaEstadoLote = z

@@ -185,7 +185,7 @@ export async function crearDevolucion(ventaId: number, datos: unknown, usuarioId
                 const it = porId.get(ventaItemId) as { factor: number }
                 await consultar('INSERT INTO pos.devolucion_items (devolucion_id, venta_item_id, cantidad, cantidad_base) VALUES ($1, $2, $3, $4)', [nueva.id, ventaItemId, cantidad, cantidad * it.factor], c)
             }
-            await registrarBitacora(c, { accion: 'devolucion.crear', exito: true, usuarioId, entidad: 'devolucion', entidadId: String(nueva.id), detalle: { ventaId, total } })
+            await registrarBitacora(c, { accion: 'devolucion.crear', exito: true, usuarioId, entidad: 'devolucion', entidadId: String(nueva.id), detalle: { ventaId, total, motivo: d.motivo } })
             // Sin factura: C en la misma transacción.
             if (v.documento_id === null) await confirmar(c, nueva.id, usuarioId, null)
             return { devolucionId: nueva.id, yaExistia: false }

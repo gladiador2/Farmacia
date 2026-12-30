@@ -131,8 +131,31 @@ dice arriba de todo, con las ventas anteriores: hay que leerlo antes de firmar (
   aunque falte mucho para que venzan, con el motivo. «Habilitar» (`lotes.cambiar_estado`) los devuelve a la venta: pide
   cómo se resolvió, y en la bitácora queda quién lo hizo. Un lote que ya no se puede vender por su vencimiento no se
   habilita: se da de baja.
-- **Kardex:** todos los movimientos de stock, por artículo y lote. Se busca por producto, código o número de lote, y por
-  fecha. Ningún movimiento se borra ni se edita: un error se corrige con un movimiento que lo revierte.
+- **Kardex:** todos los movimientos de stock, los últimos primero y de a 50 por página. Cada renglón dice si es un
+  **Ingreso** (verde, con «+») o una **Salida** (rojo, con «−»), cada uno en su columna, de dónde viene (la compra con su
+  comprobante, la venta o el motivo que se escribió) y con cuánto quedaron el lote y el artículo. Se puede ver solo lo que
+  ingresó o solo lo que salió, elegir las fechas y buscar por producto, código o número de lote. Ningún movimiento se borra
+  ni se edita: un error se corrige con otro movimiento, desde «Ajustar stock».
+
+### Ajustar el stock
+
+Para cuando lo que hay en el estante no es lo que dice el sistema: botón «Ajustar stock» del Kardex (permiso
+`stock.ajustar`; en controlados, también `farmacia.controlados.ajustar`, y queda en el libro). Se elige el producto, o se
+escanea, después el lote y el motivo:
+
+| Motivo | Qué se escribe | En el kardex |
+|---|---|---|
+| Conteo de inventario | Cuántas **hay**; la diferencia la saca el sistema | Ingreso o salida, «Ajuste de stock» |
+| Rotura o daño | Cuántas salen | Salida, «Baja por retiro» |
+| Faltante o pérdida, Otra salida | Cuántas salen | Salida, «Ajuste de stock» |
+| Sobrante, Otro ingreso | Cuántas entran | Ingreso, «Ajuste de stock» |
+
+- La cantidad va en la unidad en que se cuenta el producto (comprimidos, ml…), no en cajas. Antes de registrar, la pantalla
+  dice con cuánto queda el lote.
+- Si alguien vendió de ese lote mientras se contaba, el ajuste no entra y avisa cuántas quedan: hay que volver a contar. Si
+  se corta la conexión, volver a apretar «Registrar ajuste» no lo hace dos veces.
+- Lo que sale porque venció se da de baja en «Alertas de stock», para que quede anotado como vencimiento. El stock nuevo
+  entra por «Compras».
 
 ## 5. La venta
 
@@ -236,6 +259,14 @@ comprobante interno sin valor fiscal.
 El tamaño del papel lo pone la impresora: en la ventana de impresión del navegador hay que elegir la impresora de
 tickets y su papel de 80 mm. En una hoja A4 el ticket sale arriba a la izquierda. Antes de atender, probarlo con «Imprimir
 prueba» en «Ticket y KuDE».
+
+### Cuánto se facturó
+
+En «Facturación» (permiso `facturacion_electronica.ver`) se elige el período: hoy, los últimos 7 o 30 días, este mes, el
+mes pasado o este año. Cuenta todos los comprobantes electrónicos de esos días. «Total facturado» son las facturas
+aprobadas menos las notas de crédito aprobadas; lo rechazado, lo anulado y lo que todavía espera a SIFEN no suma. El
+gráfico muestra las facturas aprobadas de cada día (o de cada mes, si se elige el año). Las ventas con comprobante interno
+no son facturas: están en «Ventas».
 
 ## 6. Libro de controlados
 

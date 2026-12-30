@@ -58,11 +58,12 @@ farmacia/
 ## 📝 Características
 
 ✅ Usuarios, roles y permisos; sesión con expiración; autorizaciones del regente  
-✅ Catálogo farmacéutico, lotes, ingreso de mercadería, kardex y alertas de vencimiento  
+✅ Catálogo farmacéutico, lotes, ingreso de mercadería, kardex, ajuste de stock y alertas de vencimiento  
 ✅ Venta con FEFO, recetas, controlados y factura electrónica real (simulador en desarrollo)  
 ✅ Historial con anulación y devolución con nota de crédito al mismo lote  
 ✅ Libro de controlados (exportar, verificar), bitácora, ticket versionado y KuDE histórico  
 ✅ Pantallas de configuración SIFEN, de ticket/KuDE y de ajustes del POS; descuentos por línea con tope  
+✅ Facturación por período (hoy, 7 o 30 días, mes, año) con todos los comprobantes  
 ✅ Apariencia configurable por terminal (6 temas, claro/oscuro/automático, densidad, tamaño, bordes, contraste)  
 ❌ Certificado real y SIFEN de producción (`PLAN.md` fase 12)  
 
@@ -400,8 +401,8 @@ la lista y lo que apareció al corregirlas. No hizo falta ninguna migración.
   ahora el formulario de productos tampoco muestra «Rubro». El dato sigue en `pos.articulos.rubro`: a lo nuevo el servidor le
   pone `farmacia` y editar no lo cambia (E2E-ART-01, E2E-BIT-01). No mostrar opciones de otros negocios si no lo pide.
 - Verificado: `tsc`, `test` 289/289, `test:e2e` 57/57, `sifen:tipos`, `sifen:verificar-parches`, `sifen:prueba` y
-  `sifen:prueba:next` 17/17. Sin probar: SIFEN real, una impresora de 80 mm y la dirección IP en Amplify con la variable
-  nueva (se ve recién al publicar).
+  `sifen:prueba:next` 17/17. La dirección IP en Amplify se comprobó después, con la demo publicada. Sin probar: SIFEN real y
+  una impresora de 80 mm.
 
 ## Catálogo de medicamentos de Paraguay (2026-12-30)
 
@@ -424,3 +425,29 @@ otros 5 medicamentos controlados».
   saltean y no aceptan palabras sueltas (I-CMD-01).
 - Verificado: `tsc`, `test` 301/301, `test:e2e` 59/59; los 45 ingresados, vendidos con su receta y facturados con el simulador
   en una base temporal.
+
+## Kardex, ajuste de stock y facturación por período (2026-12-30)
+
+Al cargar stock de prueba en la demo aparecieron tres faltantes. Pedido del usuario: «si, corrige todo y hace el commit y push a
+main tambien corrige el diseño del kardex de manera a entender cual es un un ingreso y cual una salida». Sin migraciones.
+
+- **Kardex** (`components/pos-kardex.tsx`): cada renglón dice «Ingreso» o «Salida» con su flecha (`components/pos-sentido.tsx`)
+  y la cantidad va en la columna INGRESO o SALIDA, con «+» o «−»; el color solo acompaña. Abajo del nombre, de dónde viene:
+  proveedor y comprobante, venta o motivo (`lib/inventario/kardex-texto.ts`). «Ingreso» es la palabra del usuario; el libro de
+  controlados sigue diciendo «Entrada». El color lleva 15 % del texto: solo, sobre su fondo tenue, no llegaba a 4,5 de contraste.
+- **Cortaba en 200 movimientos sin avisar.** `listarMovimientos` devuelve `Listado<MovimientoKardex>` (de a 50, con `sentido`
+  y `pagina`) y la pantalla usa el pie de `PosPaginas`.
+- **Ajustar stock** (`components/pos-ajuste-stock.tsx`, botón del Kardex, `stock.ajustar`): el servidor ya lo aceptaba y no
+  había pantalla. El motivo decide el tipo de movimiento (`lib/inventario/ajuste-stock.ts`) y al contar se escribe cuántas hay.
+  El pedido lleva `despuesDe`, el último movimiento del lote que vio la pantalla (`GET /api/lotes?articuloId=`): hace de clave
+  de reintento sin columna nueva y, si el lote se vendió mientras se contaba, el servidor contesta `CONFLICTO` con lo que tiene.
+  Lo vencido sale por «Alertas de stock», no por acá.
+- **Facturación** sumaba los últimos 100 comprobantes como si fueran todos. Ahora se elige el período y agrupa la base
+  (`lib/sifen/repositorios/resumen.ts`, `GET /api/sifen/documentos/resumen`, montada antes que `documentos.ts` para que
+  `/documentos/:id` no la tome). Las cuentas están en `lib/comprobantes/facturacion.ts` y el gráfico en
+  `components/pos-grafico-facturacion.tsx`: una barra por día (por mes si es el año), con los días sin ventas.
+- **Bitácora:** guarda el motivo de los ajustes y de las devoluciones; la pantalla ya decía que quedaba ahí.
+- Tailwind pone los `svg` en `display: block`: un icono dentro de un texto necesita `inline-block` para no bajar de renglón.
+- Pruebas: U-KAR-01..03, I-KAR-02..04, U-AJU-01..05, I-AJU-01..06, I-DEV-09, U-FAC-01..04, I-FAC-01/02, E2E-KAR-02/03,
+  E2E-AJS-01..04, E2E-FAC-01/02 y E2E-CEL-04. Verificado: `tsc`, `test` 327/327, `test:e2e` 68/68, `sifen:tipos`,
+  `sifen:verificar-parches`, `sifen:prueba` y `sifen:prueba:next` 17/17.

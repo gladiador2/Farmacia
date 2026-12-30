@@ -246,6 +246,13 @@ test('I-DEV-08: se devuelve lo que dice la nota de crédito, con el mismo redond
     }
 })
 
+test('I-DEV-09: el motivo de una devolución queda en la bitácora', async () => {
+    const v = await venta(false)
+    const d = await crearDevolucion(v.ventaId, { items: [{ ventaItemId: v.item, cantidad: 1 }], motivoSifen: 2, motivo: 'Envase dañado' }, regente.id)
+    const [b] = await consultar<{ detalle: unknown }>("SELECT detalle FROM pos.bitacora WHERE accion = 'devolucion.crear' AND entidad_id = $1", [String(d.id)])
+    assert.deepEqual(b.detalle, { ventaId: v.ventaId, total: 1100, motivo: 'Envase dañado' })
+})
+
 test('I-CON-06: anulación y devolución en paralelo → una gana y la otra ESTADO_NO_PERMITE; stock coherente', async () => {
     for (let i = 0; i < 5; i++) {
         const v = await venta(false)

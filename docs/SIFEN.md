@@ -198,8 +198,8 @@ async function facturar(venta: Parameters<typeof emitirFactura>[0]): Promise<voi
 Con `esperarSegundos` (0 a 60) la API espera el veredicto; si no llega a tiempo responde igual (201) con el estado
 del momento y el documento sigue su curso en la cola. `GET /api/sifen/documentos/{id}` o
 `GET /api/sifen/documentos/por-referencia/{referencia}` dan el estado actual. En el POS, el historial «Ventas» muestra
-el estado de la factura de cada venta y el tablero «Facturación» agrupa los documentos en aprobados, en proceso,
-rechazados y anulados.
+el estado de la factura de cada venta y el tablero «Facturación» cuenta los documentos del período elegido, agrupados en
+aprobados, en proceso, rechazados y anulados.
 
 ## 5. Anulaciones y devoluciones
 
@@ -233,6 +233,7 @@ salió. Si SIFEN registra la cancelación más tarde, la venta queda «Anulació
 | `POST /documentos/completo` | Emitir con el JSON completo de xmlgen (`data`/`params`) |
 | `POST /documentos/vista-previa` | Calcular totales sin emitir |
 | `GET /documentos`, `GET /documentos/{id}`, `GET /documentos/por-referencia/{ref}` | Consultar |
+| `GET /documentos/resumen?desde=2026-12-01&hasta=2026-12-31[&por=mes]` | Cantidad y total por día (o por mes), tipo y estado, con los dos días incluidos |
 | `GET /documentos/{id}/kude?formato=A4\|Ticket[&descarga=1]` | KuDE en PDF |
 | `GET /documentos/{id}/xml` | XML firmado |
 | `POST /documentos/{id}/consultar`, `/reenviar`, `/corregir`, `/correo` | Acciones sobre un documento |

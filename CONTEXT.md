@@ -113,7 +113,7 @@ T56 (retiro de lo viejo, 2026-12-23).
 |---|---|---|
 | Seguridad | `lib/auth/`, `proxy.ts`, `app/login/`, `components/pos-{login-form,sesion-provider,requiere-permiso,usuarios}.tsx` | 23 permisos, 5 roles (administrador, regente, cajero, auxiliar, auditor) y excepciones por usuario; sesión en cookie con expiración por inactividad; cada ruta envuelta en `conPermiso`; autorizaciones del regente en el mostrador |
 | Catálogo | `lib/catalogo/`, `components/pos-articulo-form.tsx` | Artículos con principios activos, presentaciones con factor, códigos de barra, condición de venta, controlados, cadena de frío, IVA por ítem; búsqueda rápida |
-| Inventario | `lib/inventario/`, `components/pos-{ingreso-mercaderia,kardex,alertas-vencimiento}.tsx` | Stock por lote solo por `pos.registrar_movimiento`; estados de lote; alertas 90/60/30 |
+| Inventario | `lib/inventario/`, `components/pos-{ingreso-mercaderia,kardex,ajuste-stock,alertas-vencimiento}.tsx` | Stock por lote solo por `pos.registrar_movimiento`; estados de lote; alertas 90/60/30 |
 | Venta | `lib/ventas/`, `lib/farmacia/{fefo,recetas}.ts`, `components/pos-{venta,lote-combobox,receta-dialog,autorizacion-dialog}.tsx` | FEFO con selector de lote, cambio de lote con motivo y autorización, recetas, idempotencia, concurrencia entre cajas |
 | Anulación y devolución | `lib/ventas/{anular-venta,devoluciones,conciliar}.ts`, `components/pos-{ventas-historial,devolucion-dialog}.tsx` | Reversión exacta al mismo lote; saga de nota de crédito; conciliador cada 60 s |
 | Controlados | `lib/farmacia/libro.ts`, `components/pos-libro-controlados.tsx` | Libro con hash encadenado, exportar CSV, verificar |

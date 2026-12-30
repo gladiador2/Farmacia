@@ -11,6 +11,7 @@ import { rutasDocumentos } from './documentos.ts';
 import { rutasNumeracion } from './numeracion.ts';
 import { rutasPlantillas } from './plantillas.ts';
 import { manejarErrorV1 } from './respuesta.ts';
+import { rutasResumen } from './resumen.ts';
 import { rutasSalud } from './salud.ts';
 import { rutasSifen } from './sifen.ts';
 import { rutasSistema } from './sistema.ts';
@@ -21,6 +22,7 @@ function crearRouter(): Router {
   const router = Router();
   router.use(rutasSalud);
   router.use(rutasCatalogos);
+  router.use(rutasResumen);
   router.use(rutasDocumentos);
   router.use(rutasNumeracion);
   router.use(rutasSifen);

@@ -47,7 +47,7 @@ function compararFefo(a: LoteFefo, b: LoteFefo): number {
 }
 
 /** Vencimiento ascendente (NULL al final), después recibidoEn, después id. */
-export function ordenarFefo(lotes: readonly LoteFefo[]): LoteFefo[] {
+export function ordenarFefo<T extends LoteFefo>(lotes: readonly T[]): T[] {
     return [...lotes].sort(compararFefo)
 }
 

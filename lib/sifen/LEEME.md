@@ -22,10 +22,10 @@ extensión `.ts`) y sus reglas de tipos, más estrictas que las del resto de far
 
 | Tipo | Archivos |
 |---|---|
-| Copias idénticas (salvo `.js` → `.ts` en los imports) | `completado/*` (menos `documento.ts`), `correo/*`, `domain/*` (menos `catalogos.ts` y `esquemas.ts`), `nucleo/{conciliacion,contexto,emision,posproceso}.ts`, `repositorios/*`, `seguridad/cifrado.ts`, `servicios/*` (menos `sistema.ts`), `sifen/{libConfig,respuestas,semaforo}.ts`, `utils/{describirError,xml}.ts` |
+| Copias idénticas (salvo `.js` → `.ts` en los imports) | `completado/*` (menos `documento.ts`), `correo/*`, `domain/*` (menos `catalogos.ts` y `esquemas.ts`), `nucleo/{conciliacion,contexto,emision,posproceso}.ts`, `repositorios/*` (menos `resumen.ts`), `seguridad/cifrado.ts`, `servicios/*` (menos `sistema.ts`), `sifen/{libConfig,respuestas,semaforo}.ts`, `utils/{describirError,xml}.ts` |
 | Copias con `from 'express'` → `from '../http/express.ts'` | `rutas/{catalogos,configuracion,numeracion,plantillas,respuesta,sifen,sistema}.ts` |
 | Adaptadas | ver la tabla siguiente |
-| Nuevas | `arranque.ts`, `http/express.ts`, `seguridad/ip.ts`, `utils/global.ts`, `utils/interop.ts`, `pruebas/flujo-completo.test.ts`, `pruebas/configurar.ts`, `tsconfig.json` |
+| Nuevas | `arranque.ts`, `http/express.ts`, `repositorios/resumen.ts` y `rutas/resumen.ts` (los comprobantes de un período, para «Facturación»), `seguridad/ip.ts`, `utils/global.ts`, `utils/interop.ts`, `pruebas/flujo-completo.test.ts`, `pruebas/configurar.ts`, `tsconfig.json` |
 | No copiadas | usuarios, sesiones, tokens de integración, auditoría por API, el asistente de consultas (SQLCoder/Ollama), la CLI y el servidor Express (`app.ts`, `servidor.ts`) |
 
 | Archivo adaptado | Cambio |

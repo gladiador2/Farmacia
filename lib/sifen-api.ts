@@ -19,6 +19,7 @@ import type {
   SaludSistema,
 } from '@/lib/sifen/domain/contratos'
 import type { ClienteMinimo, DocumentoMinimo, NotaCreditoMinima } from '@/lib/sifen/domain/esquemas'
+import type { FiltrosResumen, RenglonResumen } from '@/lib/sifen/repositorios/resumen'
 
 export type { ClienteMinimo, DocumentoDetalle, DocumentoMinimo, DocumentoResumen, EstadoDocumento, NotaCreditoMinima, ResultadoEmision }
 
@@ -114,6 +115,11 @@ export interface FiltrosDocumentos {
 
 export function listarDocumentos(f: FiltrosDocumentos = {}): Promise<Listado<DocumentoResumen>> {
   return llamar('GET', `/documentos${consulta({ ...f, estado: f.estado?.join(',') })}`)
+}
+
+/** Cuántos comprobantes hay y cuánto suman por día o por mes, según su tipo y su estado. Los dos días van incluidos. */
+export function resumirDocumentos(f: Omit<FiltrosResumen, 'ambiente'>): Promise<RenglonResumen[]> {
+  return llamar('GET', `/documentos/resumen${consulta({ ...f })}`)
 }
 
 /** Cancelación ante SIFEN: factura hasta 48 h después de aprobada, nota de crédito hasta 168 h. */

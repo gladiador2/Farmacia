@@ -1799,9 +1799,10 @@ desde Next 15 los GET de las rutas ya son dinámicos):
 | `GET /api/articulos/{id}` | `articulos.ver` | → `ArticuloCatalogo` con todos sus lotes |
 | `POST /api/articulos`, `PUT /api/articulos/{id}` | `articulos.editar` | `ArticuloEntrada` (artículo + principios + presentaciones + códigos) |
 | `POST /api/lotes` | `stock.recibir` | `{ proveedor, comprobante?, items: [{ articuloId, presentacionId, cantidad, lote, vencimiento, costoUnitario }] }` → ingreso. Crea el lote o suma al existente (el vencimiento debe coincidir). Movimiento `ingreso_compra`. |
+| `GET /api/lotes` | `stock.ajustar` | `?articuloId` → `LoteAjuste[]`: los lotes que se pueden ajustar, también los agotados, con su último movimiento |
 | `PUT /api/lotes/{id}/estado` | `lotes.cambiar_estado` | `{ estado, motivo }` (bitácora `lote.cambiar_estado`) |
-| `POST /api/inventario/ajustes` | `stock.ajustar` (+ `farmacia.controlados.ajustar` si es controlado) | `{ loteId, tipo: ajuste_positivo\|ajuste_negativo\|baja_vencimiento\|baja_retiro, cantidad, motivo }` |
-| `GET /api/inventario/movimientos` | `articulos.ver` | `?articuloId&loteId&desde&hasta` → kardex |
+| `POST /api/inventario/ajustes` | `stock.ajustar` (+ `farmacia.controlados.ajustar` si es controlado) | `{ loteId, tipo: ajuste_positivo\|ajuste_negativo\|baja_vencimiento\|baja_retiro, cantidad, motivo, despuesDe? }` → 201 (200 si `yaExistia`). `despuesDe`: el último movimiento del lote que vio la pantalla; si después hubo otro → `CONFLICTO`, y si es este mismo ajuste, no se repite. |
+| `GET /api/inventario/movimientos` | `articulos.ver` | `?q&articuloId&loteId&desde&hasta&sentido=entrada\|salida&pagina` → `Listado<MovimientoKardex>` (de a 50) |
 | `GET /api/farmacia/alertas` | `articulos.ver` | → 6.5 |
 | `GET /api/farmacia/libro`, `GET /api/farmacia/libro/exportar`, `GET /api/farmacia/libro/verificar` | `farmacia.controlados.auditar` | 6.4 |
 | `POST /api/ventas` | `ventas.crear` | `PedidoVenta` (abajo), `?esperarSegundos` → 201 `ResultadoVenta` (200 si `yaExistia`) |

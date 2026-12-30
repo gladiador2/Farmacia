@@ -2,26 +2,23 @@
 
 import { useEffect, useState } from 'react'
 import { Activity, ArrowDownRight, CheckCircle2, Clock3, FileCheck2, FileWarning, ShieldCheck, Sparkles, XCircle } from 'lucide-react'
-import { fechaDe, money } from '@/lib/format'
-import { listarDocumentos, urlKude } from '@/lib/sifen-api'
-import type { DocumentoResumen, EstadoDocumento } from '@/lib/sifen-api'
+import { grupoDe, PERIODOS, rangoDe, resumirFacturacion } from '@/lib/comprobantes/facturacion'
+import type { Periodo, Rango, ResumenFacturacion } from '@/lib/comprobantes/facturacion'
+import { contar, fechaDe, fechaDia, money } from '@/lib/format'
+import { hoyParaguay } from '@/lib/pos/fechas'
+import { ErrorSifen, listarDocumentos, resumirDocumentos, urlKude } from '@/lib/sifen-api'
+import type { DocumentoResumen } from '@/lib/sifen-api'
+import PosGraficoFacturacion from './pos-grafico-facturacion'
 import styles from './billing-dashboard.module.css'
 
-const MUESTRA = 100
-
-type Grupo = 'approved' | 'contingency' | 'rejected' | 'annulled'
-
-/** Mapa de PLAN 8.3: el estado del motor en cuatro grupos para la interfaz. */
-function grupoDe(estado: EstadoDocumento): Grupo {
-  if (estado === 'aprobado' || estado === 'aprobado_observacion') return 'approved'
-  if (estado === 'pendiente' || estado === 'enviando' || estado === 'en_lote') return 'contingency'
-  if (estado === 'cancelado' || estado === 'inutilizado') return 'annulled'
-  return 'rejected'
-}
-
+const RECIENTES = 10
 const ICONO_GRUPO = { approved: CheckCircle2, contingency: Clock3, rejected: FileWarning, annulled: XCircle }
-/** El día para la etiqueta de una barra: 29/12. */
-const diaCorto = (iso: string) => fechaDe(iso).slice(0, 5)
+
+interface Datos {
+  rango: Rango
+  resumen: ResumenFacturacion
+  recientes: DocumentoResumen[]
+}
 
 function InvoiceRow({ document }: { document: DocumentoResumen }) {
   const grupo = grupoDe(document.estado)
@@ -30,64 +27,18 @@ function InvoiceRow({ document }: { document: DocumentoResumen }) {
   return <tr><td><b>{document.tipoDocumento === 1 ? '' : `${document.tipoDocumentoNombre} · `}{document.numero}</b><small>CDC {document.cdc}</small></td><td>{document.receptorNombre}<small>{receptor}</small></td><td>{fechaDe(document.fechaEmision)}</td><td className={styles.numeric}>Gs. {money(document.total)}</td><td><span className={`${styles.stateBadge} ${styles[grupo]}`}><Icon size={13}/>{document.estadoEtiqueta}</span></td><td><a href={urlKude(document.id, 'Ticket')} target="_blank" rel="noreferrer" aria-label={`KuDE de ${document.numero}`}><FileCheck2 size={15}/></a></td></tr>
 }
 
-/** Monto corto para la etiqueta de una barra: «1,5 M», «148 mil» o el monto entero. */
-function montoCorto(monto: number): string {
-  if (monto >= 1_000_000) return `${(monto / 1_000_000).toLocaleString('es-PY', { maximumFractionDigits: 1 })} M`
-  if (monto >= 1_000) return `${Math.round(monto / 1_000).toLocaleString('es-PY')} mil`
-  return money(monto)
-}
-
-export default function BillingDashboard({ onOpenDocuments }: { onOpenDocuments: () => void }) {
-  const [documents, setDocuments] = useState<DocumentoResumen[] | null>(null)
-  const [error, setError] = useState<string | null>(null)
-
-  useEffect(() => {
-    let cancelled = false
-    listarDocumentos({ porPagina: MUESTRA, orden: 'fecha_desc' })
-      .then((r) => { if (!cancelled) setDocuments(r.items) })
-      .catch((e: unknown) => { if (!cancelled) setError(e instanceof Error ? e.message : 'Error desconocido') })
-    return () => {
-      cancelled = true
-    }
-  }, [])
-
-  if (error) {
-    return <div className={styles.dashboard}><header className={styles.pageHeader}><div><span className={styles.kicker}>FACTURACIÓN ELECTRÓNICA · SIFEN</span><h1>Resumen de facturación</h1><p>Estado de tus comprobantes electrónicos y actividad reciente.</p></div><div className={styles.period}><Activity size={15}/><span>Error al cargar datos</span></div></header><p role="alert">{error}</p></div>
-  }
-
-  if (documents === null) {
-    return <div className={styles.dashboard}><header className={styles.pageHeader}><div><span className={styles.kicker}>FACTURACIÓN ELECTRÓNICA · SIFEN</span><h1>Resumen de facturación</h1><p>Estado de tus comprobantes electrónicos y actividad reciente.</p></div><div className={styles.period}><Activity size={15}/><span role="status">Cargando comprobantes…</span></div></header></div>
-  }
-
-  const cuenta = (g: Grupo) => documents.filter((doc) => grupoDe(doc.estado) === g).length
-  // Facturado: facturas aprobadas menos notas de crédito aprobadas.
-  const total = documents.filter((doc) => grupoDe(doc.estado) === 'approved').reduce((sum, doc) => sum + (doc.tipoDocumento === 5 ? -doc.total : doc.total), 0)
-  const approved = cuenta('approved')
-  const contingencies = cuenta('contingency')
-  const rejected = cuenta('rejected')
-  const annulled = cuenta('annulled')
-
-  const trendMap = new Map<string, number>()
-  for (const doc of [...documents].reverse()) {
-    if (doc.tipoDocumento !== 1 || grupoDe(doc.estado) !== 'approved') continue
-    const d = diaCorto(doc.fechaEmision)
-    trendMap.set(d, (trendMap.get(d) ?? 0) + doc.total)
-  }
-  const trend = Array.from(trendMap.entries()).map(([day, amount]) => ({ day, amount }))
-  const peakAmount = trend.length > 0 ? Math.max(...trend.map(item => item.amount)) : 0
+function Resumen({ rango, resumen, recientes, onOpenDocuments }: Datos & { onOpenDocuments: () => void }) {
+  const { emitidos, porGrupo } = resumen
   const statusItems = [
-    { label: 'Aprobados', count: approved, kind: 'approved' },
-    { label: 'En proceso', count: contingencies, kind: 'contingency' },
-    { label: 'Rechazados', count: rejected, kind: 'rejected' },
-    { label: 'Anulados', count: annulled, kind: 'annulled' },
-  ].map(item => ({ ...item, percentage: documents.length > 0 ? Math.round((item.count / documents.length) * 1000) / 10 : 0 }))
+    { label: 'Aprobados', count: porGrupo.approved, kind: 'approved' },
+    { label: 'En proceso', count: porGrupo.contingency, kind: 'contingency' },
+    { label: 'Rechazados', count: porGrupo.rejected, kind: 'rejected' },
+    { label: 'Anulados', count: porGrupo.annulled, kind: 'annulled' },
+  ].map(item => ({ ...item, percentage: emitidos > 0 ? Math.round((item.count / emitidos) * 1000) / 10 : 0 }))
+  // Un solo día (o un solo mes) no es una evolución: los números ya están arriba.
+  const conGrafico = resumen.serie.length > 1
 
-  return <div className={styles.dashboard}>
-    <header className={styles.pageHeader}>
-      <div><span className={styles.kicker}>FACTURACIÓN ELECTRÓNICA · SIFEN</span><h1>Resumen de facturación</h1><p>Estado de tus comprobantes electrónicos y actividad reciente.</p></div>
-      <div className={styles.period}><Activity size={15}/><span>Datos de la base</span></div>
-    </header>
-
+  return <>
     <section className={styles.connectionBanner} aria-label="Estado de integración SIFEN">
       <div className={styles.connectionMark}><ShieldCheck size={20}/></div>
       <div className={styles.connectionText}><b>Flujo de facturación electrónica</b><span>Emisión de DE, recepción de CDC y representación KuDE</span></div>
@@ -95,25 +46,22 @@ export default function BillingDashboard({ onOpenDocuments }: { onOpenDocuments:
     </section>
 
     <section className={styles.metricGrid} aria-label="Indicadores de facturación">
-      <article className={styles.metricCard}><div className={styles.metricTop}><span>Documentos emitidos</span><span className={styles.metricIcon}><FileCheck2 size={17}/></span></div><strong>{documents.length}</strong><small>Últimos {MUESTRA} comprobantes</small></article>
-      <article className={styles.metricCard}><div className={styles.metricTop}><span>Total facturado</span><span className={styles.metricIcon}><Activity size={17}/></span></div><strong>Gs. {money(total)}</strong><small>Facturas aprobadas menos notas de crédito</small></article>
-      <article className={styles.metricCard}><div className={styles.metricTop}><span>Aprobados por SIFEN</span><span className={styles.metricIcon}><CheckCircle2 size={17}/></span></div><strong>{approved}</strong><small>Documentos aceptados</small></article>
-      <article className={styles.metricCard}><div className={styles.metricTop}><span>Con incidencias</span><span className={styles.metricIcon}><FileWarning size={17}/></span></div><strong>{contingencies + rejected}</strong><small><ArrowDownRight size={13}/> {contingencies} en proceso · {rejected} rechazados · {annulled} anulados</small></article>
+      <article className={styles.metricCard}><div className={styles.metricTop}><span>Documentos emitidos</span><span className={styles.metricIcon}><FileCheck2 size={17}/></span></div><strong>{money(emitidos)}</strong><small>{contar(resumen.cantidadFacturas, 'factura')} · {contar(resumen.cantidadNotas, 'nota de crédito', 'notas de crédito')}</small></article>
+      <article className={styles.metricCard}><div className={styles.metricTop}><span>Total facturado</span><span className={styles.metricIcon}><Activity size={17}/></span></div><strong>Gs. {money(resumen.facturado)}</strong><small>{resumen.notasCredito > 0 ? `Facturas Gs. ${money(resumen.facturas)} − notas de crédito Gs. ${money(resumen.notasCredito)}` : 'Facturas aprobadas menos notas de crédito'}</small></article>
+      <article className={styles.metricCard}><div className={styles.metricTop}><span>Aprobados por SIFEN</span><span className={styles.metricIcon}><CheckCircle2 size={17}/></span></div><strong>{money(porGrupo.approved)}</strong><small>Documentos aceptados</small></article>
+      <article className={styles.metricCard}><div className={styles.metricTop}><span>Con incidencias</span><span className={styles.metricIcon}><FileWarning size={17}/></span></div><strong>{money(porGrupo.contingency + porGrupo.rejected)}</strong><small><ArrowDownRight size={13}/> {porGrupo.contingency} en proceso · {porGrupo.rejected} rechazados · {porGrupo.annulled} anulados</small></article>
     </section>
 
-    <div className={styles.chartGrid}>
-      <section className={styles.trendPanel} aria-labelledby="billing-trend-title">
-        <div className={styles.chartHeader}><div><span className={styles.kicker}>ACTIVIDAD POR FECHA</span><h2 id="billing-trend-title">Evolución de facturación</h2></div><span className={styles.chartCaption}>Gs. · por fecha</span></div>
-        <div className={styles.barChart} role="img" aria-label={`Facturación por día: ${trend.map(item => `${item.day} ${money(item.amount)} guaraníes`).join(', ')}`}>
-          {trend.map(item => <div className={styles.barColumn} key={item.day}><span className={styles.barValue}>{montoCorto(item.amount)}</span><div className={styles.barTrack}><span className={styles.bar} style={{ height: `${Math.max(8, item.amount / peakAmount * 100)}%` }}/></div><span className={styles.barLabel}>{item.day}</span></div>)}
-        </div>
-        <div className={styles.chartLegend}><span>Facturación bruta por día</span><b>Máximo: Gs. {money(peakAmount)}</b></div>
-      </section>
+    <div className={`${styles.chartGrid} ${conGrafico ? '' : styles.sinGrafico}`}>
+      {conGrafico && <section className={styles.trendPanel} aria-labelledby="billing-trend-title">
+        <div className={styles.chartHeader}><div><span className={styles.kicker}>{rango.por === 'dia' ? 'ACTIVIDAD POR DÍA' : 'ACTIVIDAD POR MES'}</span><h2 id="billing-trend-title">Evolución de facturación</h2></div><span className={styles.chartCaption}>Facturas aprobadas, en Gs.</span></div>
+        <PosGraficoFacturacion serie={resumen.serie} por={rango.por}/>
+      </section>}
       <section className={styles.statusPanel} aria-labelledby="billing-status-title">
-        <span className={styles.kicker}>RESUMEN DEL PERIODO</span><h2 id="billing-status-title">Estado de documentos</h2>
-        <div className={styles.statusSummary}><b>{documents.length}</b><span>de los últimos {MUESTRA} comprobantes</span></div>
-        <div className={styles.statusBar} role="img" aria-label={statusItems.map(item => `${item.label}: ${item.count}`).join(', ')}>{statusItems.map(item => <span key={item.kind} className={`${styles.statusSegment} ${styles[item.kind]}`} style={{ width: `${item.percentage}%` }}/>)}</div>
-        <ul className={styles.statusList}>{statusItems.map(item => <li key={item.kind}><span className={styles.statusLabel}><i className={`${styles.statusDot} ${styles[item.kind]}`}/>{item.label}</span><b>{item.count} · {item.percentage}%</b></li>)}</ul>
+        <span className={styles.kicker}>RESUMEN DEL PERÍODO</span><h2 id="billing-status-title">Estado de documentos</h2>
+        <div className={styles.statusSummary}><b>{money(emitidos)}</b><span>{emitidos === 1 ? 'comprobante' : 'comprobantes'} en el período</span></div>
+        <div className={styles.statusBar} role="img" aria-label={statusItems.map(item => `${item.label}: ${item.count}`).join(', ')}>{statusItems.filter(item => item.count > 0).map(item => <span key={item.kind} className={`${styles.statusSegment} ${styles[item.kind]}`} style={{ width: `${item.percentage}%` }}/>)}</div>
+        <ul className={styles.statusList}>{statusItems.map(item => <li key={item.kind}><span className={styles.statusLabel}><i className={`${styles.statusDot} ${styles[item.kind]}`}/>{item.label}</span><b>{money(item.count)} · {item.percentage.toLocaleString('es-PY')} %</b></li>)}</ul>
       </section>
     </div>
 
@@ -121,7 +69,7 @@ export default function BillingDashboard({ onOpenDocuments }: { onOpenDocuments:
       <section className={styles.documentsPanel} aria-labelledby="recent-documents-title">
         <div className={styles.panelHeader}><div><span className={styles.kicker}>ACTIVIDAD</span><h2 id="recent-documents-title">Comprobantes recientes</h2></div><button type="button" onClick={onOpenDocuments}>Ver ventas</button></div>
         <p className={styles.demoDisclaimer}>Facturas y notas de crédito del motor SIFEN; la venta de cada una está en «Ventas».</p>
-        <div className={styles.tableWrap}><table><thead><tr><th>COMPROBANTE</th><th>CLIENTE</th><th>FECHA</th><th>TOTAL</th><th>ESTADO</th><th>KUDE</th></tr></thead><tbody>{documents.slice(0, 10).map(item => <InvoiceRow key={item.id} document={item}/>)}</tbody></table></div>
+        <div className={styles.tableWrap}><table><thead><tr><th>COMPROBANTE</th><th>CLIENTE</th><th>FECHA</th><th>TOTAL</th><th>ESTADO</th><th>KUDE</th></tr></thead><tbody>{recientes.map(item => <InvoiceRow key={item.id} document={item}/>)}</tbody></table></div>
       </section>
 
       <section className={styles.guidePanel} aria-labelledby="sifen-guide-title">
@@ -135,5 +83,44 @@ export default function BillingDashboard({ onOpenDocuments }: { onOpenDocuments:
         <div className={styles.guideNote}><Sparkles size={15}/><span>Los rechazos y contingencias deben revisarse antes de dar por cerrado el ciclo.</span></div>
       </section>
     </div>
+  </>
+}
+
+/** Los comprobantes electrónicos de un período. Las cuentas las hace la base con todos, no con los que entran en una lista. */
+export default function BillingDashboard({ onOpenDocuments }: { onOpenDocuments: () => void }) {
+  const [periodo, setPeriodo] = useState<Periodo>('ultimos_30')
+  const [datos, setDatos] = useState<Datos | null>(null)
+  const [cargando, setCargando] = useState(true)
+  const [error, setError] = useState<string | null>(null)
+
+  useEffect(() => {
+    let vivo = true
+    const rango = rangoDe(periodo, hoyParaguay())
+    setCargando(true)
+    setError(null)
+    Promise.all([resumirDocumentos(rango), listarDocumentos({ porPagina: RECIENTES })])
+      .then(([renglones, { items }]) => { if (vivo) setDatos({ rango, resumen: resumirFacturacion(renglones, rango), recientes: items }) })
+      .catch((e: unknown) => {
+        if (!vivo) return
+        setDatos(null)
+        setError(e instanceof ErrorSifen ? e.message : 'No se pudieron cargar los comprobantes.')
+      })
+      .finally(() => { if (vivo) setCargando(false) })
+    return () => { vivo = false }
+  }, [periodo])
+
+  const fechas = datos && (datos.rango.desde === datos.rango.hasta ? [datos.rango.desde] : [datos.rango.desde, datos.rango.hasta])
+  return <div className={styles.dashboard}>
+    <header className={styles.pageHeader}>
+      <div><span className={styles.kicker}>FACTURACIÓN ELECTRÓNICA · SIFEN</span><h1>Resumen de facturación</h1><p>Estado de tus comprobantes electrónicos y actividad reciente.</p></div>
+      <div className={styles.periodo}>
+        <label>Período <select value={periodo} onChange={(e) => setPeriodo(e.target.value as Periodo)} aria-describedby="facturacion-fechas">{PERIODOS.map((p) => <option key={p.valor} value={p.valor}>{p.texto}</option>)}</select></label>
+        <small id="facturacion-fechas">{fechas?.map(fechaDia).join(' al ')}</small>
+      </div>
+    </header>
+    {error && <p role="alert">{error}</p>}
+    {!datos && cargando && <p role="status">Cargando comprobantes…</p>}
+    {/* Al cambiar de período, lo anterior queda atenuado hasta que llega lo nuevo. */}
+    {datos && <div className={cargando ? styles.anterior : undefined} aria-busy={cargando}><Resumen {...datos} onOpenDocuments={onOpenDocuments}/></div>}
   </div>
 }

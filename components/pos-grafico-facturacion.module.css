@@ -1,0 +1,34 @@
+/* Barras de «Facturación»: una sola serie, un solo color. Al puntero responde la columna entera, no solo la barra. */
+.grafico { display: flex; height: 176px; margin-top: 12px }
+.columna { display: flex; flex: 1 1 0; flex-direction: column; min-width: 0 }
+
+/* El espacio de arriba es para el monto de la barra más alta. */
+.area {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 4px;
+  min-height: 0;
+  padding-top: 20px;
+  border-bottom: 1px solid var(--borde-fuerte);
+}
+.elegida .area { background: var(--superficie-3) }
+
+.barra {
+  flex: none;
+  width: min(26px, 72%);
+  min-height: 2px;
+  border-radius: var(--radio-chico) var(--radio-chico) 0 0;
+  background: var(--acento);
+}
+
+.monto { flex: none; color: var(--texto); font-size: 11px; font-weight: 650; line-height: 1; white-space: nowrap }
+
+/* Son más anchos que la columna: se salen parejo para los dos lados. */
+.fecha { display: flex; justify-content: center; height: 22px; padding-top: 7px; color: var(--texto-suave); font-size: 10px; line-height: 1; white-space: nowrap }
+
+.lectura { margin: 8px 0 0; color: var(--texto-suave); font-size: 12px; line-height: 1.5 }
+.lectura b { color: var(--texto) }
+.vacio { margin: 0; padding: 62px 12px; color: var(--texto-suave); font-size: 12px; text-align: center }

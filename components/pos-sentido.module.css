@@ -1,0 +1,22 @@
+/* Lo que entra y lo que sale: el mismo color en el kardex y al ajustar el stock. Va con algo del color del texto porque
+   solo, sobre su fondo tenue, no llega al contraste que necesita una letra chica (4,5). */
+.entrada { --sentido: color-mix(in oklab, var(--exito) 85%, var(--texto)); --sentido-suave: var(--exito-suave); --sentido-borde: var(--exito-borde) }
+.salida { --sentido: color-mix(in oklab, var(--peligro) 85%, var(--texto)); --sentido-suave: var(--peligro-suave); --sentido-borde: var(--peligro-borde) }
+
+/* Todas del mismo ancho: una debajo de otra se leen como una columna. */
+.sentido {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  width: 78px;
+  padding: 5px 0;
+  border: 1px solid var(--sentido-borde);
+  border-radius: var(--radio-pleno);
+  background: var(--sentido-suave);
+  color: var(--sentido);
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1;
+}

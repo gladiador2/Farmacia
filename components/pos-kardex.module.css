@@ -1,0 +1,24 @@
+/* Kardex: si ingresó o salió lo dicen la palabra con su flecha, la columna y el signo; el color solo acompaña. */
+.fila > td:first-child { box-shadow: inset 3px 0 0 var(--sentido) }
+
+.movimiento { display: flex; align-items: center; gap: 11px }
+
+/* De dónde viene: el comprobante o el motivo se leen enteros. Las celdas de las tablas no cortan en renglones. */
+.origen {
+  display: block;
+  min-width: 130px;
+  max-width: 250px;
+  margin-top: 3px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  line-height: 1.4;
+}
+
+.cantidad { display: block; color: var(--sentido); font-size: 14px; font-weight: 700 }
+
+th.titulo { color: var(--sentido); white-space: nowrap }
+th.titulo svg { display: inline-block; margin-right: 4px; vertical-align: -1px }
+
+/* Los filtros llevan la misma flecha que las filas. */
+.filtro { display: inline-flex; align-items: center; gap: 5px }
+.filtro svg { color: var(--sentido) }

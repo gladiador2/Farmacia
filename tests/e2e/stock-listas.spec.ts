@@ -1,7 +1,7 @@
 // Las listas del stock dicen lo mismo que hace el sistema: la condición de venta con su nombre, el kardex por producto,
 // código o lote, y en las alertas qué lote no se puede vender, cuál sale por vencimiento o por retiro y cuál está apartado.
-import type { Page } from '@playwright/test'
-import { agregar, consultarBase, crearArticulo, entrar, expect, menu, otroNavegador, saldoLote, test } from './utils.ts'
+import type { Locator, Page } from '@playwright/test'
+import { agregar, consultarBase, contraste, crearArticulo, entrar, expect, menu, otroNavegador, saldoLote, test, usuario } from './utils.ts'
 
 const FECHA = /\d{2}\/\d{2}\/\d{4}/
 
@@ -36,10 +36,78 @@ test('E2E-KAR-01: el kardex se busca por producto, código o lote', async ({ pag
         await expect(filas.first()).toContainText(producto)
     }
     await expect(filas).toContainText('Lote KDX-B')
-    await expect(filas.getByRole('cell').first()).toContainText(FECHA)
-    await expect(filas.getByRole('cell').nth(2)).toContainText(FECHA)
+    // El vencimiento del lote y cuándo se movió.
+    await expect(await celda(filas, 'ARTÍCULO / LOTE')).toContainText(FECHA)
+    await expect(await celda(filas, 'FECHA')).toContainText(FECHA)
     await buscar.fill('no hay nada así')
     await expect(page.getByText('Sin movimientos para este filtro.')).toBeVisible()
+})
+
+/** La celda de una fila en la columna con ese título. */
+async function celda(fila: Locator, columna: string): Promise<Locator> {
+    const titulos = (await fila.page().getByRole('columnheader').allTextContents()).map((t) => t.trim())
+    expect(titulos).toContain(columna)
+    return fila.getByRole('cell').nth(titulos.indexOf(columna))
+}
+
+const mover = (tipo: string, loteId: number, cantidad: number, veces = 1) =>
+    consultarBase('SELECT pos.registrar_movimiento($1, $2, $3, $4) FROM generate_series(1, $5)', [tipo, loteId, cantidad, usuario('administrador').id, veces])
+
+test('E2E-KAR-02: el kardex dice con una palabra, la columna y el signo qué entró y qué salió, y deja ver solo uno', async ({ page }) => {
+    const nombre = 'E2E Entra y sale'
+    const { lotes } = await crearArticulo({ sku: 'E2E-EYS', nombre, precio: 1000, lotes: [{ numero: 'EYS-1', diasVencimiento: 300, saldo: 30 }] })
+    await mover('ingreso_compra', lotes['EYS-1'], 24)
+    await mover('venta', lotes['EYS-1'], -2)
+    await entrar(page, 'auxiliar')
+    await menu(page, 'Kardex').click()
+    await page.getByLabel('Buscar en el kardex').fill(nombre)
+    const filas = page.getByRole('row').filter({ hasText: nombre })
+    await expect(filas).toHaveCount(3)
+    const [venta, compra] = [filas.filter({ hasText: 'Venta' }), filas.filter({ hasText: 'Compra' })]
+    for (const [fila, palabra, llena, vacia, cantidad] of [[compra, 'Ingreso', 'INGRESO', 'SALIDA', '+24'], [venta, 'Salida', 'SALIDA', 'INGRESO', '−2']] as const) {
+        const chip = fila.getByText(palabra, { exact: true })
+        await expect(chip).toBeVisible()
+        await expect(await celda(fila, llena)).toContainText(cantidad)
+        await expect(await celda(fila, vacia)).toHaveText('')
+        for (const modo of ['claro', 'oscuro']) {
+            await page.evaluate((m) => document.documentElement.setAttribute('data-apariencia', m), modo)
+            expect(await contraste(chip), `${palabra} en ${modo}`).toBeGreaterThanOrEqual(4.5)
+            expect(await contraste((await celda(fila, llena)).getByText(cantidad)), `${cantidad} en ${modo}`).toBeGreaterThanOrEqual(4.5)
+        }
+    }
+    await expect(await celda(venta, 'SALDO LOTE')).toHaveText('52')
+
+    const ver = page.getByRole('group', { name: 'Ver ingresos o salidas' })
+    await ver.getByRole('button', { name: 'Ingresos' }).click()
+    await expect(filas).toHaveCount(2)
+    await expect(filas.getByText('Salida', { exact: true })).toHaveCount(0)
+    await ver.getByRole('button', { name: 'Salidas' }).click()
+    await expect(filas).toHaveCount(1)
+    await expect(filas).toContainText('Venta')
+    await ver.getByRole('button', { name: 'Todos' }).click()
+    await expect(filas).toHaveCount(3)
+})
+
+test('E2E-KAR-03: el kardex va por páginas: dice cuántos movimientos hay y se llega hasta el primero', async ({ page }) => {
+    const nombre = 'E2E Kárdex Largo'
+    const { lotes } = await crearArticulo({ sku: 'E2E-KLG', nombre, precio: 1000, lotes: [{ numero: 'KLG-1', diasVencimiento: 300, saldo: 500 }] })
+    await mover('venta', lotes['KLG-1'], -1, 69)
+    await entrar(page, 'auxiliar')
+    await menu(page, 'Kardex').click()
+    const buscar = page.getByLabel('Buscar en el kardex')
+    await buscar.fill(nombre)
+    const filas = page.getByRole('row').filter({ hasText: nombre })
+    await expect(page.getByText('70 movimientos · página 1 de 2')).toBeVisible()
+    await expect(filas).toHaveCount(50)
+    await page.getByRole('button', { name: 'Página siguiente' }).click()
+    await expect(page.getByText('70 movimientos · página 2 de 2')).toBeVisible()
+    await expect(filas).toHaveCount(20)
+    await expect(filas.last()).toContainText('Apertura')
+    // Con otro filtro se vuelve a la primera página: en la segunda no habría nada.
+    await buscar.fill('E2E Entra y sale nada')
+    await expect(page.getByText('Sin movimientos para este filtro.')).toBeVisible()
+    await buscar.fill(nombre)
+    await expect(page.getByText('70 movimientos · página 1 de 2')).toBeVisible()
 })
 
 test('E2E-ALE-01: un lote que no se puede vender no figura disponible, y solo lo vencido sale por vencimiento', async ({ page }) => {
