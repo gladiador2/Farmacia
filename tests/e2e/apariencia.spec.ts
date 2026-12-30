@@ -104,9 +104,14 @@ test('E2E-APA-03: en todas las secciones los campos tienen marco, las casillas v
         fallas.push(...r.fallas.map((f) => `${pantalla}: ${f}`))
         // Una tabla ancha se desplaza dentro de su recuadro, no con toda la página.
         await page.setViewportSize({ width: 390, height: 844 })
-        const ancho = await page.evaluate(() => document.documentElement.scrollWidth)
-        if (ancho > 390) fallas.push(`${pantalla}: en el celular se ensancha a ${ancho} px`)
-        fallas.push(...(await textosQueNoEntran(page)).map((t) => `${pantalla}: en el celular no entra el texto de «${t}»`))
+        for (const escala of ['125', '100']) {
+            const ancho = await page.evaluate((e) => {
+                document.documentElement.dataset.escala = e
+                return document.documentElement.scrollWidth
+            }, escala)
+            if (ancho > 390) fallas.push(`${pantalla}: en el celular, al ${escala} %, se ensancha a ${ancho} px`)
+            fallas.push(...(await textosQueNoEntran(page)).map((t) => `${pantalla}: en el celular, al ${escala} %, no entra el texto de «${t}»`))
+        }
         await page.setViewportSize(pc)
     }
     const menu = page.getByRole('navigation', { name: 'Navegación principal' }).getByRole('button')

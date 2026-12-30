@@ -94,7 +94,8 @@ export default function PosComprobantesConfig() {
           <label className={styles.checkLabel}><input type="checkbox" checked={factura} onChange={(e) => setFactura(e.target.checked)}/> Ver como factura electrónica</label>
           <button type="button" className={styles.secondaryButton} onClick={() => window.print()}>Imprimir prueba</button>
         </div>
-        <PosTicketPreview renglones={renglones} anchoPapel={config.anchoPapel}/>
+        {/* Adentro de un flex se achica cuando la pantalla es más angosta que el papel. */}
+        <div style={{ display: 'flex' }}><PosTicketPreview renglones={renglones} anchoPapel={config.anchoPapel}/></div>
       </div>
     </div>
   </div>
