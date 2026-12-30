@@ -172,7 +172,6 @@ async function parseXML(xmlContent) {
 
   const gTimb        = val(DE['gTimb']);
   const gDatGralOpe  = val(DE['gDatGralOpe']);
-  const gOpeDE       = val(DE['gOpeDE']);
   const gEmis        = val(gDatGralOpe['gEmis']);
   const gDatRec      = val(gDatGralOpe['gDatRec']);
   const gOpeCom      = val(gDatGralOpe['gOpeCom']);
@@ -209,6 +208,10 @@ async function parseXML(xmlContent) {
     const gCamIVA      = val(item['gCamIVA'] || [{}]);
     const tasaIVA      = String(val(gCamIVA['dTasaIVA'] || ['10']));
     const totOpe       = parseFloat(val(gValorResta['dTotOpeItem'] || ['0'])) || 0;
+    // ADAPTADO para farmacia: un ítem gravado en parte (iAfecIVA 4) tiene una parte exenta (dBasExe), que ya está en el
+    // subtotal de las exentas; el importe salía entero en la columna de la tasa.
+    const exento       = tasaIVA === '0' ? totOpe : Math.round(parseFloat(val(gCamIVA['dBasExe'] || ['0'])) || 0);
+    const gravado      = totOpe - exento;
 
     return {
       codigo:          val(item['dCodInt']       || ['']),
@@ -217,9 +220,9 @@ async function parseXML(xmlContent) {
       cantidad:        val(item['dCantProSer']   || ['1']),
       precioUnitario:  val(gValorItem['dPUniProSer'] || ['0']),
       descuento:       val(gValorResta['dDescItem']  || ['0']),
-      exentas: tasaIVA === '0' ? totOpe : 0,
-      iva5:    tasaIVA === '5' ? totOpe : 0,
-      iva10:   tasaIVA === '10' ? totOpe : 0,
+      exentas: exento,
+      iva5:    tasaIVA === '5' ? gravado : 0,
+      iva10:   tasaIVA === '10' ? gravado : 0,
     };
   });
 
@@ -240,9 +243,8 @@ async function parseXML(xmlContent) {
 
   const condOpe = val(gCamCond?.['iCondOpe'] || ['1']);
 
-  // Fecha firma (para hora de emisión)
-  const dFecFirma = val(gOpeDE?.['dFecFirma'] || val(DE['dFecFirma'] || ['']));
-  const horaFirma = dFecFirma ? dFecFirma.split('T')[1] : '';
+  // ADAPTADO para farmacia: fecha y hora de emisión, las dos de dFeEmiDE (la hora se tomaba de la firma, dFecFirma).
+  const emision = String(val(gDatGralOpe['dFeEmiDE'] || ['']));
 
   // ── Documento asociado (grupo H, hijo directo de DE — no de gDtipDE) ────────
   // Solo presente en tipoDocumento 4/5/6/7 (Autofactura, Nota de Crédito/Débito,
@@ -273,7 +275,7 @@ async function parseXML(xmlContent) {
     serie,
     timbrado:           val(gTimb['dNumTim']),
     fechaInicioVigencia: formatDate(val(gTimb['dFeIniT'] || gTimb['dFeIniVig'] || [''])),
-    fechaEmision:       formatDateTime(val(gDatGralOpe['dFeEmiDE']), horaFirma),
+    fechaEmision:       formatDateTime(emision, emision.split('T')[1]),
     // Emisor
     rucEmisor:          `${val(gEmis['dRucEm'])}-${val(gEmis['dDVEmi'] || [''])}`,
     nombreEmisor:       val(gEmis['dNomEmi']   || ['']),
@@ -312,6 +314,7 @@ async function parseXML(xmlContent) {
     subExenta:      val(gTotSub['dSubExe']      || ['0']),
     sub5:           val(gTotSub['dSub5']        || ['0']),
     sub10:          val(gTotSub['dSub10']       || ['0']),
+    redondeo:       parseFloat(val(gTotSub['dRedon'] || ['0'])) || 0, // ADAPTADO para farmacia
     totalOperacion: val(gTotSub['dTotGralOpe']  || ['0']),
     iva5:           val(gTotSub['dIVA5']        || ['0']),
     iva10:          val(gTotSub['dIVA10']       || ['0']),
@@ -663,8 +666,8 @@ async function generatePDF(data, outputPath, logoPath, marca = null) {
         });
         y += h;
       };
-      // Lo que va después de la última fila: totales (39), QR (91) y nota al pie (42).
-      const cierreH = 172;
+      // Lo que va después de la última fila: totales (39, o 52 con el redondeo), QR (91) y nota al pie (42).
+      const cierreH = data.redondeo > 0 ? 185 : 172;
       const otraHoja = () => {
         doc.addPage();
         titulo();
@@ -716,15 +719,20 @@ async function generatePDF(data, outputPath, logoPath, marca = null) {
       // TOTAL DE LA OPERACIÓN
       const totLblW = cols.find(c => c.key === 'pct10').x - L;
       const totCol  = cols.find(c => c.key === 'pct10');
-      doc.rect(L, y, totLblW, subH).fillColor(HIGHLIGHT_BG).fill();
-      doc.rect(L, y, totLblW, subH).strokeColor(GR_MED).lineWidth(0.4).stroke();
-      doc.font('Helvetica-Bold').fontSize(7.5).fillColor(BK)
-        .text('TOTAL DE LA OPERACIÓN:', L + 4, y + 3, { width: totLblW - 8, align: 'right', lineBreak: false });
+      const renglonTotal = (etiqueta, monto) => {
+        doc.rect(L, y, totLblW, subH).fillColor(HIGHLIGHT_BG).fill();
+        doc.rect(L, y, totLblW, subH).strokeColor(GR_MED).lineWidth(0.4).stroke();
+        doc.font('Helvetica-Bold').fontSize(7.5).fillColor(BK)
+          .text(etiqueta, L + 4, y + 3, { width: totLblW - 8, align: 'right', lineBreak: false });
 
-      doc.rect(totCol.x, y, totCol.w, subH).fillColor(HIGHLIGHT_BG).fill();
-      doc.rect(totCol.x, y, totCol.w, subH).strokeColor(GR_MED).lineWidth(0.4).stroke();
-      escribirNumero(doc, formatNumber(data.totalOperacion), totCol.x + 3, y + 3, totCol.w - 6, true);
-      y += subH;
+        doc.rect(totCol.x, y, totCol.w, subH).fillColor(HIGHLIGHT_BG).fill();
+        doc.rect(totCol.x, y, totCol.w, subH).strokeColor(GR_MED).lineWidth(0.4).stroke();
+        escribirNumero(doc, formatNumber(monto), totCol.x + 3, y + 3, totCol.w - 6, true);
+        y += subH;
+      };
+      // ADAPTADO para farmacia: sin este renglón, el total no era la suma de los subtotales y nada lo explicaba.
+      if (data.redondeo > 0) renglonTotal('REDONDEO:', -data.redondeo);
+      renglonTotal('TOTAL DE LA OPERACIÓN:', data.totalOperacion);
 
       // LIQUIDACIÓN IVA
       const ivaH  = 13;
@@ -903,6 +911,9 @@ function buildTicketPlan(data, marca = null) {
   }
   if (parseFloat(data.sub10) > 0) {
     push({ type: 'row', left: 'Subtotal 10%:', right: formatNumber(data.sub10), size: TICKET_SIZE_SMALL });
+  }
+  if (data.redondeo > 0) {
+    push({ type: 'row', left: 'REDONDEO:', right: formatNumber(-data.redondeo), size: TICKET_SIZE_SMALL });
   }
   const monedaLabel = !data.moneda || data.moneda === 'Guarani' ? 'Gs.' : data.moneda;
   push({ type: 'row', left: 'TOTAL A PAGAR:', right: `${monedaLabel} ${formatNumber(data.totalOperacion)}`, size: TICKET_SIZE, font: TICKET_FONT_BOLD, gapAfter: 2 });

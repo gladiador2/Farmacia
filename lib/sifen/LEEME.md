@@ -34,6 +34,8 @@ extensión `.ts`) y sus reglas de tipos, más estrictas que las del resto de far
 | `config/paths.ts` | Raíz = `process.cwd()`; datos en `SIFEN_DATA_DIR` (por defecto `datos/sifen`) |
 | `config/configuracion.ts`, `sifen/credenciales.ts`, `sifen/parches.ts`, `sifen/simulador.ts`, `sifen/cliente.ts`, `nucleo/{cola,envio,lotes,eventos}.ts` | Estado de módulo movido a `globalThis` (ver «Estado global») |
 | `nucleo/{generacion,firma,eventos}.ts`, `domain/catalogos.ts`, `sifen/cliente.ts` | Export por defecto de las librerías CommonJS con `utils/interop.ts` |
+| `nucleo/generacion.ts` | Hora de la firma en la de Paraguay y redondeo que sobra (ver «Problemas de xmlgen») |
+| `nucleo/eventos.ts` | Hora de la firma de los eventos en la de Paraguay |
 | `db/pool.ts` | `DATABASE_URL` con `search_path=sifen,public`; lectores de tipos propios del pool; un pool por proceso |
 | `db/migraciones.ts` | Usa `scripts/sifen-migrar.mjs` con `import(/* webpackIgnore: true */ ...)` |
 | `sifen/parches.ts` | `import(/* webpackIgnore: true */ ...)` del script de verificación |
@@ -42,7 +44,7 @@ extensión `.ts`) y sus reglas de tipos, más estrictas que las del resto de far
 | `rutas/salud.ts`, `servicios/sistema.ts` | Comentarios y datos del servidor (no hay host/puerto propios ni `AUTH_MODE`) |
 | `utils/logger.ts` | Sin el registro de peticiones de Express; el logger no falla si falta la carpeta |
 | `domain/esquemas.ts`, `completado/documento.ts` | El ítem acepta `lote`, `vencimiento` (gRasMerc), `ivaTipo` e `ivaBase` (gravado parcial, exonerado) — SPEC 8.6 |
-| `kude/kudeGenerador.ts` | `turbopackIgnore` en un `path.resolve` (si no, `next build` arrastra todo el proyecto). En A4, cada bloque mide sus textos antes de dibujarse (los largos se encimaban: pdfkit corta en renglones si recibe `width`, aunque lleve `lineBreak: false`) y las facturas largas siguen en otra hoja con encabezado y número. `marca` («ANULADA») en A4 y Ticket. Pruebas: `lib/comprobantes/kude.test.ts` |
+| `kude/kudeGenerador.ts` | `turbopackIgnore` en un `path.resolve` (si no, `next build` arrastra todo el proyecto). En A4, cada bloque mide sus textos antes de dibujarse (los largos se encimaban: pdfkit corta en renglones si recibe `width`, aunque lleve `lineBreak: false`) y las facturas largas siguen en otra hoja con encabezado y número. `marca` («ANULADA») en A4 y Ticket. El ítem gravado en parte se reparte entre «Exentas» y su tasa, y el redondeo del total tiene su renglón. Pruebas: `lib/comprobantes/kude.test.ts` |
 | `kude/kude.ts`, `rutas/documentos.ts` | El KUDE de un documento cancelado sale con la marca «ANULADA» |
 
 ## Piezas propias de farmacia
@@ -108,23 +110,24 @@ eso lo hace **pnpm** con `patches/*.patch` (`patchedDependencies` en `pnpm-works
 4. Migraciones nuevas: copiarlas idénticas a `db/sifen/` y correr `corepack pnpm sifen:migrar`.
 5. Verificar: `corepack pnpm sifen:tipos`, `corepack pnpm sifen:prueba` y `corepack pnpm sifen:prueba:next`.
 
-## Seguridad pendiente
+## Seguridad
 
-Farmacia no tiene usuarios: `seguridad/autenticar.ts` devuelve siempre el actor «sistema» y
-`seguridad/requerirCapacidad.ts` deja pasar todo. Las rutas conservan la capacidad que exigen en BackendApp
-(`documentos:emitir`, `configuracion:editar`, ...) para cuando exista el inicio de sesión: entonces solo hay que
-reemplazar esos dos archivos. Mientras tanto `verificarPeticion` acepta solo pedidos locales (ver docs/SIFEN.md §9).
+La sesión y los permisos son los del POS: `app/api/sifen/[...ruta]/route.ts` lee la cookie y la deja en `req.sesion`, de
+ahí saca el actor `seguridad/autenticar.ts`, y `seguridad/requerirCapacidad.ts` traduce cada capacidad de BackendApp
+(`documentos:emitir`, `configuracion:editar`, ...) a un permiso del POS. Además, `verificarPeticion` acepta solo pedidos
+locales o de los hosts de `SIFEN_HOSTS_PERMITIDOS` (ver docs/SIFEN.md §9).
 
-## Problema conocido: gravado parcial y redondeo SEDECO
+## Problemas de xmlgen que se corrigen de este lado (`nucleo/generacion.ts`)
 
-Con un ítem de gravado parcial (`ivaTipo: 4`), xmlgen suma `dBasGravIVA + dLiqIVAItem + dBasExe` en coma flotante y
-`redondeoSedeco` recibe, por ejemplo, 30999,9999 en vez de 31000: `dRedon` sale 50 y `dTotGralOpe` 30950. Mientras no
-se corrija en la librería (sería un parche de pnpm), el POS no ofrece gravado parcial en la venta con
-`emision.redondeoSedeco` activo, o desactiva ese ajuste. Lo cubre `I-SIF-01` en `pruebas/flujo-completo.test.ts`.
+- **Hora de la firma.** Sin `fechaFirmaDigital`, la librería escribe `dFecFirma` con la hora local del servidor: en uno que
+  está en UTC, tres horas adelantada. Se le pasa la de Paraguay. Lo cubre `I-SIF-02` (`sifen:prueba` corre con `TZ=UTC`).
+- **Redondeo que sobra.** Con un ítem gravado en parte (`ivaTipo: 4`) suma `dBasGravIVA + dLiqIVAItem + dBasExe` en coma
+  flotante y `redondeoSedeco` recibe, por ejemplo, 30999,9999 en vez de 31000: `dRedon` sale 50 y `dTotGralOpe` 30950. Si el
+  total ya era múltiplo de 50, `generarXml` lo genera de nuevo sin el redondeo. Lo cubren `I-SIF-01` e `I-VEN-10`.
 
 ## Puente con el POS (`pos-puente.ts`, NUEVO)
 
 Único punto por donde el POS usa el motor (SPEC 8.6.4): `emitirFacturaEnTransaccion` (dentro de la transacción de la
-venta), `despuesDeConfirmar`, `snapshotEmisor`, `logoVigente`, `qrDeDocumento`, `cancelarFactura`, `inutilizarFactura`,
+venta), `redondeoActivo`, `despuesDeConfirmar`, `snapshotEmisor`, `logoVigente`, `qrDeDocumento`, `cancelarFactura`, `inutilizarFactura`,
 `nominarFactura`, `emitirNotaCredito` y `estadoDocumento`. Su prueba (`pos-puente.test.ts`) corre con `pnpm test` (base
 del POS) y usa `configurarSifenPrueba` de `pruebas/configurar.ts`; queda fuera de `sifen:tipos` porque importa el POS.

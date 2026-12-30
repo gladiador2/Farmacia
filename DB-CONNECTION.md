@@ -23,7 +23,8 @@ La misma variable la usan el POS (`lib/pos/db.ts`), el motor SIFEN (`lib/sifen/d
 ```bash
 corepack pnpm sifen:migrar                 # primero: esquema sifen (el esquema pos usa sifen.usuarios)
 corepack pnpm pos:migrar                   # después: esquema pos
-corepack pnpm pos:crear-admin -- --usuario admin --nombre "Nombre Apellido"   # primer administrador (clave temporal)
+corepack pnpm pos:crear-admin --usuario admin --nombre "Nombre Apellido"   # primer administrador (clave temporal)
+corepack pnpm pos:catalogo-paraguay        # opcional: 45 medicamentos que se venden en Paraguay, sin stock (se puede repetir)
 corepack pnpm pos:semilla-demo             # opcional: 6 artículos y 11 lotes de demostración (solo con el catálogo vacío)
 ```
 

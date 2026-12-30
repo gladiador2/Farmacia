@@ -221,6 +221,31 @@ test('I-DEV-07: con devoluciones, «Anular» dice lo que se puede hacer de verda
     }
 })
 
+test('I-DEV-08: se devuelve lo que dice la nota de crédito, con el mismo redondeo que la venta (tenga o no factura)', async () => {
+    for (const conFactura of [true, false]) {
+        await escribirAjuste('ventas.emitirFactura', conFactura, admin.id)
+        const { articulo, loteId } = await articuloConLote({
+            usuarioId: admin.id, vencimiento: '2029-01-31', cantidad: 5,
+            extra: { presentaciones: [{ nombre: 'Unidad', factor: 1, precio: 1030, codigoItem: `DEV${randomUUID().slice(0, 6)}`, esBase: true }] },
+        })
+        // 3 × 1.030 = 3.090: se cobran 3.050.
+        const { venta: v } = await crearVenta(
+            { idempotencia: randomUUID(), cliente: CLIENTE, items: [{ presentacionId: unidad(articulo), cantidad: 3, loteId }], pagos: [{ tipo: 'efectivo', monto: 3050 }] },
+            await sesion(regente),
+            { esperarSegundos: 30 }
+        )
+        const linea = (await obtenerVenta(v.id)).items[0].id
+        let devuelto = 0
+        for (const [cantidad, importe] of [[1, 1000], [2, 2050]]) {
+            const d = await crearDevolucion(v.id, { items: [{ ventaItemId: linea, cantidad }], motivoSifen: 2, motivo: 'Envase dañado' }, regente.id)
+            assert.deepEqual([d.estado, d.total], ['confirmada', importe], `con factura: ${conFactura}`)
+            if (conFactura) assert.equal((await detalleDocumento(d.documentoNcId ?? 0)).total, importe)
+            devuelto += d.total
+        }
+        assert.equal(devuelto, v.total)
+    }
+})
+
 test('I-CON-06: anulación y devolución en paralelo → una gana y la otra ESTADO_NO_PERMITE; stock coherente', async () => {
     for (let i = 0; i < 5; i++) {
         const v = await venta(false)

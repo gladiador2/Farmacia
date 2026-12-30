@@ -22,6 +22,7 @@
     "sifen:comparar-origen": "node scripts/sifen-comparar-origen.mjs",
     "pos:crear-admin": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/pos-crear-admin.mjs",
     "pos:semilla-demo": "node scripts/pos-semilla-demo.mjs",
+    "pos:catalogo-paraguay": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/pos-catalogo-paraguay.mjs",
     "pos:datos-prueba": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/pos-datos-prueba.mjs",
     "capturas": "node scripts/pos-capturas.mjs"
   },

@@ -50,6 +50,8 @@ export interface DatosTicket {
     logoSha256: string | null
     items: ItemTicket[]
     descuentoTotal: number
+    /** Lo que el redondeo le bajó al total (lib/ventas/redondeo.ts). */
+    redondeo?: number
     total: number
     liquidacion: Liquidacion
     pagos: PagoTicket[]
@@ -166,8 +168,9 @@ export function renglonesTicket(d: DatosTicket, c: ConfigTicket): Renglon[] {
     r.push(sep, ...renglonesItems(d.items, c))
     if (c.mostrarCantidadArticulos) r.push(texto(`Cantidad de artículos: ${d.items.reduce((s, i) => s + i.cantidad, 0)}`))
     r.push(sep)
-    if (d.descuentoTotal > 0) {
-        r.push({ t: 'par', izq: 'Subtotal', der: gs(d.total + d.descuentoTotal) }, { t: 'par', izq: 'Descuento', der: gs(-d.descuentoTotal) })
+    const rebajas = [{ izq: 'Descuento', monto: d.descuentoTotal }, { izq: 'Redondeo', monto: d.redondeo ?? 0 }].filter((x) => x.monto > 0)
+    if (rebajas.length > 0) {
+        r.push({ t: 'par', izq: 'Subtotal', der: gs(rebajas.reduce((s, x) => s + x.monto, d.total)) }, ...rebajas.map((x): Renglon => ({ t: 'par', izq: x.izq, der: gs(-x.monto) })))
     }
     r.push({ t: 'par', izq: 'TOTAL', der: gs(d.total), negrita: true })
     for (const p of d.pagos) {

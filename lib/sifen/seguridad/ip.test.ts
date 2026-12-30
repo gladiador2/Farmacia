@@ -37,9 +37,13 @@ test('U-IP-02: con un proxy en la misma PC vale la que agregó el proxy', () => 
 
 test('U-IP-03: con proxies en otra máquina, SIFEN_PROXIES_CONFIABLES dice cuántos saltear desde el final', () => {
   assert.equal(ip('1.2.3.4, 192.168.1.23, 192.168.1.5', '1'), '192.168.1.23');
-  assert.equal(ip('1.2.3.4, 200.1.2.3, 64.252.0.1, 127.0.0.1', '2'), '200.1.2.3');
+  // Amplify: el proxy es CloudFront. Adentro, el pedido le llega al servidor desde un proceso de su misma máquina, que no
+  // se cuenta: da lo mismo que figure o no.
+  assert.equal(ip('1.2.3.4, 200.1.2.3, 64.252.0.1, 127.0.0.1', '1'), '200.1.2.3');
+  assert.equal(ip('1.2.3.4, 200.1.2.3, 64.252.0.1', '1'), '200.1.2.3');
   // Menos direcciones que proxies: la más lejana que se conoce.
   assert.equal(ip('192.168.1.23', '3'), '192.168.1.23');
+  assert.equal(ip('127.0.0.1', '1'), '127.0.0.1');
   for (const invalido of ['', '0', '-1', 'x', '1.5']) assert.equal(ip('1.2.3.4, 192.168.1.23', invalido), '192.168.1.23', `con «${invalido}»`);
 });
 

@@ -1,4 +1,4 @@
-// I-VEN-01..12 (SPEC 10.3): venta con FEFO, lotes, recetas, autorizaciones y factura en una sola transacción.
+// I-VEN-01..13 (SPEC 10.3): venta con FEFO, lotes, recetas, autorizaciones y factura en una sola transacción.
 import { after, before, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
@@ -14,6 +14,7 @@ import { articuloConLote, crearUsuarioConRol } from '../pos/pruebas/fixtures.ts'
 import type { UsuarioDePrueba } from '../pos/pruebas/fixtures.ts'
 import type { ArticuloCatalogo } from '../pos-types.ts'
 import { arrancarSifen } from '../sifen/arranque.ts'
+import { escribirConfig } from '../sifen/config/configuracion.ts'
 import { detenerCola } from '../sifen/nucleo/cola.ts'
 import { detenerRecuperacionEventos } from '../sifen/nucleo/eventos.ts'
 import { detenerConsultaLotes } from '../sifen/nucleo/lotes.ts'
@@ -257,12 +258,13 @@ test('I-VEN-11: precio de lista: se cobra el de venta, la línea lleva el de la 
     }
 
     // El manual se suma al predeterminado y su tope (10 %) se mide sobre el precio de venta: 110 sí, 111 no.
+    // Los 990 que quedan se cobran 950, como en la factura (I-VEN-13).
     const { articulo, loteId } = await articuloConLote({ usuarioId: admin.id, vencimiento: '2029-01-31', cantidad: 5, extra: { presentaciones: presentaciones(1300) } })
     const unidad = presentacion(articulo, 1)
     await assert.rejects(crearVenta(pedido([{ presentacionId: unidad, cantidad: 1, loteId, descuento: 111 }], 989), await sesion(regente)), esCodigo('VALIDACION'))
-    const m = await crearVenta(pedido([{ presentacionId: unidad, cantidad: 1, loteId, descuento: 110 }], 990), await sesion(regente))
+    const m = await crearVenta(pedido([{ presentacionId: unidad, cantidad: 1, loteId, descuento: 110 }], 950), await sesion(regente))
     const dm = await obtenerVenta(m.venta.id)
-    assert.deepEqual([dm.items[0].precioUnitario, dm.items[0].descuento, dm.items[0].descuentoLista, dm.total, dm.descuentoTotal], [1300, 310, 200, 990, 310])
+    assert.deepEqual([dm.items[0].precioUnitario, dm.items[0].descuento, dm.items[0].descuentoLista, dm.items[0].total, dm.total, dm.descuentoTotal], [1300, 310, 200, 990, 950, 310])
 })
 
 test('I-VEN-12: una venta pagada con varios medios: cada uno llega a la factura aprobada y al ticket, con el vuelto sobre el efectivo', async () => {
@@ -362,6 +364,8 @@ test('I-VEN-10: por caso de IVA, total y total_iva de la venta = los del documen
         { nombre: '5 %', extra: { ivaTasa: 5 } },
         { nombre: 'exento', extra: { ivaTipo: 3, ivaTasa: 0 } },
         { nombre: 'exonerado', extra: { ivaTipo: 2, ivaTasa: 0 } },
+        { nombre: 'gravado en parte', extra: { ivaTipo: 4, ivaTasa: 10, ivaBase: 30 } },
+        { nombre: 'gravado en parte al 5 %', extra: { ivaTipo: 4, ivaTasa: 5, ivaBase: 50 } },
         { nombre: 'con descuento', extra: {}, descuento: 100 },
     ]
     for (const caso of casos) {
@@ -377,11 +381,52 @@ test('I-VEN-10: por caso de IVA, total y total_iva de la venta = los del documen
         assert.equal(doc.estado, 'aprobado', caso.nombre)
         assert.equal(d.total, doc.total, `${caso.nombre}: total`)
         assert.equal(d.totalIva, doc.totalIva, `${caso.nombre}: IVA`)
+        assert.deepEqual(r.advertencias, [], `${caso.nombre}: advertencias`)
     }
-    // Gravado parcial con redondeo SEDECO: se rechaza antes de emitir (problema conocido de xmlgen).
-    const parcial = await articuloConLote({ usuarioId: admin.id, vencimiento: '2029-01-31', cantidad: 5, extra: { ivaTipo: 4, ivaTasa: 10, ivaBase: 30 } })
-    await assert.rejects(crearVenta(pedido([{ presentacionId: presentacion(parcial.articulo, 1), cantidad: 1, loteId: parcial.loteId }], 1100), await sesion(regente)), esCodigo('ESTADO_NO_PERMITE'))
-    assert.equal(await saldo(parcial.loteId), 5)
+})
+
+test('I-VEN-13: lo que se cobra es el total de la factura: baja al múltiplo de 50 Gs. (SEDECO), salvo que el ajuste esté apagado', async () => {
+    const unidadA = async (precio: number) => {
+        const { articulo, loteId } = await articuloConLote({
+            usuarioId: admin.id, vencimiento: '2029-01-31', cantidad: 10,
+            extra: { presentaciones: [{ nombre: 'Unidad', factor: 1, precio, codigoItem: `RED${randomUUID().slice(0, 6)}`, esBase: true }] },
+        })
+        return { loteId, vender: async (total: number) => crearVenta(pedido([{ presentacionId: presentacion(articulo, 1), cantidad: 1, loteId }], total), await sesion(cajero), { esperarSegundos: 30 }) }
+    }
+    const a = await unidadA(1030)
+    // La cuenta la hace el servidor: con el total sin redondear no se cobra.
+    await assert.rejects(a.vender(1030), esCodigo('VALIDACION'))
+    assert.equal(await saldo(a.loteId), 10)
+
+    const r = await a.vender(1000)
+    assert.deepEqual([r.venta.total, r.documento?.estado, r.documento?.total], [1000, 'aprobado', 1000])
+    assert.ok(!r.advertencias.some((x) => x.includes('pagos')), r.advertencias.join(' · '))
+    const d = await obtenerVenta(r.venta.id)
+    assert.deepEqual([d.total, d.redondeo, d.items[0].total, d.pagos[0].monto, d.pagos[0].vuelto], [1000, 30, 1030, 1000, 5000])
+    assert.equal(d.totalIva, (await detalleDocumento(r.venta.documentoId ?? 0)).totalIva)
+    const pares = (await ticketDeVenta(r.venta.id)).renglones.flatMap((x) => (x.t === 'par' ? [`${x.izq} ${x.der}`] : []))
+    for (const renglon of ['Subtotal Gs. 1.030', 'Redondeo -Gs. 30', 'TOTAL Gs. 1.000', 'Efectivo Gs. 1.000']) assert.ok(pares.includes(renglon), `${renglon} en ${pares.join(' · ')}`)
+
+    // Un total de menos de 50 Gs. no se redondea a cero, tampoco en la factura.
+    const minima = await (await unidadA(30)).vender(30)
+    assert.deepEqual([minima.venta.total, minima.documento?.estado, minima.documento?.total], [30, 'aprobado', 30])
+
+    // Sin factura se cobra igual: el redondeo es de la venta.
+    await escribirAjuste('ventas.emitirFactura', false, admin.id)
+    try {
+        assert.equal((await a.vender(1000)).venta.total, 1000)
+    } finally {
+        await escribirAjuste('ventas.emitirFactura', true, admin.id)
+    }
+
+    await escribirConfig('emision.redondeoSedeco', false, { usuarioId: admin.id, tokenId: null })
+    try {
+        await assert.rejects(a.vender(1000), esCodigo('VALIDACION'))
+        const exacta = await a.vender(1030)
+        assert.deepEqual([exacta.venta.total, exacta.documento?.total, (await obtenerVenta(exacta.venta.id)).redondeo], [1030, 1030, 0])
+    } finally {
+        await escribirConfig('emision.redondeoSedeco', true, { usuarioId: admin.id, tokenId: null })
+    }
 })
 
 test('ventas: errores de pagos y de esquema', async () => {

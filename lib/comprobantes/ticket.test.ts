@@ -146,3 +146,13 @@ test('U-TCK-05: descuento (precio de lista o manual) → precio y descuento por 
     // Sin descuento no hay subtotal.
     assert.ok(!textos(renglonesTicket(base, config)).some((x) => x.startsWith('Subtotal')))
 })
+
+test('U-TCK-08: el redondeo a favor del cliente explica por qué el total no es la suma de los productos', () => {
+    const totales = (extra: Partial<DatosTicket>) => {
+        const t = textos(renglonesTicket(venta(extra), config))
+        return t.slice(t.indexOf('Cantidad de artículos: 3') + 2, t.findIndex((x) => x.startsWith('TOTAL | ')) + 1)
+    }
+    assert.deepEqual(totales({ total: 27450, redondeo: 30 }), ['Subtotal | Gs. 27.480', 'Redondeo | -Gs. 30', 'TOTAL | Gs. 27.450'])
+    assert.deepEqual(totales({ total: 27450, redondeo: 30, descuentoTotal: 3000 }), ['Subtotal | Gs. 30.480', 'Descuento | -Gs. 3.000', 'Redondeo | -Gs. 30', 'TOTAL | Gs. 27.450'])
+    assert.deepEqual(totales({ redondeo: 0 }), ['TOTAL | Gs. 27.500'])
+})

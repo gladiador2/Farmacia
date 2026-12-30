@@ -163,6 +163,10 @@ export interface AccionVenta {
 
 export interface VentaDetalle extends VentaResumen {
   descuentoTotal: number
+  /** Lo que el redondeo le bajó al total (lib/ventas/redondeo.ts): la suma de los ítems menos el total. */
+  redondeo: number
+  /** Una devolución de hoy redondea su importe, como su nota de crédito. */
+  redondeoActivo: boolean
   gravada10: number
   iva10: number
   gravada5: number

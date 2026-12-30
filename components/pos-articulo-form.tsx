@@ -26,7 +26,6 @@ interface Borrador {
   sku: string
   nombreComercial: string
   categoria: string
-  rubro: 'general' | 'farmacia' | 'bodega'
   laboratorio: string
   unidadBase: string
   controlaLote: boolean
@@ -41,7 +40,8 @@ interface Borrador {
   ivaBase: string
   stockMinimo: number
   activo: boolean
-  /** Tampoco se editan acá: van como estaban. */
+  /** Tampoco se editan acá: van como estaban. El sistema es solo de farmacia: el servidor le pone ese rubro a lo nuevo. */
+  rubro?: ArticuloCatalogo['rubro']
   color?: string
   icono?: string
   principios: { nombre: string; concentracion: string }[]
@@ -53,19 +53,19 @@ const esControlada = (c: CondicionVenta) => CONDICIONES_CONTROLADAS.includes(c)
 function desdeArticulo(a: ArticuloCatalogo | null): Borrador {
   if (!a) {
     return {
-      sku: '', nombreComercial: '', categoria: 'General', rubro: 'farmacia', laboratorio: '', unidadBase: 'unidad', controlaLote: true,
+      sku: '', nombreComercial: '', categoria: 'General', laboratorio: '', unidadBase: 'unidad', controlaLote: true,
       condicionVenta: 'venta_libre', listaControl: '', maxUnidadesPorReceta: '', requiereCadenaFrio: false, temperaturaMin: '', temperaturaMax: '',
       ivaTipo: 1, ivaTasa: 10, ivaBase: '', stockMinimo: 0, activo: true, principios: [{ nombre: '', concentracion: '' }],
       presentaciones: [{ nombre: 'Unidad', factor: 1, precio: 0, precioLista: '', codigoItem: '', esBase: true, vendible: true, codigosBarra: '' }],
     }
   }
   return {
-    sku: a.sku, nombreComercial: a.nombreComercial, categoria: a.categoria, rubro: a.rubro, laboratorio: a.laboratorio ?? '', unidadBase: a.unidadBase,
+    sku: a.sku, nombreComercial: a.nombreComercial, categoria: a.categoria, laboratorio: a.laboratorio ?? '', unidadBase: a.unidadBase,
     controlaLote: a.controlaLote, condicionVenta: a.condicionVenta, listaControl: a.listaControl ?? '',
     maxUnidadesPorReceta: a.maxUnidadesPorReceta?.toString() ?? '', requiereCadenaFrio: a.requiereCadenaFrio,
     temperaturaMin: a.temperaturaMin?.toString() ?? '', temperaturaMax: a.temperaturaMax?.toString() ?? '',
     ivaTipo: a.ivaTipo, ivaTasa: a.ivaTasa, ivaBase: a.ivaTipo === 4 ? String(a.ivaBase) : '', stockMinimo: a.stockMinimo, activo: a.activo,
-    color: a.color, icono: a.icono,
+    rubro: a.rubro, color: a.color, icono: a.icono,
     principios: a.principios.map((p) => ({ nombre: p.nombre, concentracion: p.concentracion ?? '' })),
     presentaciones: a.presentaciones.filter((p) => p.activo).map((p) => ({
       id: p.id, nombre: p.nombre, factor: p.factor, precio: p.precio, precioLista: p.precioLista?.toString() ?? '', codigoItem: p.codigoItem, esBase: p.esBase, vendible: p.vendible,
@@ -78,12 +78,12 @@ const numeroONulo = (v: string) => (v.trim() === '' ? null : Number(v))
 
 function aEntrada(b: Borrador): Record<string, unknown> {
   return {
-    sku: b.sku, nombreComercial: b.nombreComercial, categoria: b.categoria, rubro: b.rubro, laboratorio: b.laboratorio, unidadBase: b.unidadBase,
+    sku: b.sku, nombreComercial: b.nombreComercial, categoria: b.categoria, laboratorio: b.laboratorio, unidadBase: b.unidadBase,
     controlaLote: b.controlaLote || esControlada(b.condicionVenta), condicionVenta: b.condicionVenta, listaControl: b.listaControl,
     maxUnidadesPorReceta: numeroONulo(b.maxUnidadesPorReceta), requiereCadenaFrio: b.requiereCadenaFrio,
     temperaturaMin: b.requiereCadenaFrio ? numeroONulo(b.temperaturaMin) : null, temperaturaMax: b.requiereCadenaFrio ? numeroONulo(b.temperaturaMax) : null,
     ivaTipo: b.ivaTipo, ivaTasa: b.ivaTipo === 2 || b.ivaTipo === 3 ? 0 : b.ivaTasa, ivaBase: b.ivaTipo === 4 ? Number(b.ivaBase) : undefined,
-    stockMinimo: b.stockMinimo, activo: b.activo, color: b.color, icono: b.icono,
+    stockMinimo: b.stockMinimo, activo: b.activo, rubro: b.rubro, color: b.color, icono: b.icono,
     principios: b.principios.filter((p) => p.nombre.trim() !== ''),
     presentaciones: b.presentaciones.map((p) => ({
       id: p.id, nombre: p.nombre, factor: p.factor, precio: p.precio, precioLista: numeroONulo(p.precioLista), codigoItem: p.codigoItem || `${b.sku}-${p.nombre.replace(/[^A-Za-z0-9]/g, '').slice(0, 8).toUpperCase()}`,
@@ -125,7 +125,6 @@ export default function PosArticuloForm({ articulo, onClose, onGuardado }: { art
           <label>Nombre comercial<input required maxLength={120} value={b.nombreComercial} onChange={(e) => set('nombreComercial', e.target.value)}/></label>
           <label>SKU<input required maxLength={40} pattern="[A-Za-z0-9._-]+" value={b.sku} onChange={(e) => set('sku', e.target.value)}/></label>
           <label>Categoría<input required maxLength={60} value={b.categoria} onChange={(e) => set('categoria', e.target.value)}/></label>
-          <label>Rubro<select value={b.rubro} onChange={(e) => set('rubro', e.target.value as Borrador['rubro'])}><option value="farmacia">Farmacia</option><option value="general">General</option><option value="bodega">Bodega</option></select></label>
           <label>Laboratorio<input maxLength={120} value={b.laboratorio} onChange={(e) => set('laboratorio', e.target.value)}/></label>
           <label>Unidad base<input required maxLength={30} value={b.unidadBase} onChange={(e) => set('unidadBase', e.target.value)} placeholder="comprimido, ml, unidad"/></label>
           <label>Stock mínimo (unidades base)<input type="number" min={0} value={b.stockMinimo} onChange={(e) => set('stockMinimo', Number(e.target.value))}/></label>

@@ -1,11 +1,12 @@
 'use client'
 
 import { useEffect, useState } from 'react'
-import { ChevronLeft, ChevronRight, RefreshCw } from 'lucide-react'
+import { RefreshCw } from 'lucide-react'
 import { ErrorApiPos, llamarApi } from '@/lib/api-cliente'
-import { contar, fechaHoraSegundos } from '@/lib/format'
+import { fechaHoraSegundos } from '@/lib/format'
 import type { EntradaBitacora, ListadoBitacora } from '@/lib/pos/bitacora'
 import { cambiosDeDetalle } from '@/lib/pos/bitacora-texto'
+import PosPaginas from './pos-paginas'
 import propios from './pos-bitacora.module.css'
 import styles from './pos-workspace.module.css'
 
@@ -58,7 +59,6 @@ export default function PosBitacora() {
   // Grupos (venta, sesion, libro…) y acciones exactas, para el mismo selector.
   const acciones = listado?.acciones ?? []
   const grupos = [...new Set(acciones.map((a) => a.split('.')[0]))]
-  const paginas = listado ? Math.max(1, Math.ceil(listado.total / listado.porPagina)) : 1
   const filtrar = (f: () => void) => { f(); setPagina(1) }
 
   return <div className={styles.contentView}>
@@ -103,11 +103,7 @@ export default function PosBitacora() {
           {!cargando && listado?.items.length === 0 && <tr><td colSpan={7} className={styles.noProducts}>No hay registros con estos filtros.</td></tr>}
         </tbody>
       </table></div>
-      <div className={styles.formActions}>
-        <span>{cargando ? 'Cargando…' : listado && `${contar(listado.total, 'registro')} · página ${pagina} de ${paginas}`}</span>
-        <button type="button" className={styles.secondaryButton} disabled={pagina <= 1} onClick={() => setPagina((p) => p - 1)} aria-label="Página anterior"><ChevronLeft size={15}/></button>
-        <button type="button" className={styles.secondaryButton} disabled={pagina >= paginas} onClick={() => setPagina((p) => p + 1)} aria-label="Página siguiente"><ChevronRight size={15}/></button>
-      </div>
+      <PosPaginas listado={listado} uno="registro" pagina={pagina} cargando={cargando} onCambiar={setPagina}/>
     </div>
   </div>
 }

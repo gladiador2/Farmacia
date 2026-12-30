@@ -11,28 +11,26 @@ import { estadoGlobal } from '../utils/global.ts';
 
 const LARGO_MAXIMO = 64;
 
-/** Cuántos proxies hay delante del servidor (SIFEN_PROXIES_CONFIABLES); null si no se definió. */
-function proxiesConfiables(): number | null {
+/** Cuántos proxies de otras máquinas hay delante del servidor (SIFEN_PROXIES_CONFIABLES). */
+function proxiesConfiables(): number {
   const n = Number(process.env['SIFEN_PROXIES_CONFIABLES']);
-  return Number.isInteger(n) && n > 0 ? n : null;
+  return Number.isInteger(n) && n > 0 ? n : 0;
 }
 
 const esDeEstaPc = (ip: string): boolean => ip === '::1' || ip.startsWith('127.');
 
 /**
- * La dirección del cliente. Sin SIFEN_PROXIES_CONFIABLES es la última que no sea de esta misma PC: quien se conectó
- * directamente o, si hay un proxy en la PC del servidor, la que agregó ese proxy. Con proxies en otras máquinas hay
- * que decir cuántos son, porque desde acá no se distinguen de un cliente de la red.
+ * La dirección del cliente: la última que no sea de esta misma PC, que es quien se conectó directamente o, si hay un
+ * proxy en la PC del servidor, la que agregó ese proxy. Con proxies en otras máquinas hay que decir cuántos son, porque
+ * desde acá no se distinguen de un cliente de la red: se saltean esos.
  */
 export function ipDePeticion(peticion: Request): string | undefined {
   const cadena = (peticion.headers.get('x-forwarded-for') ?? '')
     .split(',')
     .map((x) => x.trim().replace(/^::ffff:(?=\d+\.)/i, ''))
     .filter((x) => x !== '');
-  const proxies = proxiesConfiables();
-  const ip = proxies === null
-    ? (cadena.findLast((x) => !esDeEstaPc(x)) ?? cadena.at(-1))
-    : cadena[Math.max(0, cadena.length - 1 - proxies)];
+  const ultima = cadena.findLastIndex((x) => !esDeEstaPc(x));
+  const ip = ultima < 0 ? cadena.at(-1) : cadena[Math.max(0, ultima - proxiesConfiables())];
   return ip?.slice(0, LARGO_MAXIMO);
 }
 

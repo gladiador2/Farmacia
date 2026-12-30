@@ -30,6 +30,7 @@ import type { ClienteCobro, DatosCliente } from '@/lib/ventas/cliente-cobro'
 import type { PedidoVentaEntrada, RecetaPedido } from '@/lib/ventas/esquemas'
 import { pagosDelCobro } from '@/lib/ventas/pagos-cobro'
 import type { MedioPago, OtroPago } from '@/lib/ventas/pagos-cobro'
+import { redondeoDe } from '@/lib/ventas/redondeo'
 import PosAutorizacionDialog from './pos-autorizacion-dialog'
 import PosLoteCombobox from './pos-lote-combobox'
 import PosRecetaDialog from './pos-receta-dialog'
@@ -47,9 +48,10 @@ interface AjustesVenta {
   recetaValidezDias: number
   impresionFactura: 'kude_pdf' | 'ticket'
   descuentoMaximo: number
+  redondeo: boolean
 }
 
-const AJUSTES_POR_DEFECTO: AjustesVenta = { diasBloqueo: 0, umbrales: [90, 60, 30], recetaValidezDias: 30, impresionFactura: 'kude_pdf', descuentoMaximo: 10 }
+const AJUSTES_POR_DEFECTO: AjustesVenta = { diasBloqueo: 0, umbrales: [90, 60, 30], recetaValidezDias: 30, impresionFactura: 'kude_pdf', descuentoMaximo: 10, redondeo: true }
 const ESPERA_BUSQUEDA_MS = 250
 /** El servidor acepta diez pagos por venta: el principal y nueve más. */
 const MAXIMO_OTROS_PAGOS = 9
@@ -68,6 +70,7 @@ function aAjustes(a: Record<string, unknown>): AjustesVenta {
     recetaValidezDias: Number(a['farmacia.recetaValidezDias'] ?? 30),
     impresionFactura: a['comprobantes.impresionFactura'] === 'ticket' ? 'ticket' : 'kude_pdf',
     descuentoMaximo: Number(a['ventas.descuentoMaximoPorcentaje'] ?? 10),
+    redondeo: a['emision.redondeoSedeco'] !== false,
   }
 }
 
@@ -133,6 +136,8 @@ export default function PosVenta({ mode }: { mode: PosMode }) {
   const [ajustesLeidos, setAjustesLeidos] = useState(false)
   const [query, setQuery] = useState('')
   const [articulos, setArticulos] = useState<ArticuloCatalogo[]>([])
+  // Cuántos hay en total: la lista muestra solo los primeros.
+  const [encontrados, setEncontrados] = useState(0)
   const [cargando, setCargando] = useState(true)
   const [errorCatalogo, setErrorCatalogo] = useState<string | null>(null)
   const [lineas, setLineas] = useState<LineaCarrito[]>([])
@@ -162,9 +167,12 @@ export default function PosVenta({ mode }: { mode: PosMode }) {
   const [resultado, setResultado] = useState<ResultadoVenta | null>(null)
   const entrada = useRef<HTMLInputElement>(null)
   const carrito = useRef<HTMLElement>(null)
+  const [verCarrito, setVerCarrito] = useState(false)
 
   const ctx: ContextoFefo = useMemo(() => ({ hoy: hoyParaguay(), diasBloqueo: ajustes.diasBloqueo }), [ajustes.diasBloqueo])
-  const total = totalCarrito(lineas)
+  const suma = totalCarrito(lineas)
+  const redondeo = redondeoDe(suma, ajustes.redondeo)
+  const total = suma - redondeo
   const descuentos = descuentosCarrito(lineas)
   const liquidacion = liquidacionCarrito(lineas)
   const conReceta = articulosConReceta(lineas)
@@ -177,9 +185,8 @@ export default function PosVenta({ mode }: { mode: PosMode }) {
     window.setTimeout(() => setAviso((actual) => (actual === nuevo ? null : actual)), 4500)
   }, [])
 
-  useEffect(() => {
-    llamarApi<Record<string, unknown>>('GET', '/api/ajustes').then((a) => setAjustes(aAjustes(a))).catch(() => {}).finally(() => setAjustesLeidos(true))
-  }, [])
+  const traerAjustes = useCallback(() => llamarApi<Record<string, unknown>>('GET', '/api/ajustes').then((a) => setAjustes(aAjustes(a))).catch(() => {}), [])
+  useEffect(() => { void traerAjustes().finally(() => setAjustesLeidos(true)) }, [traerAjustes])
 
   // Recargar la página (F5) no pierde la venta. Si había un cobro sin respuesta vuelve también su clave: el servidor
   // reconoce la venta en lugar de cobrarla otra vez.
@@ -223,10 +230,10 @@ export default function PosVenta({ mode }: { mode: PosMode }) {
     const t = window.setTimeout(() => {
       setCargando(true)
       const pedido = q.length >= 2
-        ? llamarApi<ResultadoBusqueda>('GET', `/api/articulos/buscar?q=${encodeURIComponent(q)}`).then((r) => r.articulos)
-        : llamarApi<Listado<ArticuloCatalogo>>('GET', '/api/articulos?pagina=1').then((r) => r.items)
+        ? llamarApi<ResultadoBusqueda>('GET', `/api/articulos/buscar?q=${encodeURIComponent(q)}`).then((r) => ({ items: r.articulos, total: r.total }))
+        : llamarApi<Listado<ArticuloCatalogo>>('GET', '/api/articulos?pagina=1')
       pedido
-        .then((a) => { if (vivo) { setArticulos(a); setErrorCatalogo(null) } })
+        .then((r) => { if (vivo) { setArticulos(r.items); setEncontrados(r.total); setErrorCatalogo(null) } })
         .catch((e: unknown) => { if (vivo) setErrorCatalogo(e instanceof ErrorApiPos ? e.message : 'No se pudo cargar el catálogo.') })
         .finally(() => { if (vivo) setCargando(false) })
     }, ESPERA_BUSQUEDA_MS)
@@ -234,6 +241,14 @@ export default function PosVenta({ mode }: { mode: PosMode }) {
   }, [query])
 
   useEffect(() => { if (mode === 'keyboard') entrada.current?.focus() }, [mode])
+
+  // En el celular la lista está arriba del carrito: si llega después de bajar hasta él, lo corre fuera de la pantalla.
+  // Por eso, mientras carga, el pedido de verlo sigue en pie y se baja otra vez cuando está completa.
+  useEffect(() => {
+    if (!verCarrito) return
+    carrito.current?.scrollIntoView({ block: 'end' })
+    if (!cargando) setVerCarrito(false)
+  }, [verCarrito, cargando])
 
   const agregar = useCallback((articulo: ArticuloCatalogo, presentacionId: number) => {
     if (porRecuperar) return avisar('Primero hay que recuperar o descartar la venta que estaba en curso')
@@ -409,6 +424,11 @@ export default function PosVenta({ mode }: { mode: PosMode }) {
         await refrescarCarrito()
         setCobroAbierto(false)
         avisar(`${e.message}. Se actualizaron los lotes: revisá el carrito.`)
+      } else if (e.detalles.some((d) => (d as { total?: number }).total !== undefined)) {
+        // Los pagos siempre suman el total que se ve: si el servidor llega a otro, cambió un precio o el redondeo.
+        await Promise.all([refrescarCarrito(), traerAjustes()])
+        setCobroAbierto(false)
+        avisar('El total de la venta cambió: revisá el carrito antes de cobrar.')
       } else if (e.codigo === 'REQUIERE_CONFIRMACION') {
         setPorAceptar(e.detalles[0] as AvisoReceta)
       } else if (e.codigo === 'REQUIERE_AUTORIZACION') {
@@ -442,7 +462,7 @@ export default function PosVenta({ mode }: { mode: PosMode }) {
         <input ref={entrada} value={query} onChange={(e) => setQuery(e.target.value)} onKeyDown={(e) => void alEnter(e)} placeholder="Escanear código de barras o buscar por nombre, principio activo o SKU" aria-label="Buscar producto"/>
         <Barcode size={18} className={styles.barcodeIcon}/>
       </div>
-      <div className={styles.catalogTitle}><div><h2>Productos</h2><span>{cargando ? 'Buscando…' : contar(articulos.length, 'producto')}</span></div></div>
+      <div className={styles.catalogTitle}><div><h2>Productos</h2><span>{cargando ? 'Buscando…' : encontrados > articulos.length ? `${articulos.length} de ${contar(encontrados, 'producto')} · escribí para encontrar los demás` : contar(encontrados, 'producto')}</span></div></div>
       {errorCatalogo ? <div className={styles.emptyProducts}>{errorCatalogo}</div>
         : <div className={`${styles.productGrid} ${mode === 'keyboard' ? styles.compactGrid : ''}`}>
           {articulos.map((a) => <TarjetaArticulo key={a.id} articulo={a} onAgregar={(p) => agregar(a, p)}/>)}
@@ -450,7 +470,7 @@ export default function PosVenta({ mode }: { mode: PosMode }) {
         </div>}
     </section>
 
-    {(lineas.length > 0 || errorRecuperar) && <button type="button" className={estilos.resumen} onClick={() => carrito.current?.scrollIntoView({ block: 'end' })}>
+    {(lineas.length > 0 || errorRecuperar) && <button type="button" className={estilos.resumen} onClick={() => setVerCarrito(true)}>
       <ShoppingBag size={17} aria-hidden="true"/> {errorRecuperar ? <span>Hay una venta sin recuperar</span> : <><span>Ver la venta ({lineas.length})</span> <b>Gs. {money(total)}</b></>}
     </button>}
 
@@ -498,11 +518,12 @@ export default function PosVenta({ mode }: { mode: PosMode }) {
       </div>
       {conReceta.length > 0 && <div className={styles.customerLine}><div className={styles.customerAvatar}><FileText size={15}/></div><div><b>{receta ? `Receta N° ${receta.numero}` : 'Falta la receta'}</b><small>{conReceta.map((a) => a.nombreComercial).join(', ')}</small></div><button className={styles.customerChange} onClick={() => setRecetaAbierta(true)}>{receta ? 'Editar' : 'Cargar'}</button></div>}
       <div className={styles.cartTotals}>
-        {descuentos > 0 && <div><span>Subtotal <small>a precio de lista</small></span><b>Gs. {money(total + descuentos)}</b></div>}
+        {descuentos > 0 && <div><span>Subtotal <small>a precio de lista</small></span><b>Gs. {money(suma + descuentos)}</b></div>}
         {descuentos > 0 && <div><span>Descuentos</span><b>− Gs. {money(descuentos)}</b></div>}
         {liquidacion.gravada5 + liquidacion.iva5 > 0 && <div><span>IVA 5% <small>incluido</small></span><b>Gs. {money(liquidacion.iva5)}</b></div>}
         {liquidacion.gravada10 + liquidacion.iva10 > 0 && <div><span>IVA 10% <small>incluido</small></span><b>Gs. {money(liquidacion.iva10)}</b></div>}
         {liquidacion.exenta > 0 && <div><span>Exentas</span><b>Gs. {money(liquidacion.exenta)}</b></div>}
+        {redondeo > 0 && <div><span>Redondeo <small>a favor del cliente</small></span><b>− Gs. {money(redondeo)}</b></div>}
         <div className={styles.grandTotal}><span>Total a pagar</span><b><small>Gs.</small> {money(total)}</b></div>
       </div>
       <div className={styles.cartActions}><button className={styles.payButton} onClick={abrirCobro} disabled={!lineas.length}><CreditCard size={18}/> Cobrar <kbd>F8</kbd><span>Gs. {money(total)}</span></button></div>

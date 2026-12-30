@@ -82,6 +82,8 @@ Código que lo declara explícitamente: "No hay persistencia ni base de datos", 
   11 lotes). Lo que se registra ahí no se borra: para la operación real hay que recrear la base.
 - `0009_reintentos.sql` y `0010_recetas_usadas.sql` (2026-12-29) hay que aplicarlas con `corepack pnpm pos:migrar` en
   cada base antes de usar el código nuevo. En la de Neon (la demo) ya están, desde el 2026-12-30.
+- En la base de la demo (Neon) están además los 45 medicamentos de `corepack pnpm pos:catalogo-paraguay`, sin stock, desde
+  el 2026-12-30. En la `farmacia` local hay que correr el comando.
 - **Regla:** solo tocar la base principal `farmacia` y, para pruebas, bases temporales `*_test`. Los corredores de
   pruebas (`test`, `test:e2e`, `sifen:prueba`) las crean desde `template0` y las borran al terminar.
 - No tocar las demás bases de datos (p. ej., `karu_db`, `backend`, etc.).
@@ -102,7 +104,7 @@ Código que lo declara explícitamente: "No hay persistencia ni base de datos", 
 - Guías: [docs/SIFEN.md](./docs/SIFEN.md) (uso y API) y [lib/sifen/LEEME.md](./lib/sifen/LEEME.md) (mantenimiento y
   cómo traer cambios de BackendApp).
 
-## 9. Estado actual (2026-12-29): SPEC_TECNICO.md
+## 9. Estado actual (2026-12-30): SPEC_TECNICO.md
 
 `SPEC_TECNICO.md` reemplazó las fases 8 a 11 de `PLAN.md` con 56 tareas (T01–T56). Están hechas todas, incluida la
 T56 (retiro de lo viejo, 2026-12-23).
@@ -117,10 +119,11 @@ T56 (retiro de lo viejo, 2026-12-23).
 | Controlados | `lib/farmacia/libro.ts`, `components/pos-libro-controlados.tsx` | Libro con hash encadenado, exportar CSV, verificar |
 | Comprobantes | `lib/comprobantes/`, `components/pos-{comprobantes-config,ticket-preview}.tsx` | Plantillas versionadas; reimpresión fiel; KuDE histórico |
 | Auditoría | `lib/pos/bitacora.ts`, `components/pos-bitacora.tsx` | Bitácora que no se borra |
-| Pruebas | `lib/**/*.test.ts`, `tests/e2e/` | `corepack pnpm test` (279) y `corepack pnpm test:e2e` (51, Playwright con el Chrome del sistema) |
+| Pruebas | `lib/**/*.test.ts`, `tests/e2e/` | `corepack pnpm test` (301) y `corepack pnpm test:e2e` (59, Playwright con el Chrome del sistema) |
 
-El 2026-12-29 se corrigió lo que encontró la revisión QA de la demo y se retiraron las pantallas de la maqueta que no
-hacían nada: «Módulos» y «Consultas IA» (SQLCoder). El detalle está al final de `CLAUDE.md`.
+Entre el 2026-12-29 y el 2026-12-30 se corrigieron las 39 fallas que encontró la revisión QA de la demo y se retiraron las
+pantallas de la maqueta que no hacían nada: «Módulos» y «Consultas IA» (SQLCoder). El sistema es solo para farmacias: no se
+elige el rubro en ninguna pantalla. El detalle está al final de `CLAUDE.md`.
 
 Lo que queda:
 

@@ -14,6 +14,9 @@ frontend:
         # En Amplify las variables de la consola solo existen durante el build: las que usa el servidor en
         # ejecución se copian a .env.production para que Next.js las cargue (el archivo no se sube al repo).
         - env | grep -E '^(DATABASE_URL|SIFEN_|RESEND_)' >> .env.production || true
+        # Delante del servidor de Amplify hay un proxy, CloudFront: con esto la bitácora anota la dirección de cada usuario
+        # y no la de CloudFront. Si la variable está cargada en la consola, vale la de la consola.
+        - grep -q '^SIFEN_PROXIES_CONFIABLES=' .env.production || echo 'SIFEN_PROXIES_CONFIABLES=1' >> .env.production
         - corepack pnpm build
   artifacts:
     baseDirectory: .next

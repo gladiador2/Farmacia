@@ -10,7 +10,8 @@ import { bloquearClave, hashDePedido } from '../pos/idempotencia.ts'
 import type { DevolucionResumen } from '../pos-types.ts'
 import { ErrorApi } from '../sifen/domain/errores.ts'
 import { esquemaClienteMinimo } from '../sifen/domain/esquemas.ts'
-import { emitirNotaCredito, nominarFactura, resumenDocumento } from '../sifen/pos-puente.ts'
+import { emitirNotaCredito, nominarFactura, redondeoActivo, resumenDocumento } from '../sifen/pos-puente.ts'
+import { redondeoDe } from './redondeo.ts'
 
 export const esquemaDevolucion = z
     .object({
@@ -164,14 +165,16 @@ export async function crearDevolucion(ventaId: number, datos: unknown, usuarioId
                 c
             )
             const porId = new Map(items.map((i) => [i.id, i]))
-            let total = 0
+            let suma = 0
             for (const [ventaItemId, cantidad] of pedidos) {
                 const it = porId.get(ventaItemId)
                 if (!it) throw new ErrorPos('VALIDACION', `El ítem ${ventaItemId} no es de esta venta`, [{ ruta: 'items', mensaje: 'Ítem ajeno' }])
                 const queda = it.cantidad - it.devuelto
                 if (cantidad > queda) throw new ErrorPos('VALIDACION', `Se quieren devolver ${cantidad} y quedan ${queda} por devolver en ese ítem`, [{ ruta: 'items', ventaItemId, queda }])
-                total += (it.precio_unitario - it.descuento) * cantidad
+                suma += (it.precio_unitario - it.descuento) * cantidad
             }
+            // Lo que se le devuelve al cliente es el total de la nota de crédito, que también se redondea.
+            const total = suma - redondeoDe(suma, await redondeoActivo(c))
             const [nueva] = await consultar<{ id: number }>(
                 'INSERT INTO pos.devoluciones (venta_id, motivo_sifen, motivo, total, usuario_id, idempotencia, hash_pedido) VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id',
                 [ventaId, d.motivoSifen, d.motivo, total, usuarioId, idempotencia ?? null, hash],

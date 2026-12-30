@@ -1,11 +1,12 @@
 'use client'
 
-import { useCallback, useEffect, useMemo, useState, type ChangeEvent } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { ErrorApiPos, llamarApi } from '@/lib/api-cliente'
 import { liquidar } from '@/lib/comprobantes/impuestos'
 import type { ConfigTicket } from '@/lib/comprobantes/plantillas'
 import type { EstadoComprobantes } from '@/lib/comprobantes/rutas'
 import { renglonesTicket, type DatosTicket } from '@/lib/comprobantes/ticket'
+import PosLogo from './pos-logo'
 import PosTicketPreview from './pos-ticket-preview'
 import estilos from './pos-comprobantes-config.module.css'
 import styles from './pos-workspace.module.css'
@@ -52,31 +53,17 @@ export default function PosComprobantesConfig() {
 
   const renglones = useMemo(() => (config && estado ? renglonesTicket(ejemplo(estado.logoSha256, factura), config) : []), [config, estado, factura])
 
-  async function accion(metodo: 'PUT' | 'DELETE', ruta: string, cuerpo: unknown, ok: string) {
+  async function guardar(ruta: string, cuerpo: unknown, ok: string) {
     setGuardando(true)
     setError(null)
     try {
-      aplicar(await llamarApi<EstadoComprobantes>(metodo, ruta, cuerpo))
+      aplicar(await llamarApi<EstadoComprobantes>('PUT', ruta, cuerpo))
       setAviso(ok)
     } catch (e) {
       setError(e instanceof ErrorApiPos ? e.message : 'No se pudo guardar.')
     } finally {
       setGuardando(false)
     }
-  }
-
-  function subirLogo(ev: ChangeEvent<HTMLInputElement>) {
-    const f = ev.target.files?.[0]
-    ev.target.value = ''
-    if (!f) return
-    if (f.type !== 'image/png' && f.type !== 'image/jpeg') { setError('El logo es PNG o JPEG'); return }
-    if (f.size > 500 * 1024) { setError('El logo puede pesar hasta 500 KB'); return }
-    const lector = new FileReader()
-    lector.onload = () => {
-      const base64 = String(lector.result).split(',')[1] ?? ''
-      void accion('PUT', '/api/comprobantes/logo', { tipoMime: f.type, contenidoBase64: base64 }, 'Logo actualizado')
-    }
-    lector.readAsDataURL(f)
   }
 
   if (!config || !estado) return <div className={styles.contentView}>{error ? <p className={styles.logoError} role="alert">{error}</p> : <p>Cargando…</p>}</div>
@@ -87,7 +74,7 @@ export default function PosComprobantesConfig() {
     {aviso && <p className={styles.moduleNotice} role="status">{aviso}</p>}
     {error && <p className={styles.logoError} role="alert">{error}</p>}
     <div className={`${styles.formGrid} ${estilos.paneles}`} style={{ alignItems: 'start' }}>
-      <form className={styles.productForm} onSubmit={(e) => { e.preventDefault(); void accion('PUT', '/api/comprobantes/plantilla', config, 'Plantilla guardada') }}>
+      <form className={styles.productForm} onSubmit={(e) => { e.preventDefault(); void guardar('/api/comprobantes/plantilla', config, 'Plantilla guardada') }}>
         <label>Ancho del papel<select value={config.anchoPapel} onChange={(e) => set('anchoPapel', Number(e.target.value) === 58 ? 58 : 80)}><option value={80}>80 mm</option><option value={58}>58 mm</option></select></label>
         <label>Encabezado (hasta 4 renglones de 42 caracteres)<textarea rows={4} value={renglonesTexto(config.encabezado)} onChange={(e) => set('encabezado', deTexto(e.target.value))} placeholder="Tel., redes, horario"/></label>
         <label>Mensaje final (hasta 3 renglones)<textarea rows={3} value={renglonesTexto(config.mensajeFinal)} onChange={(e) => set('mensajeFinal', deTexto(e.target.value))} placeholder="¡Gracias por su compra!"/></label>
@@ -96,16 +83,11 @@ export default function PosComprobantesConfig() {
         <fieldset className={styles.moduleFeatures}><legend>Mostrar</legend>{INTERRUPTORES.map(([k, etiqueta]) => <label key={k} className={styles.switchLabel}><input type="checkbox" checked={config[k] === true} onChange={(e) => set(k, e.target.checked as never)}/> {etiqueta}</label>)}</fieldset>
         <div className={styles.formActions}><button className={styles.primarySmall} type="submit" disabled={guardando}>Guardar versión nueva</button></div>
 
-        <h2>Logo</h2>
-        <p>{estado.logoSha256 ? 'Hay un logo cargado (se usa en el ticket y en el KuDE).' : 'Sin logo.'}</p>
-        <div className={styles.formActions}>
-          <label className={styles.secondaryButton}>Subir PNG o JPEG<input type="file" accept="image/png,image/jpeg" hidden onChange={subirLogo}/></label>
-          {estado.logoSha256 && <button type="button" className={styles.secondaryButton} disabled={guardando} onClick={() => void accion('DELETE', '/api/comprobantes/logo', undefined, 'Logo quitado')}>Quitar logo</button>}
-        </div>
+        <PosLogo sha256={estado.logoSha256} onCambio={setEstado}/>
 
         <h2>Factura electrónica</h2>
-        <label>Formato del KuDE<select value={estado.kudeFormato} onChange={(e) => void accion('PUT', '/api/comprobantes/kude', { formato: e.target.value, impresionFactura: estado.impresionFactura }, 'Formato del KuDE guardado')}><option value="A4">A4</option><option value="Ticket">Ticket</option></select></label>
-        <label>Al cobrar con factura, imprimir<select value={estado.impresionFactura} onChange={(e) => void accion('PUT', '/api/comprobantes/kude', { formato: estado.kudeFormato, impresionFactura: e.target.value }, 'Preferencia guardada')}><option value="kude_pdf">KuDE en PDF</option><option value="ticket">Ticket con factura</option></select></label>
+        <label>Formato del KuDE<select value={estado.kudeFormato} onChange={(e) => void guardar('/api/comprobantes/kude', { formato: e.target.value, impresionFactura: estado.impresionFactura }, 'Formato del KuDE guardado')}><option value="A4">A4</option><option value="Ticket">Ticket</option></select></label>
+        <label>Al cobrar con factura, imprimir<select value={estado.impresionFactura} onChange={(e) => void guardar('/api/comprobantes/kude', { formato: estado.kudeFormato, impresionFactura: e.target.value }, 'Preferencia guardada')}><option value="kude_pdf">KuDE en PDF</option><option value="ticket">Ticket con factura</option></select></label>
       </form>
       <div>
         <div className={styles.filaControles}>

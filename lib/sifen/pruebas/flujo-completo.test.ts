@@ -8,7 +8,8 @@ import http from 'node:http';
 import { after, before, describe, it } from 'node:test';
 import { paginasDePdf, textoDePagina } from '../../pos/pruebas/textos-pdf.ts';
 import { arrancarSifen } from '../arranque.ts';
-import { cerrarPool } from '../db/pool.ts';
+import { cerrarPool, consultar } from '../db/pool.ts';
+import { fechaParaguayAUtc } from '../domain/fechas.ts';
 import { detenerCola } from '../nucleo/cola.ts';
 import { detenerRecuperacionEventos } from '../nucleo/eventos.ts';
 import { detenerConsultaLotes } from '../nucleo/lotes.ts';
@@ -132,10 +133,11 @@ describe('facturación electrónica (simulador)', { concurrency: false }, () => 
   });
 
   after(async () => {
-    if (URL_SERVIDOR !== undefined) return; // la cola corre en el servidor, no acá
-    detenerConsultaLotes();
-    await detenerRecuperacionEventos();
-    await detenerCola(5000);
+    if (URL_SERVIDOR === undefined) { // con servidor, la cola corre en él y no acá
+      detenerConsultaLotes();
+      await detenerRecuperacionEventos();
+      await detenerCola(5000);
+    }
     await cerrarPool();
   });
 
@@ -348,9 +350,8 @@ describe('facturación electrónica (simulador)', { concurrency: false }, () => 
     const doc = datos<{ documento: Documento }>(r).documento;
     assert.equal(doc.estado, 'aprobado');
     const xml = (await pedir('GET', `/documentos/${doc.id}/xml`)).cuerpo.toString('utf8');
-    // dTotOpe es exacto. dTotGralOpe puede diferir: xmlgen redondea (redondeoSedeco) sobre una suma flotante
-    // (30999,999…) cuando hay gravado parcial y descuenta 50. Problema conocido de la librería: ver LEEME.md.
-    assert.ok(xml.includes('<dTotOpe>31000</dTotOpe>'), 'dTotOpe');
+    // Con un gravado parcial, xmlgen redondea sobre una suma con decimales perdidos (30999,999…) y descontaba 50 de más.
+    for (const total of ['<dTotOpe>31000</dTotOpe>', '<dRedon>0</dRedon>', '<dTotGralOpe>31000</dTotGralOpe>']) assert.ok(xml.includes(total), total);
     assert.ok(xml.includes('<dNumLote>CZ-2028</dNumLote>'), 'falta dNumLote');
     assert.ok(xml.includes('<dVencMerc>2028-03-31</dVencMerc>'), 'falta dVencMerc');
     assert.ok(xml.includes('<dPropIVA>30</dPropIVA>'), 'falta la proporción gravada');
@@ -361,12 +362,44 @@ describe('facturación electrónica (simulador)', { concurrency: false }, () => 
     assert.equal(malo.estado, 400);
   });
 
+  it('inutiliza los números de nota de crédito que quedaron sin usar', async () => {
+    const config = datos<{ numeraciones: Array<{ id: number; tipoDocumento: number }> }>(await pedir('GET', '/configuracion'));
+    const notas = config.numeraciones.find((n) => n.tipoDocumento === 5);
+    assert.ok(notas !== undefined, 'no está la numeración de notas de crédito');
+    datos(await pedir('PUT', `/configuracion/numeraciones/${notas.id}`, { ultimoNumero: 3 }));
+    const r = await pedir('POST', '/inutilizaciones', { numeracionId: notas.id, desde: 2, hasta: 3, motivo: 'Números salteados en la prueba' });
+    assert.equal(r.estado, 200, JSON.stringify(r.json));
+  });
+
+  it('I-SIF-02: todo se firma con la hora de Paraguay, aunque el servidor esté en otra zona horaria', async () => {
+    // Con la zona del servidor en UTC la firma salía tres horas adelantada, y SIFEN rechaza una posterior a la recepción.
+    assert.equal(new Date().getTimezoneOffset(), 0, 'Esta prueba corre en UTC: usá pnpm sifen:prueba');
+    const firmados = await consultar<{ que: string; xml: string | null; en: Date }>(
+      `SELECT 'documento de tipo ' || tipo_documento AS que, xml_firmado AS xml, creado_en AS en FROM documentos
+       UNION ALL
+       SELECT tipo, xml_firmado, creado_en FROM eventos`,
+    );
+    assert.deepEqual(
+      [...new Set(firmados.map((f) => f.que))].sort(),
+      ['cancelacion', 'documento de tipo 1', 'documento de tipo 5', 'inutilizacion', 'nominacion'],
+    );
+    for (const f of firmados) {
+      const hora = /<dFecFirma>([^<]+)<\/dFecFirma>/.exec(f.xml ?? '')?.[1];
+      assert.ok(hora !== undefined, `${f.que}: falta dFecFirma`);
+      const segundos = (fechaParaguayAUtc(hora).getTime() - f.en.getTime()) / 1000;
+      assert.ok(Math.abs(segundos) < 60, `${f.que}: firmado ${hora}, a ${Math.round(segundos)} segundos de la hora real`);
+    }
+  });
+
   it('muestra la numeración usada y la salud del sistema', async () => {
     const numeracion = await pedir('GET', '/numeracion?ambiente=test');
     assert.equal(numeracion.estado, 200, JSON.stringify(numeracion.json));
-    const salud = datos<{ simulado: boolean; parches: { ok: boolean }; cola: { trabajadores: number } }>(
+    const salud = datos<{ estado: string; advertencias: string[]; simulado: boolean; parches: { ok: boolean }; cola: { trabajadores: number } }>(
       await pedir('GET', '/sistema/salud'),
     );
+    // Con todo en orden no hay advertencias: una que está siempre hace que nadie mire las de verdad.
+    assert.deepEqual(salud.advertencias, []);
+    assert.equal(salud.estado, 'ok');
     assert.equal(salud.simulado, true);
     assert.equal(salud.parches.ok, true);
     assert.ok(salud.cola.trabajadores > 0);

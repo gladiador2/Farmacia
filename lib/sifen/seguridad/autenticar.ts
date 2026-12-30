@@ -34,9 +34,9 @@ function sinPermiso(mensaje: string): ErrorApi {
 }
 
 /**
- * Mientras no haya usuarios, la API SIFEN solo acepta pedidos de esta misma PC o de los hosts de
+ * Además de la sesión y el permiso, la API SIFEN solo acepta pedidos de esta misma PC o de los hosts de
  * SIFEN_HOSTS_PERMITIDOS, y rechaza los que un navegador hace desde otra página (CSRF) o con un nombre de dominio que
- * apunta a esta PC (DNS rebinding). No reemplaza la autenticación: el servidor no debe quedar expuesto a la red.
+ * apunta a esta PC (DNS rebinding).
  */
 export function verificarPeticion(peticion: globalThis.Request): ErrorApi | null {
   const host = (peticion.headers.get('host') ?? '').toLowerCase();

@@ -46,7 +46,7 @@ POS (POST /api/ventas) ──pos-puente──▶ validar y completar ──▶ X
    - `SIFEN_SIMULADO=true`: ningún documento sale de la PC; el simulador aprueba todo.
 3. Crear las tablas, en este orden: `corepack pnpm sifen:migrar` y después `corepack pnpm pos:migrar` (el esquema
    `pos` usa `sifen.usuarios`). Con `--verificar`, ninguno cambia nada.
-4. Crear el primer administrador: `corepack pnpm pos:crear-admin -- --usuario admin --nombre "Nombre Apellido"`.
+4. Crear el primer administrador: `corepack pnpm pos:crear-admin --usuario admin --nombre "Nombre Apellido"`.
    Imprime una clave temporal una sola vez; al entrar se pide cambiarla.
 5. Levantar el POS: `corepack pnpm dev` y comprobar `http://localhost:3000/api/sifen/salud` (es pública).
 6. Entrar como administrador y cargar la configuración del emisor en «Factura electrónica» (sección 3).
@@ -123,7 +123,8 @@ acepta `POST /api/sifen/documentos`:
 - `cliente`: opcional. Sin cliente, la factura es **innominada** («Sin Nombre»). Con `ruc` (el dígito verificador se
   calcula solo) o con `documento` (cédula: `{ "documento": "1234567", "nombre": "JUAN PEREZ" }`).
 - `items[].precioUnitario`: precio **con IVA incluido**, en guaraníes. `iva`: 10, 5 o 0 (exento). El motor calcula
-  bases imponibles, IVA y totales con las reglas de SIFEN (redondeo SEDECO configurable).
+  bases imponibles, IVA y totales con las reglas de SIFEN. Con `emision.redondeoSedeco` (activo por defecto) el total baja
+  al múltiplo de 50 Gs. y la diferencia va en `dRedon`; la venta cobra ese mismo total (`lib/ventas/redondeo.ts`).
 - `items[].lote` y `items[].vencimiento` (agregados para farmacia): número de lote (1 a 80 caracteres) y fecha
   `AAAA-MM-DD`. Van al grupo de rastreo de mercadería del XML (`dNumLote`, `dVencMerc`) y al KuDE. La venta los manda
   siempre, salvo para el lote genérico de un artículo sin control de lote.
@@ -137,9 +138,7 @@ acepta `POST /api/sifen/documentos`:
   | `4` | Gravado parcial | 5 o 10 | obligatorio: porcentaje gravado, de 1 a 99 |
 
   Sin `ivaTipo` el motor se comporta como en BackendApp (gravado si `iva` es 5 o 10, exento si es 0). Los valores
-  salen del artículo (`pos.articulos.iva_tipo`, `iva_tasa`, `iva_base`). **Problema conocido:** con gravado parcial y
-  `emision.redondeoSedeco` activo, xmlgen redondea mal el total; la venta lo rechaza (`ESTADO_NO_PERMITE`) hasta que se
-  corrija la librería (detalle en [lib/sifen/LEEME.md](../lib/sifen/LEEME.md)).
+  salen del artículo (`pos.articulos.iva_tipo`, `iva_tasa`, `iva_base`).
 - `pagos`: opcional (por defecto, todo en efectivo). Tipos: `efectivo`, `tarjeta_debito`, `tarjeta_credito`,
   `transferencia`, `cheque`, `giro`, `billetera`, `pago_electronico`, `otro`. Para tarjetas se puede agregar
   `"tarjeta": { "marca": "visa", "codigoAutorizacion": "482913" }`. La venta manda el monto aplicado, no lo
@@ -256,7 +255,7 @@ de las respuestas están en `lib/sifen/domain/contratos.ts`.
 | `SIFEN_DATA_DIR` / `SIFEN_LOG_DIR` | `datos/sifen` / `datos/sifen/logs` | Certificado materializado, caché, temporales y logs (en `.gitignore`) |
 | `SIFEN_LOG_LEVEL` | `info` | `error`, `warn`, `info`, `debug` |
 | `SIFEN_HOSTS_PERMITIDOS` | vacío | Hosts extra (nombre o IP de la PC servidor) desde los que se acepta el POS y la API: hace falta para usar el POS desde otras PC de la red (sección 9) |
-| `SIFEN_PROXIES_CONFIABLES` | vacío | Cuántos proxies de otras máquinas hay delante del servidor (Amplify, un nginx aparte): con ese número la bitácora anota la dirección de cada usuario y no la del proxy (sección 9) |
+| `SIFEN_PROXIES_CONFIABLES` | vacío | Cuántos proxies de otras máquinas hay delante del servidor (un nginx aparte; en Amplify la pone `amplify.yml`): con ese número la bitácora anota la dirección de cada usuario y no la del proxy (sección 9) |
 | `SIFEN_DESACTIVADO` | `false` | `true`: no arranca la cola ni los temporizadores |
 | `SIFEN_TIMEOUT_MS`, `SIFEN_MAX_REINTENTOS`, `SIFEN_REINTENTO_BASE_MS`, `SIFEN_REINTENTO_MAX_MS`, `SIFEN_TRABAJADORES` | 90000, 30, 2000, 300000, 2 | Llamadas a SIFEN y cola |
 | `RESEND_API_KEY`, `RESEND_FROM` | — | Correo automático del KuDE (opcional) |
@@ -310,9 +309,9 @@ de las respuestas están en `lib/sifen/domain/contratos.ts`.
   `SIFEN_PROXIES_CONFIABLES`; si no, todos los usuarios figuran con la dirección del proxy y comparten el límite. No
   ponerla si se puede llegar al servidor sin pasar por ellos, ni poner más de los que hay: en esos casos el navegador
   podría inventar su dirección.
-- **Reloj del servidor.** La hora de la firma del documento sale del reloj y de la zona horaria de la PC donde corre el
-  POS. Tiene que estar en hora y en la zona de Paraguay (Asunción, UTC−3). Un servidor en la nube suele estar en UTC, y
-  ahí la firma figura tres horas adelantada.
+- **Reloj del servidor.** La hora de la firma de cada documento sale del reloj de la PC donde corre el POS: tiene que estar
+  en hora. La zona horaria configurada no importa (un servidor en la nube suele estar en UTC): la hora va siempre en la de
+  Paraguay (Asunción, UTC−3).
 - **Antes de un certificado real:** cambiar la clave temporal del administrador, crear un usuario por persona (nada de
   usuarios compartidos), dar `facturacion_electronica.configurar` solo a quien corresponde y servir el POS por https si
   se usa desde la red (la cookie lleva `Secure` cuando el pedido llega por https).

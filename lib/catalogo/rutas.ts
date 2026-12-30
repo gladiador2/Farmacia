@@ -12,7 +12,7 @@ export const listar = conPermiso('articulos.ver', async (req) =>
     Response.json(ok(await listarArticulos({ q: parametro(req, 'q') ?? '', pagina: enteroDeFiltro(req, 'pagina') ?? 1, incluirInactivos: marcaDeFiltro(req, 'inactivos') })))
 )
 
-/** GET /api/articulos/buscar?q → { coincidencia, articulos } (≤30) */
+/** GET /api/articulos/buscar?q → { coincidencia, articulos (≤30), total } */
 export const buscar = conPermiso('articulos.ver', async (req) => Response.json(ok(await buscarArticulos(parametro(req, 'q') ?? ''))))
 
 /** GET /api/articulos/{id} → ArticuloCatalogo con sus lotes */

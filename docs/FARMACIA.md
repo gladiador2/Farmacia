@@ -15,7 +15,7 @@ La primera vez, en la PC servidor (lo hace el técnico):
 corepack pnpm install
 corepack pnpm sifen:migrar
 corepack pnpm pos:migrar
-corepack pnpm pos:crear-admin -- --usuario admin --nombre "Nombre Apellido"
+corepack pnpm pos:crear-admin --usuario admin --nombre "Nombre Apellido"
 corepack pnpm build
 corepack pnpm start            # dejarlo corriendo como servicio: la cola de facturas y el conciliador lo necesitan
 ```
@@ -26,12 +26,13 @@ corepack pnpm start            # dejarlo corriendo como servicio: la cola de fac
    de controlados registran quién hizo cada cosa.
 3. Configurar la factura electrónica en «Factura electrónica» ([docs/SIFEN.md](./SIFEN.md) §3) y el ticket en
    «Ticket y KuDE».
-4. Cargar el catálogo en «Productos» y el stock en «Compras» (ingreso de mercadería con sus lotes).
+4. Cargar el catálogo en «Productos» y el stock en «Compras» (ingreso de mercadería con sus lotes). Para no empezar de
+   cero, `corepack pnpm pos:catalogo-paraguay` da de alta 45 medicamentos que se venden en el país (sección 3).
 5. **Otras PC de la red:** agregar el nombre o la IP de la PC servidor a `SIFEN_HOSTS_PERMITIDOS` en `.env` (por
    ejemplo `SIFEN_HOSTS_PERMITIDOS=192.168.1.10,farmacia-pc`) y reiniciar. Sin eso, el POS rechaza los pedidos que no
    llegan por `localhost`.
-6. **Reloj de la PC servidor:** en hora y en la zona horaria de Paraguay (Asunción). De ahí sale la hora de la firma de
-   cada factura.
+6. **Reloj de la PC servidor:** en hora. De ahí sale la hora de la firma de cada factura. La zona horaria configurada en
+   la PC no importa: el sistema usa siempre la de Paraguay.
 
 Al instalar una versión nueva, repetir `corepack pnpm install`, `sifen:migrar`, `pos:migrar` y `build`, y reiniciar.
 
@@ -96,6 +97,20 @@ dice arriba de todo, con las ventas anteriores: hay que leerlo antes de firmar (
 - Que un artículo sea controlado o lleve lote no se cambia mientras tenga stock: primero un ajuste a cero, después el
   cambio y después la carga de nuevo.
 
+### Catálogo inicial de Paraguay
+
+`corepack pnpm pos:catalogo-paraguay` carga 10 principios activos comunes, con cuatro marcas y presentaciones de cada uno, y
+5 controlados. Entran **sin stock**. Se puede repetir: agrega los que faltan y no toca los que ya están.
+
+- **De dónde salen:** nombre, laboratorio, contenido de la caja y precio, de la lista oficial de precios de DINAVISA; el
+  registro sanitario, vigente al 30/12/2026, y la condición de venta, de sus consultas públicas. La lista está en
+  `lib/catalogo/catalogo-paraguay.ts`, con el número de cada fuente.
+- **Precios:** el de la caja es el **máximo de venta al público** de ese día, y no se actualiza solo. El de la unidad suelta
+  es su parte de la caja, redondeada para abajo a 50 Gs.
+- **Lo que hay que completar:** los códigos de barras, el stock mínimo y el máximo de unidades por receta.
+- **El regente revisa la condición de venta y la lista** de cada uno antes de vender. La de Noglucet 850 y Diaformina LP 1000
+  no figura en el listado: llevan «bajo receta», como las demás metforminas.
+
 ## 4. Lotes y vencimientos
 
 - **Ingreso** («Compras»): cada lote con su número, vencimiento, cantidad y costo. El vencimiento es el último día
@@ -112,6 +127,10 @@ dice arriba de todo, con las ventas anteriores: hay que leerlo antes de firmar (
   vencido sale con «Baja por vencimiento»; uno que todavía no venció, con «Baja por retiro», que pide el motivo. La
   campana de la barra de arriba abre esta pantalla, y lleva un punto rojo solo si hay algo vencido, crítico o con stock
   bajo.
+- **Apartados de la venta:** en la misma pantalla, los lotes en cuarentena, bloqueados o retirados que tienen saldo,
+  aunque falte mucho para que venzan, con el motivo. «Habilitar» (`lotes.cambiar_estado`) los devuelve a la venta: pide
+  cómo se resolvió, y en la bitácora queda quién lo hizo. Un lote que ya no se puede vender por su vencimiento no se
+  habilita: se da de baja.
 - **Kardex:** todos los movimientos de stock, por artículo y lote. Se busca por producto, código o número de lote, y por
   fecha. Ningún movimiento se borra ni se edita: un error se corrige con un movimiento que lo revierte.
 
@@ -193,6 +212,12 @@ El cliente es opcional: sin datos, la factura sale innominada. Si se carga, van 
 nombre; con uno solo, el cobro pide el que falta. El servidor vuelve a validar precios, lotes, recetas y permisos; si
 mientras tanto otra caja vendió el último stock de un lote, el cobro se rechaza, el carrito se actualiza y la línea queda
 marcada para revisar.
+
+**Redondeo.** El total baja al múltiplo de 50 Gs. (Resolución SEDECO 347/2014) y se cobra ese mismo total, que es el de la
+factura: por 1.030 Gs. se cobran 1.000. La diferencia figura como «Redondeo» en el carrito, en el ticket, en el KuDE y en
+el detalle de la venta; el IVA no cambia. La nota de crédito se redondea igual: devolver la venta entera devuelve lo que se
+cobró, y una devolución parcial puede ser hasta 49 Gs. menor que el precio de lo devuelto. Se apaga en «Factura
+electrónica» > General (ahí se cobra y se factura el total exacto).
 
 **Si se corta la conexión** al cobrar, puede que la venta ya esté registrada. Volver a apretar «Confirmar cobro» no
 cobra dos veces: si ya estaba, muestra esa venta. Si antes de reintentar se cambió el carrito, avisa con qué número
@@ -295,6 +320,11 @@ lector y teclado) también quedan guardados en cada terminal.
 Quien tiene el permiso `ajustes.editar` puede **«Guardar para la farmacia»**: esa apariencia pasa a ser la
 predeterminada, la que usa una terminal nueva (o una donde nadie eligió nada) y la pantalla de ingreso. Quien ya
 eligió la suya la conserva, y con **«Volver a la de la farmacia»** la olvida y vuelve a la predeterminada.
+
+**Identidad del negocio** (en la misma pantalla): el nombre comercial y el logo, iguales en todas las terminales. El nombre
+es el de fantasía de la factura (permiso `facturacion_electronica.configurar`) y se ve en el sistema, en la pantalla de
+ingreso y en los comprobantes nuevos. El logo es el del ticket y el KuDE (`comprobantes.configurar`): se cambia acá o en
+«Ticket y KuDE». El RUC y la razón social, en «Factura electrónica». Lo ya vendido se reimprime como salió.
 
 > Lo que se imprime no cambia: el ticket y el KuDE salen siempre en negro sobre blanco y en el ancho del papel,
 > esté la terminal en modo oscuro o en 125 %.

@@ -1,6 +1,7 @@
 'use client'
 
 import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from 'react'
+import { useRouter } from 'next/navigation'
 import { ErrorApiPos, llamarApi } from '@/lib/api-cliente'
 import { contar, fechaDe, fechaDia } from '@/lib/format'
 import {
@@ -9,6 +10,7 @@ import {
   obtenerConfiguracion, saludSifen, semaforoSifen,
   type AjusteEmisionSifen, type ConfiguracionCompleta, type ElementoCatalogo, type HuecosNumeracion, type SaludSistema, type SemaforoSifen,
 } from '@/lib/sifen-api'
+import { leerArchivoBase64 } from './archivo-base64'
 import { useSesion } from './pos-sesion-provider'
 import styles from './pos-workspace.module.css'
 
@@ -23,12 +25,8 @@ function falloDe(e: unknown): Fallo {
   return { mensaje: 'No se pudo completar la operación.', detalles: [] }
 }
 
-const leerArchivoBase64 = (f: File) => new Promise<string>((ok, mal) => {
-  const r = new FileReader()
-  r.onload = () => ok(String(r.result).split(',')[1] ?? '')
-  r.onerror = () => mal(new Error('No se pudo leer el archivo'))
-  r.readAsDataURL(f)
-})
+/** En columnas y con el marco de los campos. */
+const FORMULARIO = `${styles.formGrid} ${styles.productForm}`
 
 function Seccion({ titulo, children }: { titulo: string; children: ReactNode }) {
   return <section className={styles.personalizeSection}><div className={styles.personalizeHeading}><div><h2>{titulo}</h2></div></div>{children}</section>
@@ -36,6 +34,7 @@ function Seccion({ titulo, children }: { titulo: string; children: ReactNode }) 
 
 export default function PosSifenSettings() {
   const { tiene } = useSesion()
+  const router = useRouter()
   const editar = tiene('facturacion_electronica.configurar')
   const [pestana, setPestana] = useState<Pestana>('general')
   const [config, setConfig] = useState<ConfiguracionCompleta | null>(null)
@@ -57,6 +56,7 @@ export default function PosSifenSettings() {
       if (r) setConfig(r)
       else await recargar()
       setAviso(ok)
+      router.refresh() // el encabezado: nombre, RUC y estado de SIFEN
       return true
     } catch (e) {
       setFallo(falloDe(e))
@@ -75,7 +75,8 @@ export default function PosSifenSettings() {
     {fallo && <div className={styles.logoError} role="alert">{fallo.mensaje}{fallo.detalles.length > 0 && <ul>{fallo.detalles.map((d, i) => <li key={i}><b>{d.ruta}</b>: {d.mensaje}</li>)}</ul>}</div>}
     {!editar && <p className={styles.personalizeHint}>Solo lectura: para editar hace falta el permiso «facturacion_electronica.configurar».</p>}
     <div className={styles.categoryRow} role="tablist">{PESTANAS.map(([id, etiqueta]) => <button key={id} role="tab" aria-selected={pestana === id} className={pestana === id ? styles.categoryActive : ''} onClick={() => setPestana(id)}>{etiqueta}</button>)}</div>
-    {config && <fieldset disabled={!editar || ocupado} style={{ border: 0, padding: 0, margin: 0 }}>
+    {/* Sin `minWidth: 0` un fieldset no se achica por debajo de sus tablas, y en el celular ensancha la página. */}
+    {config && <fieldset disabled={!editar || ocupado} style={{ minWidth: 0, border: 0, padding: 0, margin: 0 }}>
       {pestana === 'general' && <General config={config} hacer={hacer}/>}
       {pestana === 'empresa' && <Empresa config={config} hacer={hacer}/>}
       {pestana === 'timbrados' && <Timbrados config={config} hacer={hacer}/>}
@@ -102,7 +103,7 @@ function General({ config, hacer }: { config: ConfiguracionCompleta; hacer: Hace
   const num = (k: keyof AjusteEmisionSifen) => (e: { target: { value: string } }) => setEmision({ ...emision, [k]: Number(e.target.value) })
   return <>
     <Seccion titulo="Ambiente y envío">
-      <form className={styles.formGrid} onSubmit={(e: FormEvent) => {
+      <form className={FORMULARIO} onSubmit={(e: FormEvent) => {
         e.preventDefault()
         const prod = ambiente === 'prod' && config.sifen.ambiente !== 'prod'
         if (prod && !window.confirm('¿Pasar a PRODUCCIÓN? Las facturas tendrán validez fiscal.')) return
@@ -114,7 +115,7 @@ function General({ config, hacer }: { config: ConfiguracionCompleta; hacer: Hace
       </form>
     </Seccion>
     <Seccion titulo="Emisión por defecto">
-      <form className={styles.formGrid} onSubmit={(e) => { e.preventDefault(); void hacer(() => cambiarAjusteEmision(emision), 'Emisión guardada') }}>
+      <form className={FORMULARIO} onSubmit={(e) => { e.preventDefault(); void hacer(() => cambiarAjusteEmision(emision), 'Emisión guardada') }}>
         <label>Establecimiento<select value={emision.establecimientoPorDefecto} onChange={(e) => setEmision({ ...emision, establecimientoPorDefecto: e.target.value })}>{config.establecimientos.map((x) => <option key={x.codigo} value={x.codigo}>{x.codigo} · {x.denominacion ?? x.direccion}</option>)}{!config.establecimientos.some((x) => x.codigo === emision.establecimientoPorDefecto) && <option value={emision.establecimientoPorDefecto}>{emision.establecimientoPorDefecto}</option>}</select></label>
         <label>Punto de expedición<input value={emision.puntoPorDefecto} pattern="\d{3}" onChange={(e) => setEmision({ ...emision, puntoPorDefecto: e.target.value })}/></label>
         <label>Tipo de transacción<input type="number" min={1} max={13} value={emision.tipoTransaccion} onChange={num('tipoTransaccion')}/></label>
@@ -122,7 +123,7 @@ function General({ config, hacer }: { config: ConfiguracionCompleta; hacer: Hace
         <label>Unidad de medida por defecto<input type="number" value={emision.unidadMedidaPorDefecto} onChange={num('unidadMedidaPorDefecto')}/></label>
         <label>Plazo de crédito por defecto<input value={emision.plazoCreditoPorDefecto} onChange={(e) => setEmision({ ...emision, plazoCreditoPorDefecto: e.target.value })}/></label>
         <label>Espera máxima del veredicto (s)<input type="number" min={0} max={60} value={emision.esperaMaximaSegundos} onChange={num('esperaMaximaSegundos')}/></label>
-        <label className={styles.switchLabel}><input type="checkbox" checked={emision.redondeoSedeco} onChange={(e) => setEmision({ ...emision, redondeoSedeco: e.target.checked })}/> Redondeo SEDECO</label>
+        <label className={styles.switchLabel}><input type="checkbox" checked={emision.redondeoSedeco} onChange={(e) => setEmision({ ...emision, redondeoSedeco: e.target.checked })}/> Redondeo SEDECO: el total baja al múltiplo de 50 Gs., en la factura y en lo que se cobra</label>
         <div className={styles.formActions}><button className={styles.primarySmall} type="submit">Guardar</button></div>
       </form>
     </Seccion>
@@ -153,7 +154,7 @@ function Empresa({ config, hacer }: { config: ConfiguracionCompleta; hacer: Hace
   const [punto, setPunto] = useState({ establecimiento: config.establecimientos[0]?.codigo ?? '', codigo: '', descripcion: '' })
   return <>
     <Seccion titulo="Emisor">
-      <form className={styles.formGrid} onSubmit={(e) => {
+      <form className={FORMULARIO} onSubmit={(e) => {
         e.preventDefault()
         const acts = actividades.split('\n').map((l) => l.split('|').map((x) => x.trim())).filter(([c]) => c).map(([codigo, descripcion]) => ({ codigo: codigo ?? '', descripcion: descripcion ?? '' }))
         void hacer(() => cambiarEmisor({ ...emisor, nombreFantasia: emisor.nombreFantasia || null, actividades: acts }), 'Emisor guardado')
@@ -168,7 +169,7 @@ function Empresa({ config, hacer }: { config: ConfiguracionCompleta; hacer: Hace
     </Seccion>
     <Seccion titulo="Establecimientos">
       <ul className={styles.moduleFeatures}>{config.establecimientos.map((x) => <li key={x.codigo}><b>{x.codigo}</b> {x.denominacion ?? ''} · {x.direccion} {x.numeroCasa} · {x.ciudadDescripcion} · puntos: {x.puntos.map((p) => p.codigo).join(', ') || 'ninguno'}{x.activo ? '' : ' (inactivo)'}</li>)}</ul>
-      <form className={styles.formGrid} onSubmit={(e) => { e.preventDefault(); void hacer(() => crearEstablecimiento({ ...est, denominacion: est.denominacion || null }), `Establecimiento ${est.codigo} creado`) }}>
+      <form className={FORMULARIO} onSubmit={(e) => { e.preventDefault(); void hacer(() => crearEstablecimiento({ ...est, denominacion: est.denominacion || null }), `Establecimiento ${est.codigo} creado`) }}>
         <label>Código<input required pattern="\d{3}" value={est.codigo} onChange={(e) => setEst({ ...est, codigo: e.target.value })} placeholder="001"/></label>
         <label>Denominación<input value={est.denominacion} maxLength={30} onChange={(e) => setEst({ ...est, denominacion: e.target.value })}/></label>
         <label>Dirección<input required value={est.direccion} onChange={(e) => setEst({ ...est, direccion: e.target.value })}/></label>
@@ -181,7 +182,7 @@ function Empresa({ config, hacer }: { config: ConfiguracionCompleta; hacer: Hace
       </form>
     </Seccion>
     <Seccion titulo="Puntos de expedición">
-      <form className={styles.formGrid} onSubmit={(e) => { e.preventDefault(); void hacer(() => crearPunto(punto.establecimiento, { codigo: punto.codigo, descripcion: punto.descripcion || null }), `Punto ${punto.codigo} creado`) }}>
+      <form className={FORMULARIO} onSubmit={(e) => { e.preventDefault(); void hacer(() => crearPunto(punto.establecimiento, { codigo: punto.codigo, descripcion: punto.descripcion || null }), `Punto ${punto.codigo} creado`) }}>
         <label>Establecimiento<select value={punto.establecimiento} onChange={(e) => setPunto({ ...punto, establecimiento: e.target.value })}>{config.establecimientos.map((x) => <option key={x.codigo} value={x.codigo}>{x.codigo}</option>)}</select></label>
         <label>Código<input required pattern="\d{3}" value={punto.codigo} onChange={(e) => setPunto({ ...punto, codigo: e.target.value })} placeholder="001"/></label>
         <label>Descripción<input value={punto.descripcion} onChange={(e) => setPunto({ ...punto, descripcion: e.target.value })} placeholder="Caja 1"/></label>
@@ -203,7 +204,7 @@ function Timbrados({ config, hacer }: { config: ConfiguracionCompleta; hacer: Ha
         <tbody>{config.timbrados.map((x) => <tr key={x.id}><td><b>{x.numero}</b>{x.observacion && <small>{x.observacion}</small>}</td><td>{x.ambiente}</td><td>{fechaDia(x.fechaInicio)} → {x.fechaFin ? fechaDia(x.fechaFin) : 'sin fin'}{x.activo ? '' : ' (inactivo)'}</td>
           <td>{x.cscConfigurado ? `id ${x.idCsc}` : 'sin CSC'}{x.ambiente === 'prod' && <span> <input aria-label="Id CSC" size={4} value={csc[x.id]?.idCsc ?? ''} onChange={(e) => setCsc({ ...csc, [x.id]: { idCsc: e.target.value, csc: csc[x.id]?.csc ?? '' } })} placeholder="0001"/><input aria-label="CSC" type="password" size={12} value={csc[x.id]?.csc ?? ''} onChange={(e) => setCsc({ ...csc, [x.id]: { idCsc: csc[x.id]?.idCsc ?? '', csc: e.target.value } })} placeholder="CSC"/><button type="button" className={styles.rowAction} onClick={() => { const v = csc[x.id]; if (v) void hacer(() => cambiarCscTimbrado(x.id, v), 'CSC guardado').then((ok) => { if (ok) setCsc({ ...csc, [x.id]: { idCsc: '', csc: '' } }) }) }}>Guardar CSC</button></span>}</td>
           <td><button type="button" className={styles.rowAction} onClick={() => void hacer(() => editarTimbrado(x.id, { fechaInicio: x.fechaInicio, fechaFin: x.fechaFin, activo: !x.activo, observacion: x.observacion }), x.activo ? 'Timbrado desactivado' : 'Timbrado activado')}>{x.activo ? 'Desactivar' : 'Activar'}</button></td></tr>)}</tbody></table></div>
-      <form className={styles.formGrid} onSubmit={(e) => { e.preventDefault(); void hacer(() => crearTimbrado({ numero: t.numero, fechaInicio: t.fechaInicio, fechaFin: t.fechaFin || null, ambiente: t.ambiente, observacion: t.observacion || null }), 'Timbrado creado') }}>
+      <form className={FORMULARIO} onSubmit={(e) => { e.preventDefault(); void hacer(() => crearTimbrado({ numero: t.numero, fechaInicio: t.fechaInicio, fechaFin: t.fechaFin || null, ambiente: t.ambiente, observacion: t.observacion || null }), 'Timbrado creado') }}>
         <label>Número (8 dígitos)<input required pattern="\d{8}" value={t.numero} onChange={(e) => setT({ ...t, numero: e.target.value })}/></label>
         <label>Inicio de vigencia<input required type="date" value={t.fechaInicio} onChange={(e) => setT({ ...t, fechaInicio: e.target.value })}/></label>
         <label>Fin de vigencia<input type="date" value={t.fechaFin} onChange={(e) => setT({ ...t, fechaFin: e.target.value })}/></label>
@@ -216,7 +217,7 @@ function Timbrados({ config, hacer }: { config: ConfiguracionCompleta; hacer: Ha
       <div className={styles.tableWrap}><table className={styles.dataTable}><thead><tr><th>DOCUMENTO</th><th>TIMBRADO</th><th>PRÓXIMO</th><th>ESTADO</th><th></th></tr></thead>
         <tbody>{config.numeraciones.map((x) => <tr key={x.id}><td>{x.tipoDocumentoNombre}</td><td>{x.timbradoNumero} ({x.ambiente})</td><td><b>{x.proximoNumero}</b></td><td>{x.activo ? (x.vigente ? 'vigente' : 'fuera de vigencia') : 'inactiva'}</td>
           <td><button type="button" className={styles.rowAction} onClick={() => void hacer(() => editarNumeracion(x.id, { activo: !x.activo }), x.activo ? 'Numeración desactivada' : 'Numeración activada')}>{x.activo ? 'Desactivar' : 'Activar'}</button></td></tr>)}</tbody></table></div>
-      <form className={styles.formGrid} onSubmit={(e) => { e.preventDefault(); void hacer(() => crearNumeracion({ timbradoId: n.timbradoId, tipoDocumento: n.tipoDocumento, establecimiento: n.establecimiento, punto: n.punto, ...(n.ultimoNumero ? { ultimoNumero: Number(n.ultimoNumero) } : {}) }), 'Numeración creada') }}>
+      <form className={FORMULARIO} onSubmit={(e) => { e.preventDefault(); void hacer(() => crearNumeracion({ timbradoId: n.timbradoId, tipoDocumento: n.tipoDocumento, establecimiento: n.establecimiento, punto: n.punto, ...(n.ultimoNumero ? { ultimoNumero: Number(n.ultimoNumero) } : {}) }), 'Numeración creada') }}>
         <label>Timbrado<select value={n.timbradoId} onChange={(e) => setN({ ...n, timbradoId: Number(e.target.value) })}>{config.timbrados.map((x) => <option key={x.id} value={x.id}>{x.numero} ({x.ambiente})</option>)}</select></label>
         <label>Documento<select value={n.tipoDocumento} onChange={(e) => setN({ ...n, tipoDocumento: e.target.value === '5' ? 5 : 1 })}><option value={1}>Factura</option><option value={5}>Nota de crédito</option></select></label>
         <label>Establecimiento<input required pattern="\d{3}" value={n.establecimiento} onChange={(e) => setN({ ...n, establecimiento: e.target.value })}/></label>
@@ -242,7 +243,7 @@ function Certificado({ config, hacer }: { config: ConfiguracionCompleta; hacer: 
           <td>{fechaDe(c.validoDesde)} → {fechaDe(c.validoHasta)}<small>{contar(c.diasRestantes, 'día')}</small></td><td>{c.activo ? <b>activo</b> : 'inactivo'}</td>
           <td>{!c.activo && <button type="button" className={styles.rowAction} onClick={() => void hacer(() => activarCertificado(c.id), 'Certificado activado')}>Activar</button>}</td></tr>)}</tbody></table>
         {config.certificados.length === 0 && <p className={styles.noProducts}>No hay certificados cargados.</p>}</div>
-      <form className={styles.formGrid} onSubmit={(e) => {
+      <form className={FORMULARIO} onSubmit={(e) => {
         e.preventDefault()
         if (!archivo) return
         void hacer(async () => {

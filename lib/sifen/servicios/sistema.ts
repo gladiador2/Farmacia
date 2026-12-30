@@ -1,5 +1,5 @@
 // Salud del sistema, logs y llamadas a SIFEN (§10.9).
-// ADAPTADO para farmacia: no hay usuarios todavía (autenticación siempre desactivada) y el servidor es el de Next.js.
+// ADAPTADO para farmacia: la sesión y los permisos son los del POS (no se pueden desactivar) y el servidor es el de Next.js.
 import fs from 'node:fs';
 import path from 'node:path';
 import { VALORES_POR_DEFECTO, leerConfig } from '../config/configuracion.ts';
@@ -98,8 +98,6 @@ export async function saludSistema(): Promise<SaludSistema> {
   const cola = estadoCola();
   const parches = estadoParches();
   const simulado = env.sifenSimulado;
-  // Farmacia todavía no tiene inicio de sesión: la API SIFEN solo acepta pedidos locales (seguridad/autenticar.ts).
-  const autenticacionDesactivada = true;
   const proveedorConfigurado = correoConfigurado();
 
   const advertencias: string[] = [];
@@ -110,7 +108,6 @@ export async function saludSistema(): Promise<SaludSistema> {
   if (conteos.trabados > 0) advertencias.push(`Hay ${conteos.trabados} documentos trabados`);
   if (conteos.enError > 0) advertencias.push(`Hay ${conteos.enError} documentos en error`);
   if (!parches.ok) advertencias.push(`Faltan cambios obligatorios en las librerías SIFEN: ${parches.faltantes.join(', ')}`);
-  if (autenticacionDesactivada) advertencias.push('La API de facturación todavía no tiene usuarios: usala solo desde esta PC');
   if (ambiente === 'test' && !simulado) advertencias.push('Ambiente de pruebas conectado a SIFEN test (no simulado)');
   if (correoActivo && !proveedorConfigurado) advertencias.push('El correo automático está activo pero falta RESEND_API_KEY');
 
@@ -124,7 +121,7 @@ export async function saludSistema(): Promise<SaludSistema> {
     certificado: { configurado: certificado.configurado, diasRestantes: certificado.diasRestantes },
     ambiente,
     simulado,
-    autenticacionDesactivada,
+    autenticacionDesactivada: false, // ADAPTADO para farmacia: siempre hay sesión y permisos (seguridad/autenticar.ts).
     escuchaEn: 'servidor Next.js de farmacia (/api/sifen)',
     parches: { ok: parches.ok, faltantes: parches.faltantes },
     correo: { activo: correoActivo, proveedorConfigurado },

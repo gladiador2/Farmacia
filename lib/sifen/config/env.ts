@@ -5,7 +5,7 @@
 //
 // Nombres distintos de BackendApp: CLAVE_CIFRADO -> SIFEN_CLAVE_CIFRADO, DATA_DIR -> SIFEN_DATA_DIR,
 // LOG_DIR -> SIFEN_LOG_DIR, LOG_LEVEL -> SIFEN_LOG_LEVEL. La base de datos es la de DATABASE_URL (ver db/pool.ts).
-// No existen PORT, HOST, JWT_SECRET, AUTH_MODE ni las del asistente: farmacia todavía no tiene usuarios.
+// No existen PORT, HOST, JWT_SECRET, AUTH_MODE ni las del asistente: el servidor, la sesión y los permisos son los del POS.
 import { ErrorApi } from '../domain/errores.ts';
 
 /** Variable de entorno faltante o inválida: la API responde 503 CONFIGURACION_INCOMPLETA con este mensaje. */

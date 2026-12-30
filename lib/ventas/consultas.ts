@@ -13,7 +13,7 @@ import type {
 } from '../pos-types.ts'
 import type { ClienteMinimo } from '../sifen/domain/esquemas.ts'
 import type { SnapshotEmisor } from '../sifen/pos-puente.ts'
-import { detalleDocumento, qrDeDocumento, resumenDocumento, resumenesBreves, xmlFirmadoDe } from '../sifen/pos-puente.ts'
+import { detalleDocumento, qrDeDocumento, redondeoActivo, resumenDocumento, resumenesBreves, xmlFirmadoDe } from '../sifen/pos-puente.ts'
 
 interface FilaVenta {
     id: number
@@ -172,6 +172,9 @@ async function itemsDeVenta(ventaId: number, c: Ejecutor = pool): Promise<(Venta
     }))
 }
 
+/** No se guarda aparte: es lo que el total tiene de menos que la suma de los ítems. */
+const redondeoDeVenta = (total: number, items: readonly VentaItemDetalle[]): number => items.reduce((s, i) => s + i.total, 0) - total
+
 async function pagosDeVenta(ventaId: number, c: Ejecutor = pool): Promise<VentaPagoDetalle[]> {
     const filas = await consultar<{ tipo: string; monto: number; entregado: number | null; vuelto: number | null; descripcion: string | null }>(
         'SELECT tipo, monto, entregado, vuelto, descripcion FROM pos.venta_pagos WHERE venta_id = $1 ORDER BY id',
@@ -244,6 +247,8 @@ export async function obtenerVenta(id: number): Promise<VentaDetalle> {
     const devoluciones = await devolucionesDeVenta(id)
     return {
         ...resumen,
+        redondeo: redondeoDeVenta(resumen.total, items),
+        redondeoActivo: await redondeoActivo(),
         descuentoTotal: d.descuento_total, gravada10: d.gravada10, iva10: d.iva10, gravada5: d.gravada5, iva5: d.iva5, exenta: d.exenta, totalIva: d.total_iva,
         items,
         pagos: await pagosDeVenta(id),
@@ -301,6 +306,7 @@ export async function ticketDeVenta(id: number): Promise<{ renglones: Renglon[];
             esControlado: i.esControlado, requiereCadenaFrio: i.requiereCadenaFrio, recetaNumero: i.recetaNumero,
         })),
         descuentoTotal: f.descuento_total,
+        redondeo: redondeoDeVenta(f.total, items),
         total: f.total,
         liquidacion: { gravada10: f.gravada10, iva10: f.iva10, gravada5: f.gravada5, iva5: f.iva5, exenta: f.exenta, iva: f.total_iva },
         pagos: await pagosDeVenta(id),

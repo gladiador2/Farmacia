@@ -307,7 +307,7 @@ export async function listarArticulos(opciones: { q?: string; pagina?: number; p
     if (q !== '') params.push(q.replace(/[\\%_]/g, (c) => `\\${c}`))
     const filas = await consultar<FilaArticulo & { total: number }>(
         `${SELECT_ARTICULOS.replace('SELECT a.*', 'SELECT a.*, count(*) OVER ()::int AS total')} WHERE true ${activos} ${filtro}
-         ORDER BY a.nombre_comercial, a.id LIMIT $1 OFFSET $2`,
+         ORDER BY pos.normalizar(a.nombre_comercial), a.id LIMIT $1 OFFSET $2`,
         params
     )
     return { items: await armarArticulos(filas), total: filas[0]?.total ?? 0, pagina, porPagina }

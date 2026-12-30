@@ -145,6 +145,8 @@ async function main() {
             SIFEN_DATA_DIR: dirDatos,
             SIFEN_LOG_DIR: join(dirDatos, 'logs'),
             SIFEN_LOG_LEVEL: 'warn',
+            // Como un servidor en la nube. En una PC en Paraguay no se nota una hora tomada de la zona del servidor.
+            TZ: 'UTC',
             ...usuarios,
         };
         if (conNext) {

@@ -79,6 +79,7 @@ corepack pnpm pos:migrar              # Crear/actualizar el esquema pos (despué
 corepack pnpm pos:verificar-migraciones
 corepack pnpm pos:crear-admin --usuario admin --nombre "…"   # Primer administrador (clave temporal)
 corepack pnpm pos:semilla-demo        # Catálogo demo (escribe en la base de DATABASE_URL: preguntar antes en `farmacia`)
+corepack pnpm pos:catalogo-paraguay   # 45 medicamentos de Paraguay (DINAVISA), sin stock; aditivo, se puede repetir
 corepack pnpm pos:datos-prueba        # SIFEN simulado + usuarios demo_<rol> (clave temporal) + semilla demo; aditivo, exige SIFEN_SIMULADO=true
 corepack pnpm sifen:migrar            # Crear/actualizar el esquema sifen
 corepack pnpm sifen:prueba            # Prueba de punta a punta de SIFEN (simulador, base temporal)
@@ -167,7 +168,7 @@ corepack pnpm sifen:generar-clave     # Nueva SIFEN_CLAVE_CIFRADO
 
 ---
 
-**Última actualización:** 2026-12-29  
+**Última actualización:** 2026-12-30  
 **Versión del Stack:** Next.js 16.4.6, React 19, TypeScript 5.7.3
 
 ## Progreso de SPEC_TECNICO (T01–T56 hechos)
@@ -200,7 +201,7 @@ corepack pnpm sifen:generar-clave     # Nueva SIFEN_CLAVE_CIFRADO
 - T26: `lib/{inventario,farmacia}/rutas.ts`, `lib/farmacia/alertas.ts`, `app/api/{lotes,inventario,farmacia/alertas}/**`.
 - T27: `components/pos-{ingreso-mercaderia,alertas-vencimiento,kardex}.tsx`, `db/pos/semillas/demo.sql`, `scripts/pos-semilla-demo.mjs` (`pos:semilla-demo`).
 - T28: `lib/comprobantes/impuestos.ts` + prueba (U-IVA-01..04), port de karu.
-- T29: motor ADAPTADO (`domain/esquemas.ts`, `completado/documento.ts`: lote, vencimiento, ivaTipo, ivaBase); I-SIF-01 en `flujo-completo.test.ts`. Problema conocido de xmlgen con gravado parcial + redondeo SEDECO (ver `lib/sifen/LEEME.md`).
+- T29: motor ADAPTADO (`domain/esquemas.ts`, `completado/documento.ts`: lote, vencimiento, ivaTipo, ivaBase); I-SIF-01 en `flujo-completo.test.ts`. El problema de xmlgen con gravado parcial + redondeo SEDECO se corrige en `generarXml` (ver `lib/sifen/LEEME.md`).
 - T30: `lib/sifen/pos-puente.ts` + `pos-puente.test.ts`; `configurarSifenPrueba` en `lib/sifen/pruebas/configurar.ts`.
 - T31: `lib/comprobantes/plantillas.ts` + prueba (versiones inmutables, logos archivados).
 - T32: `lib/comprobantes/ticket.ts`, `fixtures/ticket-interno.json` + prueba (U-TCK-01..04).
@@ -212,7 +213,7 @@ corepack pnpm sifen:generar-clave     # Nueva SIFEN_CLAVE_CIFRADO
 - T38: `lib/farmacia/recetas.ts` + prueba (U-REC-01..06).
 - T39: `lib/auth/autorizaciones.ts` + prueba (I-AUT-01/02), `POST /api/autorizaciones`; `comprobarCredenciales` sale de `entrar` en `lib/auth/sesiones.ts`.
 - T40: `lib/ventas/{esquemas,documento-sifen}.ts` + prueba (U-DOC-01).
-- T41–T42: `lib/ventas/{preparar-venta,crear-venta,consultas,rutas}.ts`, `app/api/ventas/**` + `crear-venta.test.ts` (I-VEN-01..10). Un parcialmente gravado con `emision.redondeoSedeco` → ESTADO_NO_PERMITE (problema de xmlgen).
+- T41–T42: `lib/ventas/{preparar-venta,crear-venta,consultas,rutas}.ts`, `app/api/ventas/**` + `crear-venta.test.ts` (I-VEN-01..10). Desde 2026-12-30 un parcialmente gravado se factura también con `emision.redondeoSedeco`.
 - T43: `lib/ventas/concurrencia.test.ts` (I-CON-01..05).
 - T44–T45: `lib/ventas/carrito.ts` (+prueba), `components/pos-{venta,lote-combobox,receta-dialog,autorizacion-dialog}.tsx`; la sección «Punto de venta» de `pos-workspace.tsx` es `PosVenta` (sin `/api/products` ni `finishSale`).
 - T46: `lib/ventas/{anular-venta,conciliar}.ts` + prueba (I-ANU-01..04); el conciliador arranca en `instrumentation.ts`.
@@ -283,8 +284,8 @@ Pedido del usuario: «aun le falta mucho diseño frontend empezando por el login
 
 De la revisión de la demo publicada salieron 39 fallas: 6 graves, 13 importantes y 20 menores. Pedido del usuario:
 «corrige lo importante primero la firma no importa se corregira al usar en un hosting local», y después «ahora corrige
-los 20 detalles menores». Hechas 5 graves, las 13 importantes y las 20 menores (lista aparte, al final). **No tocar** la
-hora de la firma (sale del reloj del servidor; en una PC en Paraguay queda bien, `docs/SIFEN.md` §9).
+los 20 detalles menores». Hechas 5 graves, las 13 importantes y las 20 menores (lista aparte, al final). La grave que
+faltaba, la hora de la firma, se hizo el 2026-12-30 (sección siguiente).
 
 - **Nota de crédito:** `emitirNc` agrupa por código **y precio cobrado**; con solo el código, el motor acreditaba el
   precio mayor cuando el mismo producto estaba en dos líneas y una llevaba descuento.
@@ -312,7 +313,8 @@ hora de la firma (sale del reloj del servidor; en una PC en Paraguay queda bien,
   (`lib/pos/bitacora-texto.ts`). El formulario de productos reiniciaba el color, el icono y la unidad de medida SIFEN en
   cada edición.
 - **Dirección IP** (`lib/sifen/seguridad/ip.ts`, `SIFEN_PROXIES_CONFIABLES`): se tomaba la primera de `X-Forwarded-For`,
-  que escribe el navegador; con eso se evitaba también el límite de intentos de ingreso.
+  que escribe el navegador; con eso se evitaba también el límite de intentos de ingreso. La variable cuenta solo los
+  proxies que están en **otra** máquina (Amplify: 1, lo pone `amplify.yml`); en una PC local no hace falta.
 - **Datos inválidos:** `esDia` y `diaDeFiltro` (`lib/pos/fechas.ts`) para toda fecha que llega de afuera, y los errores
   22xxx de PostgreSQL son `VALIDACION` (antes, 500).
 - **Estilos:** `.appShell button { font: inherit; color: inherit }` pesa más que una clase sola y dejaba texto oscuro
@@ -363,5 +365,62 @@ Las 20 menores:
 - Pruebas nuevas: `tests/e2e/{venta-guardada,terminal,stock-listas}.spec.ts`, E2E-PAG-01, E2E-CEL-03, I-VEN-12 y las de
   cada módulo. Verificado: `tsc`, `test` 279/279, `test:e2e` 51/51, `sifen:tipos`, `sifen:prueba` y `sifen:prueba:next`
   15/15.
-- Vistas y sin corregir: lo que se escribe en «Identidad del negocio» (Configuración) se pierde al recargar, y un lote en
-  cuarentena no se puede volver a habilitar desde la pantalla (`PUT /api/lotes/{id}/estado` ya lo acepta; falta el botón).
+
+## Lo que quedaba de la revisión QA (2026-12-30)
+
+Pedido del usuario: «primero me gustaria solucionar todo los problemas que encontraste como QA». Con esto están las 39 de
+la lista y lo que apareció al corregirlas. No hizo falta ninguna migración.
+
+- **Hora de la firma:** `generacion.ts` y `eventos.ts` (`lib/sifen/nucleo/`) le pasan a xmlgen
+  `fechaFirmaDigital: ahoraParaguay()`. Sin ese dato la librería usa la zona del servidor: en uno en UTC, tres horas
+  adelantada. `sifen:prueba` y el servidor del E2E corren con `TZ=UTC` para que se note (I-SIF-02).
+- **Se cobra lo que dice la factura:** la caja cobraba Gs. 1.030 y la factura decía 1.000 (redondeo SEDECO).
+  `lib/ventas/redondeo.ts` (`redondeoDe`) hace la misma cuenta que xmlgen y la usan el servidor, el ticket, la devolución y
+  las pantallas, siempre según `redondeoActivo()` (`pos-puente.ts`). `GET /api/ajustes` agrega
+  `emision.redondeoSedeco` de solo lectura: se cambia en «Factura electrónica». Si el total cambia con el cobro abierto, la
+  pantalla lo trae de nuevo y avisa. Pruebas: U-RED-01/02, I-VEN-13, I-DEV-08, E2E-RED-01/02.
+- **Gravados en parte con redondeo:** no se podían facturar. `generarXml` genera otra vez sin redondeo cuando xmlgen le
+  baja 50 Gs. a un total que ya era redondo (I-SIF-01, I-VEN-10).
+- **Apartados de la venta** (Alertas de stock): los lotes en cuarentena, bloqueados o retirados que todavía tienen saldo,
+  venzan cuando venzan, con su motivo y «Habilitar». Pruebas: I-ALE-01/02, E2E-ALE-02.
+- **Identidad del negocio:** se guarda. `datosDelNegocio()` (`lib/pos/negocio.ts`) es la única fuente del nombre, el RUC y
+  el logo del encabezado, y sirve también a quien no puede ver la configuración de SIFEN. El nombre es el de fantasía de la
+  factura (`components/pos-identidad.tsx`) y el logo es uno solo (`components/pos-logo.tsx`, el mismo de «Ticket y KuDE»).
+  Después de guardar, `router.refresh()` actualiza el encabezado sin perder lo que hay en pantalla (E2E-IDE-01).
+- **Dirección IP en Amplify:** `amplify.yml` pone `SIFEN_PROXIES_CONFIABLES=1` si no está cargada en la consola.
+- **Formularios:** los campos de «Factura electrónica» no tenían marco y sus tablas ensanchaban la página en el celular.
+  `.formGrid label` ya no alcanza a las casillas ni a los botones con etiqueta; un `fieldset` necesita `minWidth: 0` para
+  que lo de adentro se desplace. E2E-APA-03 recorre **todas** las secciones y falla si un campo no tiene marco, si una
+  casilla queda encima de su texto o si algo ensancha la página a 390 px.
+- **Salud del sistema** decía siempre «advertencia: la API todavía no tiene usuarios» (era de antes de T13).
+- **Ver la venta en el celular:** si la lista de productos llegaba después de tocar el botón, empujaba el carrito fuera de
+  la pantalla. El pedido de verlo (`verCarrito`) sigue en pie hasta que la lista está completa (E2E-CEL-03).
+- **Solo farmacia.** La idea original era un POS para varios tipos de negocio; pedido del usuario: «hoy es solo para
+  farmacias, oculta esa pantalla y del menu de manera que siempre este activo farmacia». «Módulos» ya se había quitado, y
+  ahora el formulario de productos tampoco muestra «Rubro». El dato sigue en `pos.articulos.rubro`: a lo nuevo el servidor le
+  pone `farmacia` y editar no lo cambia (E2E-ART-01, E2E-BIT-01). No mostrar opciones de otros negocios si no lo pide.
+- Verificado: `tsc`, `test` 289/289, `test:e2e` 57/57, `sifen:tipos`, `sifen:verificar-parches`, `sifen:prueba` y
+  `sifen:prueba:next` 17/17. Sin probar: SIFEN real, una impresora de 80 mm y la dirección IP en Amplify con la variable
+  nueva (se ve recién al publicar).
+
+## Catálogo de medicamentos de Paraguay (2026-12-30)
+
+Pedido del usuario: «Necesito poblar mi base de datos con un catálogo de medicamentos comercializados en Paraguay (usando como
+referencia información del Farmanuario de Paraguay)… 10 principios activos comunes… entre 3 y 4 artículos distintos… luego
+otros 5 medicamentos controlados».
+
+- `lib/catalogo/catalogo-paraguay.ts` tiene los datos y `cargarCatalogoParaguay`; el comando es `pos:catalogo-paraguay`. Pasa
+  por `crearArticulo` (validaciones y bitácora) y no toca los SKU que ya existen. Pruebas: U-CPY-01..05, I-CPY-01/02.
+- **No inventar medicamentos:** cada uno está en la lista de precios de DINAVISA (`idPrecio`) y con registro sanitario vigente
+  (`registro`). Farmanuario es pago y no deja copiar su contenido: no se usó. Para agregar otros, las consultas públicas están
+  en `dnvspy.mspbs.gov.py`; una marca parecida puede tener otro principio activo (Zival es levocetirizina).
+- Cargado en la demo por la API, como administrador. **Sin stock** a propósito: los lotes, el kardex y el libro no se borran.
+- **Listas de más de 50 productos:** «Productos» y «Punto de venta» mostraban solo la primera página, sin avisar. «Productos»
+  va por páginas (`components/pos-paginas.tsx`, el mismo pie del historial y la bitácora) y la venta dice «50 de 51 productos»;
+  `buscarArticulos` devuelve `total`. El orden no distingue tildes («Átomo» quedaba después de la Z). Pruebas: E2E-ART-02/03,
+  U-BUS-03/04.
+- **Comandos con «--»:** pnpm le pasa el `--` al guion. `pos:crear-admin -- --usuario …`, como decía la guía, fallaba, y
+  `pos:semilla-demo -- --base X` ignoraba la base y trabajaba sobre la principal. Los guiones que escriben en la base lo
+  saltean y no aceptan palabras sueltas (I-CMD-01).
+- Verificado: `tsc`, `test` 301/301, `test:e2e` 59/59; los 45 ingresados, vendidos con su receta y facturados con el simulador
+  en una base temporal.

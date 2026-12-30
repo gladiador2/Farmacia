@@ -42,6 +42,12 @@
     flex-wrap: wrap;
 }
 
+/* Aclaración al lado de los botones. */
+.nota {
+    font-size: 11px;
+    color: var(--texto-suave);
+}
+
 .boton,
 .botonPrimario {
     display: inline-flex;

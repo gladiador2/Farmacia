@@ -1,6 +1,7 @@
 // Las listas del stock dicen lo mismo que hace el sistema: la condición de venta con su nombre, el kardex por producto,
-// código o lote, y en las alertas qué lote no se puede vender y cuál sale por vencimiento o por retiro.
-import { consultarBase, crearArticulo, entrar, expect, menu, saldoLote, test } from './utils.ts'
+// código o lote, y en las alertas qué lote no se puede vender, cuál sale por vencimiento o por retiro y cuál está apartado.
+import type { Page } from '@playwright/test'
+import { agregar, consultarBase, crearArticulo, entrar, expect, menu, otroNavegador, saldoLote, test } from './utils.ts'
 
 const FECHA = /\d{2}\/\d{2}\/\d{4}/
 
@@ -49,7 +50,9 @@ test('E2E-ALE-01: un lote que no se puede vender no figura disponible, y solo lo
     })
     await entrar(page, 'regente')
     await menu(page, 'Alertas de stock').click()
-    const fila = (lote: string) => page.getByRole('row').filter({ hasText: nombre }).filter({ hasText: lote })
+    // El que está en cuarentena sale además entre los apartados: acá se mira la franja de su vencimiento.
+    const franjas = page.getByRole('region', { name: /^(Vencidos|Críticos)/ })
+    const fila = (lote: string) => franjas.getByRole('row').filter({ hasText: nombre }).filter({ hasText: lote })
     const estado = (lote: string) => fila(lote).getByRole('cell').nth(5)
     await expect(estado('ALE-VENC')).toHaveText('vencidono se puede vender')
     await expect(estado('ALE-CUAR')).toHaveText('en cuarentenano se puede vender')
@@ -77,4 +80,39 @@ test('E2E-ALE-01: un lote que no se puede vender no figura disponible, y solo lo
         { lote_id: art.lotes['ALE-VENC'], tipo: 'baja_vencimiento', cantidad: -3, motivo: expect.stringMatching(/^Baja por vencimiento \(\d{2}\/\d{2}\/\d{4}\)$/) },
     ])
     expect(await saldoLote(art.lotes['ALE-CUAR'])).toBe(5)
+})
+
+test('E2E-ALE-02: un lote apartado se ve aunque falte mucho para que venza, y se habilita desde la pantalla', async ({ page, browser }) => {
+    const nombre = 'E2E Apartado'
+    const art = await crearArticulo({ sku: 'E2E-APR', nombre, precio: 1000, lotes: [{ numero: 'APR-LEJOS', diasVencimiento: 400, saldo: 6, cuarentena: 'Caja mojada' }] })
+    const apartado = (p: Page) => p.getByRole('region', { name: 'Apartados de la venta' }).getByRole('row').filter({ hasText: nombre })
+
+    // Quien no puede cambiar el estado de un lote lo ve, con su motivo, y no tiene nada para apretar.
+    const otro = await otroNavegador(browser, 'auxiliar')
+    try {
+        const auxiliar = await otro.newPage()
+        await entrar(auxiliar, 'auxiliar')
+        await menu(auxiliar, 'Alertas de stock').click()
+        await expect(apartado(auxiliar)).toContainText('Caja mojada')
+        await expect(apartado(auxiliar).getByRole('button')).toHaveCount(0)
+    } finally {
+        await otro.close()
+    }
+
+    await entrar(page, 'regente')
+    await menu(page, 'Alertas de stock').click()
+    for (const texto of ['APR-LEJOS', 'en cuarentena', 'Caja mojada']) await expect(apartado(page)).toContainText(texto)
+    let pregunta = ''
+    page.once('dialog', (d) => { pregunta = d.message(); void d.accept('Envases revisados uno por uno') })
+    await apartado(page).getByRole('button', { name: 'Habilitar' }).click()
+    await expect(page.getByRole('status')).toContainText('Lote APR-LEJOS habilitado para la venta')
+    expect(pregunta).toContain('«Caja mojada»')
+    await expect(apartado(page)).toHaveCount(0)
+
+    // Ya se vende, y queda anotado cómo se resolvió.
+    await menu(page, 'Punto de venta').click()
+    await agregar(page, nombre, nombre, 'Unidad')
+    await expect(page.getByText('1 línea', { exact: true })).toBeVisible()
+    const cambios = await consultarBase("SELECT detalle FROM pos.bitacora WHERE accion = 'lote.cambiar_estado' AND entidad_id = $1", [String(art.lotes['APR-LEJOS'])])
+    expect(cambios).toEqual([{ detalle: { de: 'cuarentena', a: 'disponible', motivo: 'Envases revisados uno por uno' } }])
 })

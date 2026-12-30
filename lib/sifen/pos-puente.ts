@@ -67,6 +67,11 @@ export async function emitirFacturaEnTransaccion(
   );
 }
 
+/** Si la factura y la nota de crédito redondean el total (lib/ventas/redondeo.ts). Con `c`, lo que ve esa transacción. */
+export async function redondeoActivo(c?: Ejecutor): Promise<boolean> {
+  return leerConfig('emision.redondeoSedeco', c);
+}
+
 /** Después del COMMIT de la venta: despierta la cola y espera (acotado) el resultado. */
 export async function despuesDeConfirmar(documentoId: number, esperarSegundos: number): Promise<DocumentoResumen> {
   despertarCola();

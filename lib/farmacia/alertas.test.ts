@@ -40,6 +40,7 @@ test('I-ALE-01: cada lote dice si se puede vender, por qué no, y si ya correspo
         ['disponible', null, false],
         ['cuarentena', 'cuarentena', true],
     ])
+    assert.equal((await obtenerAlertas(undefined, ahora)).apartados.find((l) => l.loteId === vencidoEnCuarentena)?.motivoEstado, 'Separado del estante')
     // Con un plazo en el que ya no se vende, el lote sale del estante antes de vencer.
     await escribirAjuste('farmacia.bloqueoVentaDiasAntesVencimiento', 10, u.id)
     try {
@@ -47,4 +48,30 @@ test('I-ALE-01: cada lote dice si se puede vender, por qué no, y si ya correspo
     } finally {
         await escribirAjuste('farmacia.bloqueoVentaDiasAntesVencimiento', 0, u.id)
     }
+})
+
+test('I-ALE-02: todo lote apartado de la venta figura con su motivo, venza cuando venza, hasta que se lo vuelve a habilitar', async () => {
+    const u = await crearUsuarioConRol('regente')
+    const ahora = new Date('2026-06-01T15:00:00Z')
+    const lote = async (vencimiento: string | null, extra = {}) => (await articuloConLote({ usuarioId: u.id, vencimiento, cantidad: 3, extra })).loteId
+    const lejano = await lote('2028-12-31')
+    const sinVencimiento = await lote(null, { controlaLote: false })
+    const disponible = await lote('2028-12-31')
+    const apartados = async () => new Map((await obtenerAlertas(undefined, ahora)).apartados.map((l) => [l.loteId, l]))
+    await cambiarEstadoLote(lejano, { estado: 'cuarentena', motivo: 'Envases con humedad' }, u.id)
+    await cambiarEstadoLote(sinVencimiento, { estado: 'bloqueado', motivo: 'Aviso del laboratorio' }, u.id)
+    const antes = await apartados()
+    assert.deepEqual(
+        [lejano, sinVencimiento].map((id) => { const l = antes.get(id); return [l?.estado, l?.motivoEstado, l?.vencimiento, l?.dias, l?.saldo, l?.bajaPorVencimiento] }),
+        [['cuarentena', 'Envases con humedad', '2028-12-31', 944, 3, false], ['bloqueado', 'Aviso del laboratorio', null, null, 3, false]],
+    )
+    assert.equal(antes.has(disponible), false)
+    // No están por vencer: siguen fuera de las franjas.
+    const a = await obtenerAlertas(undefined, ahora)
+    assert.ok(![...a.vencidos, ...a.criticos, ...a.alertas, ...a.avisos].some((l) => l.loteId === lejano || l.loteId === sinVencimiento))
+
+    await cambiarEstadoLote(lejano, { estado: 'disponible', motivo: 'Revisado: envases en buen estado' }, u.id)
+    const despues = await apartados()
+    assert.equal(despues.has(lejano), false)
+    assert.equal(despues.has(sinVencimiento), true)
 })

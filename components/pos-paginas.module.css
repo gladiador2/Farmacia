@@ -1,0 +1,2 @@
+/* Va al pie del panel de la tabla, que no tiene margen propio. */
+.paginas{display:flex;align-items:center;justify-content:flex-end;gap:8px;padding:10px var(--pad-tarjeta);border-top:1px solid var(--borde);font-size:11px;color:var(--texto-suave)}

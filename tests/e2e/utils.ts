@@ -30,7 +30,7 @@ export function usuario(clave: ClaveE2E): UsuarioE2E {
 
 /**
  * El login limita 30 intentos cada 15 min por IP (lib/auth/limite-intentos.ts), y la IP sale de X-Forwarded-For: las
- * pruebas hacen de proxy (SIFEN_PROXIES_CONFIABLES=1 en scripts/pos-e2e.mjs).
+ * pruebas hacen de proxy en la PC del servidor.
  * Cada prueba usa su propia «IP» para que la corrida completa no choque con ese límite ni una prueba con otra.
  */
 function ipDePrueba(info: TestInfo, sufijo = ''): string {

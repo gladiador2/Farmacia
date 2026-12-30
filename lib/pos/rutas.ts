@@ -2,12 +2,18 @@
 import { conPermiso } from '../auth/guardas.ts'
 import { escribirAjustes, leerAjustes } from './ajustes.ts'
 import { listarBitacora, registrarBitacora } from './bitacora.ts'
+import { redondeoActivo } from '../sifen/pos-puente.ts'
 import { pool } from './db.ts'
 import { cuerpo, enteroDeFiltro, marcaDeFiltro, parametro, usuarioDe } from './http.ts'
 import { ok } from './respuesta.ts'
 
-/** GET /api/ajustes (con sesión): todos los ajustes, con sus valores por defecto. */
-export const obtenerAjustes = conPermiso('sesion', async () => Response.json(ok(await leerAjustes())))
+/**
+ * GET /api/ajustes (con sesión): todos los ajustes, con sus valores por defecto. `emision.redondeoSedeco` es de la factura
+ * electrónica y se cambia allá: va acá porque quien vende tiene que ver el total que se cobra.
+ */
+export const obtenerAjustes = conPermiso('sesion', async () =>
+    Response.json(ok({ ...(await leerAjustes()), 'emision.redondeoSedeco': await redondeoActivo() }))
+)
 
 /** PUT /api/ajustes { clave: valor, ... }: valida todas las claves y, si todas son válidas, las guarda juntas. */
 export const guardarAjustes = conPermiso('ajustes.editar', async (req, _ctx, s) => {

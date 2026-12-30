@@ -2,8 +2,8 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { consultar } from '../pos/db.ts'
 import { crearUsuarioConRol, datosArticulo } from '../pos/pruebas/fixtures.ts'
-import { crearArticulo } from './articulos.ts'
-import { alternativas, buscarArticulos, escaparLike, normalizar } from './busqueda.ts'
+import { crearArticulo, listarArticulos } from './articulos.ts'
+import { alternativas, buscarArticulos, escaparLike, LIMITE_BUSQUEDA, normalizar } from './busqueda.ts'
 
 test('U-BUS-01: normalizar en JS = pos.normalizar', async () => {
     const casos = ['Ácido Acetilsalicílico', 'ÑANDUTÍ', 'pingüino', 'Ibuprofeno 400', 'CAFÉ con Ç', 'àèìòù äëïöü âêîôû ãõ']
@@ -53,6 +53,27 @@ test('U-BUS-02: todo código de barras que se puede guardar se encuentra al esca
     const porNombre = await buscarArticulos(a.nombreComercial)
     assert.equal(porNombre.coincidencia, null)
     assert.ok(porNombre.articulos.some((x) => x.id === a.id))
+})
+
+test('U-BUS-03: la búsqueda muestra los primeros y dice cuántos hay en total', async () => {
+    const admin = await crearUsuarioConRol('administrador')
+    const laboratorio = `Muchos ${Date.now().toString(36)}`
+    const hay = LIMITE_BUSQUEDA + 2
+    for (let i = 0; i < hay; i++) await crearArticulo(datosArticulo({ laboratorio }), admin.id)
+    const r = await buscarArticulos(laboratorio)
+    assert.deepEqual([r.articulos.length, r.total], [LIMITE_BUSQUEDA, hay])
+    assert.equal((await buscarArticulos(r.articulos[0].sku)).total, 1)
+    assert.equal((await buscarArticulos('no existe este producto')).total, 0)
+    assert.equal((await buscarArticulos('x')).total, 0)
+})
+
+test('U-BUS-04: el catálogo va en orden alfabético, también los nombres que empiezan con tilde o en minúscula', async () => {
+    const admin = await crearUsuarioConRol('administrador')
+    const laboratorio = `Orden ${Date.now().toString(36)}`
+    for (const nombreComercial of ['Zinc', 'Óvulos', 'Ácido fólico', 'ibuprofeno', 'Banes']) await crearArticulo(datosArticulo({ nombreComercial, laboratorio }), admin.id)
+    const orden = ['Ácido fólico', 'Banes', 'ibuprofeno', 'Óvulos', 'Zinc']
+    assert.deepEqual((await listarArticulos({ q: laboratorio })).items.map((a) => a.nombreComercial), orden)
+    assert.deepEqual((await buscarArticulos(laboratorio)).articulos.map((a) => a.nombreComercial), orden)
 })
 
 test('alternativas con el mismo principio activo', async () => {

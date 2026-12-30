@@ -12,8 +12,6 @@ Neon**. El build lo define `amplify.yml` (pnpm con Node 22). No hay backend de A
 - **Disco de solo lectura** salvo `/tmp`: por eso `SIFEN_DATA_DIR` y `SIFEN_LOG_DIR` van en `/tmp` (se pierden en cada
   arranque; el certificado se vuelve a materializar desde la base).
 - **SIFEN simulado:** mientras no esté hecha la fase 12, `SIFEN_SIMULADO=true` también en Amplify.
-- **Hora de la firma:** el servidor de Amplify está en UTC y la firma de los documentos figura tres horas adelantada. En
-  una PC de la farmacia, con la hora y la zona de Paraguay, sale bien (`docs/SIFEN.md` §9).
 
 ## 1. Base de datos en Neon
 
@@ -49,7 +47,6 @@ Neon**. El build lo define `amplify.yml` (pnpm con Node 22). No hay backend de A
    | `SIFEN_DATA_DIR` | `/tmp/sifen` |
    | `SIFEN_LOG_DIR` | `/tmp/sifen/logs` |
    | `SIFEN_HOSTS_PERMITIDOS` | el dominio de la app, p. ej. `main.d1234abcd.amplifyapp.com` (sin `https://`) |
-   | `SIFEN_PROXIES_CONFIABLES` | `1` o `2`: cuál es se ve en la Bitácora (§3) |
 
 3. *Save and deploy*. Cada `git push` a `main` vuelve a publicar. Si la versión trae migraciones nuevas (`db/pos` o
    `db/sifen`), aplicarlas en Neon **antes** del push, con los comandos del paso 1.3 (`sifen:migrar` y `pos:migrar`): el
@@ -62,7 +59,8 @@ plano: `pnpm-workspace.yaml` fija `nodeLinker: hoisted`, y en *Hosting* → *Bui
 `amplify.yml` del repositorio, no una especificación guardada en la consola.
 
 `amplify.yml` copia a `.env.production`, durante el build, las variables `DATABASE_URL`, `SIFEN_*` y `RESEND_*`: en
-Amplify las variables de la consola no llegan solas al servidor en ejecución.
+Amplify las variables de la consola no llegan solas al servidor en ejecución. También pone `SIFEN_PROXIES_CONFIABLES=1`
+(delante del servidor está CloudFront): no hace falta cargarla.
 
 ## 3. Verificar
 
@@ -73,8 +71,8 @@ Amplify las variables de la consola no llegan solas al servidor en ejecución.
   `x-frame-options` (salen de `next.config.mjs`). Si no están, cargarlas en *Hosting* → *Custom headers* y volver a
   publicar.
 - Entrar a la URL de Amplify con el usuario `admin` y la clave temporal; cambiarla.
-- En «Bitácora», la columna IP de tu ingreso tiene que ser la dirección pública de tu conexión. Si es otra (la de un
-  servidor de Amazon), subir `SIFEN_PROXIES_CONFIABLES` de `1` a `2` y volver a publicar. Dejar el número más bajo que la
-  muestre bien.
+- En «Bitácora», la columna IP de tu ingreso tiene que ser la dirección pública de tu conexión. Si es la de un servidor de
+  Amazon, hay más proxies que CloudFront (por ejemplo, un dominio propio detrás de otro servicio): cargar cuántos son en
+  `SIFEN_PROXIES_CONFIABLES`, en la consola, y volver a publicar.
 - Configurar la empresa en «Factura electrónica» (simulado) y hacer una venta de prueba.
 - Logs del servidor: consola de Amplify → *Hosting* → *Monitoring* → *Logs* (CloudWatch).

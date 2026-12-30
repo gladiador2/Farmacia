@@ -2,7 +2,7 @@
 // Crea el primer administrador del POS (SPEC 7.2 «Primer administrador»).
 //
 // Uso:
-//   corepack pnpm pos:crear-admin -- --usuario admin --nombre "Nombre Apellido" [--base <nombre>] [--forzar]
+//   corepack pnpm pos:crear-admin --usuario admin --nombre "Nombre Apellido" [--base <nombre>] [--forzar]
 //
 // Imprime UNA SOLA VEZ una clave temporal; el usuario debe cambiarla al entrar.
 // Si ya hay un administrador, se niega salvo --forzar.
@@ -16,17 +16,18 @@ const RAIZ = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const PATRON_NOMBRE_BASE = /^[a-z][a-z0-9_]{0,62}$/;
 
 async function main() {
+    // pnpm le pasa al guion el «--» que separa las opciones: hay que saltearlo.
     const { values } = parseArgs({
+        args: process.argv.slice(2).filter((a) => a !== '--'),
         options: {
             usuario: { type: 'string' },
             nombre: { type: 'string' },
             base: { type: 'string' },
             forzar: { type: 'boolean', default: false },
         },
-        allowPositionals: true,
     });
     if (!values.usuario || !values.nombre) {
-        throw new Error('Uso: pos:crear-admin -- --usuario <usuario> --nombre "<nombre>" [--base <base>] [--forzar]');
+        throw new Error('Uso: pos:crear-admin --usuario <usuario> --nombre "<nombre>" [--base <base>] [--forzar]');
     }
     const archivoEnv = join(RAIZ, '.env');
     if (!process.env.DATABASE_URL && existsSync(archivoEnv)) process.loadEnvFile(archivoEnv);

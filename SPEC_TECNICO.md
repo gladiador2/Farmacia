@@ -1449,7 +1449,7 @@ export function permisosEfectivos(roles: readonly string[], deRoles: readonly Pe
 - **Cambiar la clave:** sube `version_sesion` (cierra las demás sesiones), marca `debe_cambiar_clave = false` y crea
   una sesión nueva en la misma respuesta.
 - **Salir:** revoca con `salida` y borra la cookie (`Max-Age=0`).
-- **Primer administrador:** `corepack pnpm pos:crear-admin -- --usuario admin --nombre "…"`.
+- **Primer administrador:** `corepack pnpm pos:crear-admin --usuario admin --nombre "…"`.
   - Si ya hay usuarios con rol administrador, se niega salvo `--forzar`.
   - Crea el usuario con una clave temporal aleatoria que imprime **una sola vez**, `debe_cambiar_clave = true` y rol
     `administrador`.

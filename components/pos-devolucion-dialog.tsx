@@ -6,6 +6,7 @@ import { fechaDia, money } from '@/lib/format'
 import { llamarApi, respondio } from '@/lib/api-cliente'
 import { uuidNuevo } from '@/lib/pos/uuid'
 import type { DevolucionResumen, VentaDetalle } from '@/lib/pos-types'
+import { redondeoDe } from '@/lib/ventas/redondeo'
 import { useEscape } from './usar-escape'
 import estilos from './pos-devolucion-dialog.module.css'
 import styles from './pos-workspace.module.css'
@@ -39,8 +40,9 @@ export default function PosDevolucionDialog({ venta, onHecha, onCancelar }: {
   const [error, setError] = useState<string | null>(null)
 
   const elegidos = disponibles.filter((i) => (cantidades[i.id] ?? 0) > 0)
-  // Solo referencia para el cajero: el servidor calcula el importe exacto de la nota de crédito.
-  const estimado = elegidos.reduce((s, i) => s + Math.round((i.total * (cantidades[i.id] ?? 0)) / i.cantidad), 0)
+  // Solo referencia para el cajero: el servidor calcula el importe exacto, que es el total de la nota de crédito.
+  const suma = elegidos.reduce((s, i) => s + Math.round((i.total * (cantidades[i.id] ?? 0)) / i.cantidad), 0)
+  const estimado = suma - redondeoDe(suma, venta.redondeoActivo)
 
   function fijar(id: number, valor: number, maximo: number) {
     setCantidades((c) => ({ ...c, [id]: Math.max(0, Math.min(maximo, Math.floor(valor) || 0)) }))

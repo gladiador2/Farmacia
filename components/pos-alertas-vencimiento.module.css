@@ -1,0 +1,9 @@
+/* Por qué se apartó el lote. Las celdas de las tablas no cortan en renglones y acá hay que leer el texto entero. */
+.motivo {
+  display: block;
+  min-width: 170px;
+  max-width: 340px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  line-height: 1.4;
+}

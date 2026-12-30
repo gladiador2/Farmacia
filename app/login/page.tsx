@@ -5,7 +5,7 @@ import PosLoginForm from '@/components/pos-login-form'
 import { estadoSesionParaPagina } from '@/lib/auth/sesiones'
 import { rutaLocal } from '@/lib/api-cliente'
 import { aparienciaDeLaFarmacia } from '@/lib/pos/apariencia-servidor'
-import { nombreDelNegocio } from '@/lib/pos/negocio'
+import { datosDelNegocio } from '@/lib/pos/negocio'
 
 type Parametros = Promise<{ volver?: string; motivo?: string; cambiarClave?: string }>
 
@@ -15,7 +15,7 @@ export default async function LoginPage({ searchParams }: { searchParams: Parame
   const estado = await estadoSesionParaPagina(token)
   const debeCambiar = estado.autenticado && (estado.usuario?.debeCambiarClave ?? false)
   if (estado.autenticado && !debeCambiar) redirect(rutaLocal(volver))
-  const [apariencia, negocio] = await Promise.all([aparienciaDeLaFarmacia(), nombreDelNegocio()])
+  const [apariencia, negocio] = await Promise.all([aparienciaDeLaFarmacia(), datosDelNegocio()])
   return (
     <AparienciaProvider inicial={apariencia}>
       <PosLoginForm
@@ -23,7 +23,7 @@ export default async function LoginPage({ searchParams }: { searchParams: Parame
         motivo={motivo ?? null}
         cambiarClave={debeCambiar || (cambiarClave === '1' && estado.autenticado)}
         usuario={estado.usuario?.usuario ?? null}
-        negocio={negocio}
+        negocio={negocio.nombre}
       />
     </AparienciaProvider>
   )

@@ -44,6 +44,9 @@ export interface ResultadoEventoNucleo {
 
 type Datos = Record<string, unknown>;
 
+/** ADAPTADO para farmacia: la hora de la firma, igual que en los documentos (ver `generarXml`). */
+const firmadoAhora = (data: Datos): Datos => ({ ...data, fechaFirmaDigital: ahoraParaguay() });
+
 const CODIGO_REGISTRADO = '0600';
 export const HORAS_FACTURA = 48;
 export const HORAS_OTROS = 168;
@@ -203,7 +206,7 @@ export async function cancelarDocumento(documentoId: number, motivo: string, act
     eventoId: previo.eventoId,
     documentoId,
     generar: async (config) =>
-      DE.generateXMLEventoCancelacion(previo.eventoId, previo.params, { cdc: previo.cdc, motivo: motivoLimpio }, config as never),
+      DE.generateXMLEventoCancelacion(previo.eventoId, previo.params, firmadoAhora({ cdc: previo.cdc, motivo: motivoLimpio }), config as never),
     efecto: async (c, r) => {
       const t = await cambiarEstado(c, {
         id: documentoId,
@@ -280,7 +283,7 @@ export async function nominarDocumento(
   return ejecutarEvento({
     eventoId: previo.eventoId,
     documentoId,
-    generar: async (config) => DE.generateXMLEventoNominacion(previo.eventoId, previo.params, data, config as never),
+    generar: async (config) => DE.generateXMLEventoNominacion(previo.eventoId, previo.params, firmadoAhora(data), config as never),
     efecto: async (c, r) => {
       await actualizarCampos(c, documentoId, {
         receptorTipo: receptorNuevo.tipo,
@@ -404,7 +407,7 @@ export async function inutilizarNumeros(
   const r = await ejecutarEvento({
     eventoId: previo.eventoId,
     documentoId: null,
-    generar: async (config) => DE.generateXMLEventoInutilizacion(previo.eventoId, previo.params, data, config as never),
+    generar: async (config) => DE.generateXMLEventoInutilizacion(previo.eventoId, previo.params, firmadoAhora(data), config as never),
     efecto: async (c, respuesta) => {
       for (const d of await documentosDelRango(c, numeracionId, desde, hasta, true)) {
         if (d.estado !== 'rechazado' && d.estado !== 'error') continue;

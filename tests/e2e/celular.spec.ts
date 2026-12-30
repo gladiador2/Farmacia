@@ -54,10 +54,17 @@ test('E2E-CEL-03: si no se pudo recuperar la venta, el aviso se ve sin bajar has
     await entrar(page, 'cajero')
     await agregar(page, nombre, nombre, 'Unidad')
     await page.route(/\/api\/articulos\/\d+$/, (r) => r.abort('connectionrefused'))
+    // Con una conexión lenta la lista llega después de tocar el aviso; está arriba del carrito y al crecer no lo tiene que correr.
+    let llegaLaLista = () => {}
+    const lista = new Promise<void>((ok) => { llegaLaLista = ok })
+    await page.route('**/api/articulos?pagina=1', async (r) => { await lista; await r.continue() })
     await page.reload()
     const aviso = page.getByRole('button', { name: 'Hay una venta sin recuperar' })
     await expect(aviso).toBeInViewport({ ratio: 1 })
     await aviso.click()
+    await expect(page.getByRole('button', { name: 'Reintentar' })).toBeInViewport({ ratio: 1 })
+    llegaLaLista()
+    await expect(page.getByRole('button', { name: /^Agregar / }).first()).toBeAttached()
     await expect(page.getByRole('button', { name: 'Reintentar' })).toBeInViewport({ ratio: 1 })
     await page.getByRole('button', { name: 'Descartar' }).click()
     await expect(page.getByText('Tu venta comienza aquí')).toBeVisible()

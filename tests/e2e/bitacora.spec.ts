@@ -1,12 +1,12 @@
 // E2E-BIT-01: la bitácora dice qué cambió en un producto: quien audita ve el precio anterior y el nuevo. Y editar desde
-// la pantalla no toca lo que el formulario no muestra (color, ícono y unidad de medida de la factura electrónica).
+// la pantalla no toca lo que el formulario no muestra (rubro, color, ícono y unidad de medida de la factura electrónica).
 // E2E-BIT-02: la dirección que se guarda es la de la conexión.
 import { consultarBase, crearArticulo, entrar, expect, menu, otroNavegador, test, usuario } from './utils.ts'
 
 test('E2E-BIT-01: cambiar un precio queda en la bitácora con el valor anterior y el nuevo, y no cambia nada más', async ({ page, browser }) => {
     const nombre = 'E2E Bitácora'
     const { id, presentacionId } = await crearArticulo({ sku: 'E2E-BIT', nombre, precio: 10000, lotes: [{ numero: 'BIT-1', diasVencimiento: 300, saldo: 5 }] })
-    await consultarBase("UPDATE pos.articulos SET color = 'violet', icono = '●' WHERE id = $1", [id])
+    await consultarBase("UPDATE pos.articulos SET rubro = 'bodega', color = 'violet', icono = '●' WHERE id = $1", [id])
     await consultarBase('UPDATE pos.presentaciones SET unidad_medida_sifen = 87 WHERE id = $1', [presentacionId])
 
     await entrar(page, 'administrador')
@@ -29,8 +29,8 @@ test('E2E-BIT-01: cambiar un precio queda en la bitácora con el valor anterior 
 })
 
 test('E2E-BIT-02: una IP inventada por el navegador no llega a la bitácora', async ({ playwright, baseURL }, info) => {
-    // Acá la prueba hace de proxy (SIFEN_PROXIES_CONFIABLES=1): lo último que manda es quien se conectó a ella. El
-    // servidor tiene que agregar después la dirección de la prueba; si no lo hiciera, quedaría la inventada.
+    // Acá la prueba hace de proxy en la PC del servidor: lo último que manda es quien se conectó a ella, y lo de antes lo
+    // pudo escribir el navegador.
     const real = `e2e-${info.testId}-ip`
     const { id, usuario: nombre, clave } = usuario('auxiliar')
     const ctx = await playwright.request.newContext({ baseURL, extraHTTPHeaders: { 'x-forwarded-for': `1.2.3.4, ${real}` } })

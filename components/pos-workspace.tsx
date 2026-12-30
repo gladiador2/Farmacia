@@ -26,6 +26,8 @@ import PosAjustes from './pos-ajustes'
 import PosAlertasVencimiento, { totalAlertas } from './pos-alertas-vencimiento'
 import type { Alertas } from '@/lib/farmacia/alertas'
 import { obtenerConfiguracion, textoFaltante, type ConfiguracionCompleta } from '@/lib/sifen-api'
+import type { Negocio } from '@/lib/pos/negocio'
+import { urlLogo } from './pos-logo'
 
 /** Estado real de la facturación electrónica para el encabezado (antes era un «SIFEN conectado» fijo de la maqueta). */
 interface EstadoSifen { state: SifenState; texto: string; detalle: string }
@@ -83,11 +85,12 @@ export function SifenStatusBadge({ estado }: { estado: EstadoSifen }) {
   return <span className={`${styles.sifenBadge} ${styles[estado.state]}`} title={estado.detalle}><span className={styles.statusDot} />{estado.texto}</span>
 }
 
-function TopBar({ mode, setMode, alerts, onOpenAlerts, businessName, businessLogo, showBusinessLogo, establecimiento, sifen }: { mode: PosMode; setMode: (mode: PosMode) => void; alerts: number; onOpenAlerts: () => void; businessName: string; businessLogo: string | null; showBusinessLogo: boolean; establecimiento: string | null; sifen: EstadoSifen | null }) {
+function TopBar({ mode, setMode, alerts, onOpenAlerts, negocio, establecimiento, sifen }: { mode: PosMode; setMode: (mode: PosMode) => void; alerts: number; onOpenAlerts: () => void; negocio: Negocio; establecimiento: string | null; sifen: EstadoSifen | null }) {
   const { tiene } = useSesion()
+  const nombre = negocio.nombre ?? 'Mi negocio'
   const textoAlertas = alerts > 0 ? `Alertas de stock: ${contar(alerts, 'pendiente')}` : 'Alertas de stock: ninguna pendiente'
   return <header className={styles.topbar}>
-    <div className={styles.brand}><div className={styles.brandMark}>{showBusinessLogo && businessLogo ? <img className={styles.brandLogoImage} src={businessLogo} alt={`Logo de ${businessName}`} /> : <Grid2X2 size={19} />}</div><div><strong>{businessName || 'Mi negocio'}</strong><small>FARMACIA POS</small></div></div>
+    <div className={styles.brand}><div className={styles.brandMark}>{negocio.logoSha256 ? <img className={styles.brandLogoImage} src={urlLogo(negocio.logoSha256)} alt={`Logo de ${nombre}`} /> : <Grid2X2 size={19} />}</div><div><strong>{nombre}</strong><small>FARMACIA POS</small></div></div>
     <div className={styles.topRight}>{establecimiento && <div className={styles.establishment}>{establecimiento}</div>}{sifen && <SifenStatusBadge estado={sifen}/>}<PosModeSwitch mode={mode} onChange={setMode} /><BotonModo />{tiene('articulos.ver') && <button type="button" className={styles.iconButton} aria-label={textoAlertas} title={textoAlertas} onClick={onOpenAlerts}><Bell size={18}/>{alerts > 0 && <i />}</button>}<UserChip /></div>
   </header>
 }
@@ -104,8 +107,9 @@ function UserChip() {
   return <div className={styles.userChip}><span>{iniciales(usuario.nombre)}</span><div><b>{usuario.nombre}</b><small>{usuario.roles.join(', ')}</small></div><button type="button" className={styles.secondaryButton} onClick={() => void salir()}>Salir</button></div>
 }
 
-function Sidebar({ active, setActive, alerts, businessName, businessRuc, businessLogo, showBusinessLogo, sifen }: { active: string; setActive: (id: string) => void; alerts: number; businessName: string; businessRuc: string; businessLogo: string | null; showBusinessLogo: boolean; sifen: EstadoSifen | null }) {
+function Sidebar({ active, setActive, alerts, negocio, sifen }: { active: string; setActive: (id: string) => void; alerts: number; negocio: Negocio; sifen: EstadoSifen | null }) {
   const { tiene } = useSesion()
+  const nombre = negocio.nombre ?? 'Mi negocio'
   const [menu, setMenu] = useState(false)
   useEffect(() => {
     if (!menu) return
@@ -117,7 +121,7 @@ function Sidebar({ active, setActive, alerts, businessName, businessRuc, busines
   const visibles = navItems.filter(({ permiso }) => tiene(permiso))
   const enLaBarra = PRIMERO_EN_CELULAR.filter((id) => visibles.some((n) => n.id === id)).slice(0, 4)
   return <>{menu && <div className={styles.menuVelo} onClick={() => setMenu(false)} aria-hidden="true"/>}<aside className={`${styles.sidebar} ${menu ? styles.menuAbierto : ''}`}>
-    <div className={styles.storeCard}><div className={styles.storeIcon}>{showBusinessLogo && businessLogo ? <img className={styles.brandLogoImage} src={businessLogo} alt=""/> : (businessName.trim().slice(0, 2).toUpperCase() || 'MI')}</div><div><b>{businessName || 'Mi negocio'}</b><small>RUC {businessRuc || 'Sin configurar'}</small></div></div>
+    <div className={styles.storeCard}><div className={styles.storeIcon}>{negocio.logoSha256 ? <img className={styles.brandLogoImage} src={urlLogo(negocio.logoSha256)} alt=""/> : nombre.slice(0, 2).toUpperCase()}</div><div><b>{nombre}</b><small>RUC {negocio.ruc ?? 'Sin configurar'}</small></div></div>
     <div className={styles.navCaption}>OPERACIONES</div>
     <nav id="navegacion-principal" aria-label="Navegación principal">{visibles.map(({ id, label, icon: Icon }) => <button key={id} className={`${styles.navItem} ${active === id ? styles.navActive : ''} ${enLaBarra.includes(id) ? '' : styles.soloEnMenu}`} onClick={() => ir(id)} aria-label={label} title={label} aria-current={active === id ? 'page' : undefined}><Icon size={17}/><span>{label}</span>{id === 'alerts' && alerts > 0 && <i className={styles.navCount}>{alerts}</i>}</button>)}</nav>
     <div className={styles.sidebarBottom}><div className={styles.navCaption}>SISTEMA</div>{tiene(PERMISO_CONFIGURACION) && <button className={`${styles.navItem} ${active === 'settings' ? styles.navActive : ''}`} onClick={() => ir('settings')} aria-label="Configuración" title="Configuración" aria-current={active === 'settings' ? 'page' : undefined}><Settings2 size={17}/><span>Configuración</span></button>}{sifen && <div className={styles.connection}><div className={styles.connectionIcon}><ShieldCheck size={16}/></div><div><b>{sifen.texto}</b><small>{sifen.detalle}</small></div>{sifen.state === 'approved' && <span className={styles.liveDot}/>}</div>}<div className={styles.version}>FARMACIA POS</div></div>
@@ -138,7 +142,7 @@ function OperationsView({ section, onTotalAlertas }: { section: string; onTotalA
   return <PosAlertasVencimiento onTotal={onTotalAlertas}/>
 }
 
-export default function PosWorkspace() {
+export default function PosWorkspace({ negocio }: { negocio: Negocio }) {
   const { tiene } = useSesion()
   const [mode, setModeCrudo] = useState<PosMode>('touch')
   useEffect(() => {
@@ -160,21 +164,16 @@ export default function PosWorkspace() {
     if (permitido) setSectionCruda(id)
   }
 
-  const [businessName, setBusinessName] = useState('')
-  const [businessRuc, setBusinessRuc] = useState('')
   const [establecimiento, setEstablecimiento] = useState<string | null>(null)
   const [sifen, setSifen] = useState<EstadoSifen | null>(null)
-  // Nombre, RUC, establecimiento y estado de SIFEN salen de la configuración del emisor (quien no la puede ver, no los ve).
+  // Solo para quien puede ver la factura electrónica. `negocio` llega de nuevo cada vez que se guarda su configuración.
   useEffect(() => {
     if (!tiene('facturacion_electronica.ver')) return
     obtenerConfiguracion().then((c) => {
-      if (c.emisor) { setBusinessName(c.emisor.nombreFantasia || c.emisor.razonSocial); setBusinessRuc(c.emisor.ruc) }
       setEstablecimiento(establecimientoDe(c))
       setSifen(estadoSifen(c))
     }).catch(() => {})
-  }, [tiene])
-  const [businessLogo, setBusinessLogo] = useState<string | null>(null)
-  const [showBusinessLogo, setShowBusinessLogo] = useState(false)
+  }, [tiene, negocio])
   const [alertCount, setAlertCount] = useState(0)
   // Al cambiar de sección se cuenta de nuevo: una venta o un ingreso pueden haber cambiado las alertas.
   useEffect(() => {
@@ -182,5 +181,5 @@ export default function PosWorkspace() {
     llamarApi<Alertas>('GET', '/api/farmacia/alertas').then((a) => setAlertCount(totalAlertas(a))).catch(() => {})
   }, [tiene, section])
   useEffect(() => { const onKey = (event: KeyboardEvent) => { if (event.key === 'F2') { event.preventDefault(); setSection('pos'); setMode('keyboard'); document.querySelector<HTMLInputElement>('input[aria-label="Buscar producto"]')?.focus() } }; window.addEventListener('keydown', onKey); return () => window.removeEventListener('keydown', onKey) })
-  return <main className={styles.appShell}><TopBar mode={mode} setMode={setMode} alerts={alertCount} onOpenAlerts={() => setSection('alerts')} businessName={businessName} businessLogo={businessLogo} showBusinessLogo={showBusinessLogo} establecimiento={establecimiento} sifen={sifen}/><div className={styles.mainLayout}><Sidebar active={section} setActive={setSection} alerts={alertCount} businessName={businessName} businessRuc={businessRuc} businessLogo={businessLogo} showBusinessLogo={showBusinessLogo} sifen={sifen}/>{section === 'dashboard' ? <BillingDashboard onOpenDocuments={() => setSection('documents')}/> : section === 'pos' ? <PosVenta mode={mode}/> : section === 'documents' ? <PosVentasHistorial/> : section === 'products' ? <ProductManager/> : section === 'ajustes' ? <PosAjustes/> : section === 'settings' ? <PosPersonalization businessName={businessName} onBusinessNameChange={setBusinessName} ruc={businessRuc} onRucChange={setBusinessRuc} logo={businessLogo} onLogoChange={setBusinessLogo} showLogo={showBusinessLogo} onShowLogoChange={setShowBusinessLogo} onOpenSifen={tiene('facturacion_electronica.ver') ? () => setSection('sifen') : undefined}/> : <OperationsView section={section} onTotalAlertas={setAlertCount}/>}</div></main>
+  return <main className={styles.appShell}><TopBar mode={mode} setMode={setMode} alerts={alertCount} onOpenAlerts={() => setSection('alerts')} negocio={negocio} establecimiento={establecimiento} sifen={sifen}/><div className={styles.mainLayout}><Sidebar active={section} setActive={setSection} alerts={alertCount} negocio={negocio} sifen={sifen}/>{section === 'dashboard' ? <BillingDashboard onOpenDocuments={() => setSection('documents')}/> : section === 'pos' ? <PosVenta mode={mode}/> : section === 'documents' ? <PosVentasHistorial/> : section === 'products' ? <ProductManager/> : section === 'ajustes' ? <PosAjustes/> : section === 'settings' ? <PosPersonalization negocio={negocio} onOpenSifen={tiene('facturacion_electronica.ver') ? () => setSection('sifen') : undefined}/> : <OperationsView section={section} onTotalAlertas={setAlertCount}/>}</div></main>
 }

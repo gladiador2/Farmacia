@@ -121,13 +121,6 @@ async function escribirVenta(c: PoolClient, pedido: PedidoVenta, hash: string, p
     let documentoId: number | null = null
     let advertencias: string[] = []
     if (plan.emitirFactura) {
-        // Problema conocido de xmlgen (lib/sifen/LEEME.md): gravado parcial + redondeo SEDECO da un total equivocado.
-        if (plan.lineas.some((x) => x.ivaTipo === 4) && (await leerConfig('emision.redondeoSedeco', c))) {
-            throw new ErrorPos(
-                'ESTADO_NO_PERMITE',
-                'No se puede facturar un artículo de gravado parcial con el redondeo SEDECO activo: desactívelo en la configuración de factura electrónica'
-            )
-        }
         const minimo = ventaADocumentoMinimo({ referencia, cliente: pedido.cliente ?? null, items: plan.lineas, pagos: plan.pagos })
         const emitido = await emitirFacturaEnTransaccion(c, minimo, { usuarioId, tokenId: null })
         documentoId = emitido.documentoId

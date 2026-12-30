@@ -26,7 +26,7 @@ test('E2E-TER-01: el modo Clásico se recuerda al recargar; no quedan secciones 
 
 test('E2E-TER-02: la campana avisa solo cuando hay algo pendiente, y lleva a las alertas', async ({ page }) => {
     const alertas = '**/api/farmacia/alertas'
-    await page.route(alertas, (r) => r.fulfill({ json: { ok: true, data: { umbrales: [90, 60, 30], vencidos: [], criticos: [], alertas: [], avisos: [], stockBajo: [] } } }))
+    await page.route(alertas, (r) => r.fulfill({ json: { ok: true, data: { umbrales: [90, 60, 30], vencidos: [], criticos: [], alertas: [], avisos: [], apartados: [], stockBajo: [] } } }))
     await entrar(page, 'cajero')
     const campana = page.getByRole('button', { name: /^Alertas de stock: / })
     await expect(campana).toHaveAccessibleName('Alertas de stock: ninguna pendiente')

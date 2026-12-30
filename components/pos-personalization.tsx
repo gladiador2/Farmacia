@@ -5,24 +5,19 @@
 // suya como predeterminada de la farmacia: es con la que arranca una terminal nueva o la pantalla de ingreso.
 
 import { useState } from 'react'
-import type { ChangeEvent } from 'react'
-import { Check, Contrast, ImagePlus, Loader2, Monitor, Moon, Palette, RotateCcw, Save, ShoppingCart, Sun, Trash2 } from 'lucide-react'
+import { useRouter } from 'next/navigation'
+import { Check, Contrast, Loader2, Monitor, Moon, Palette, RotateCcw, Save, ShoppingCart, Sun } from 'lucide-react'
 import { ajustesDeApariencia, type Apariencia, type Bordes, type Densidad, type Escala, type Modo, type Tema, type Tipografia } from '@/lib/apariencia'
 import { llamarApi } from '@/lib/api-cliente'
+import type { Negocio } from '@/lib/pos/negocio'
 import { useApariencia } from './pos-apariencia-provider'
+import PosIdentidad from './pos-identidad'
 import { useSesion } from './pos-sesion-provider'
 import estilos from './pos-apariencia.module.css'
 import styles from './pos-workspace.module.css'
 
 type Props = {
-  businessName: string
-  onBusinessNameChange: (name: string) => void
-  ruc: string
-  onRucChange: (ruc: string) => void
-  logo: string | null
-  onLogoChange: (logo: string | null) => void
-  showLogo: boolean
-  onShowLogoChange: (show: boolean) => void
+  negocio: Negocio
   /** Abre los parámetros de factura electrónica (fase 9): los datos fiscales reales viven en el motor SIFEN. */
   onOpenSifen?: () => void
 }
@@ -119,48 +114,14 @@ function VistaPrevia() {
   )
 }
 
-export function PosPersonalization({
-  businessName,
-  onBusinessNameChange,
-  ruc,
-  onRucChange,
-  logo,
-  onLogoChange,
-  showLogo,
-  onShowLogoChange,
-  onOpenSifen,
-}: Props) {
+export function PosPersonalization({ negocio, onOpenSifen }: Props) {
   const { apariencia, cambiar, restablecer, propia } = useApariencia()
   const { tiene } = useSesion()
-  const [logoError, setLogoError] = useState('')
+  const router = useRouter()
   const [guardando, setGuardando] = useState(false)
   const [resultado, setResultado] = useState<{ ok: boolean; texto: string } | null>(null)
 
   const puedeGuardarPorDefecto = tiene('ajustes.editar')
-
-  const handleLogo = (event: ChangeEvent<HTMLInputElement>) => {
-    const file = event.target.files?.[0]
-    event.target.value = ''
-    if (!file) return
-    if (!['image/png', 'image/jpeg', 'image/webp'].includes(file.type)) {
-      setLogoError('Usá una imagen PNG, JPG o WebP.')
-      return
-    }
-    if (file.size > 2 * 1024 * 1024) {
-      setLogoError('El logo debe pesar menos de 2 MB.')
-      return
-    }
-    const reader = new FileReader()
-    reader.onload = () => {
-      if (typeof reader.result === 'string') {
-        onLogoChange(reader.result)
-        onShowLogoChange(true)
-        setLogoError('')
-      }
-    }
-    reader.onerror = () => setLogoError('No se pudo leer la imagen. Intentalo de nuevo.')
-    reader.readAsDataURL(file)
-  }
 
   async function guardarPorDefecto() {
     setGuardando(true)
@@ -168,6 +129,7 @@ export function PosPersonalization({
     try {
       await llamarApi<Record<string, unknown>>('PUT', '/api/ajustes', ajustesDeApariencia(apariencia))
       setResultado({ ok: true, texto: 'Guardado: las terminales nuevas y la pantalla de ingreso arrancan así.' })
+      router.refresh() // «Volver a la de la farmacia» vuelve a esta
     } catch (e) {
       setResultado({ ok: false, texto: e instanceof Error ? e.message : 'No se pudo guardar la apariencia.' })
     } finally {
@@ -278,47 +240,7 @@ export function PosPersonalization({
           </div>
         </section>
 
-        <section className={estilos.bloque} aria-labelledby="brand-heading">
-          <div className={estilos.tituloBloque}>
-            <div>
-              <h2 id="brand-heading">Identidad del negocio</h2>
-              <p>El nombre y el logo aparecen en el sistema y en la vista del comprobante.</p>
-            </div>
-          </div>
-          <div className={styles.brandSettingsGrid}>
-            <label className={styles.brandField}>Nombre comercial
-              <input value={businessName} maxLength={60} onChange={(event) => onBusinessNameChange(event.target.value)} placeholder="Ej. Farmacia San Miguel" />
-            </label>
-            <label className={styles.brandField}>RUC
-              <input value={ruc} maxLength={20} onChange={(event) => onRucChange(event.target.value)} placeholder="Ej. 80012345-6" />
-            </label>
-          </div>
-          <div className={styles.logoSettings}>
-            <div className={styles.logoPreview} aria-label={logo ? 'Vista previa del logo' : 'Vista previa del icono del negocio'}>
-              {logo ? <img src={logo} alt="Logo del negocio" /> : <ImagePlus size={22} />}
-            </div>
-            <div className={styles.logoActions}>
-              <b>Logo de la empresa</b>
-              <small>PNG, JPG o WebP · máximo 2 MB</small>
-              <div className={styles.logoButtons}>
-                <label className={styles.logoUpload}>
-                  <ImagePlus size={15} />{logo ? 'Cambiar logo' : 'Subir logo'}
-                  <input type="file" accept="image/png,image/jpeg,image/webp" onChange={handleLogo} />
-                </label>
-                {logo && (
-                  <button type="button" className={styles.logoRemove} onClick={() => { onLogoChange(null); setLogoError('') }}>
-                    <Trash2 size={14} /> Quitar
-                  </button>
-                )}
-              </div>
-              {logoError && <span className={styles.logoError} role="alert">{logoError}</span>}
-            </div>
-          </div>
-          <label className={styles.logoToggle}>
-            <input type="checkbox" checked={showLogo} disabled={!logo} onChange={(event) => onShowLogoChange(event.target.checked)} />
-            <span>Mostrar logo en el sistema y los comprobantes</span>
-          </label>
-        </section>
+        <PosIdentidad negocio={negocio} />
 
         {onOpenSifen && (
           <section className={estilos.bloque} aria-labelledby="fiscal-heading">

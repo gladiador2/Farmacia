@@ -16,7 +16,9 @@ import { consultar } from '../pos/db.ts'
 import { ErrorPos } from '../pos/errores.ts'
 import { hoyParaguay } from '../pos/fechas.ts'
 import type { CondicionVenta } from '../pos-types.ts'
+import { redondeoActivo } from '../sifen/pos-puente.ts'
 import type { PagoPedido, PedidoVenta, RecetaPedido } from './esquemas.ts'
+import { redondeoDe } from './redondeo.ts'
 
 export interface SesionVenta {
     usuarioId: number
@@ -76,6 +78,7 @@ export interface PlanVenta {
     recetas: RecetaPedido[]
     /** Recetas de controlados que ya se habían usado, con quién lo autorizó (para la bitácora). */
     recetasRepetidas: { receta: string; ventasAnteriores: number[]; autorizo: number }[]
+    /** Lo que se cobra: la suma de las líneas con el redondeo de la factura. */
     total: number
     descuentoTotal: number
     liquidacion: Liquidacion
@@ -357,8 +360,9 @@ export async function prepararVenta(c: PoolClient, pedido: PedidoVenta, sesion: 
         .map((ref) => recetasPorRef.get(ref))
         .filter((r): r is RecetaPedido => r !== undefined)
 
-    // 9. Liquidación y pagos.
-    const total = lineas.reduce((s, l) => s + l.total, 0)
+    // 9. Liquidación y pagos. Se cobra el total de la factura, que baja al múltiplo de 50 Gs.; el IVA es el de las líneas.
+    const suma = lineas.reduce((s, l) => s + l.total, 0)
+    const total = suma - redondeoDe(suma, await redondeoActivo(c))
     const descuentoTotal = lineas.reduce((s, l) => s + l.descuento * l.cantidad, 0)
     const liquidacion = liquidar(lineas.map((l) => ({ ivaTipo: l.ivaTipo, ivaTasa: l.ivaTasa, ivaBase: l.ivaBase, cantidad: l.cantidad, precioUnit: l.precioUnitario, total: l.total })))
     const pagado = pedido.pagos.reduce((s, p) => s + p.monto, 0)

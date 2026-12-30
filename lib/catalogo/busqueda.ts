@@ -20,7 +20,10 @@ export function escaparLike(texto: string): string {
 export interface ResultadoBusqueda {
     /** Coincidencia exacta por código de barras: la presentación escaneada. */
     coincidencia: { articulo: ArticuloCatalogo; presentacionId: number } | null
+    /** Los primeros LIMITE_BUSQUEDA. */
     articulos: ArticuloCatalogo[]
+    /** Cuántos hay en total. */
+    total: number
 }
 
 export async function buscarArticulos(qCruda: string, ejecutor: Ejecutor = pool): Promise<ResultadoBusqueda> {
@@ -36,25 +39,25 @@ export async function buscarArticulos(qCruda: string, ejecutor: Ejecutor = pool)
         )
         if (fila) {
             const [articulo] = await obtenerArticulos([fila.articulo_id], ejecutor)
-            if (articulo) return { coincidencia: { articulo, presentacionId: fila.presentacion_id }, articulos: [articulo] }
+            if (articulo) return { coincidencia: { articulo, presentacionId: fila.presentacion_id }, articulos: [articulo], total: 1 }
         }
     }
     const n = normalizar(q)
-    if (n.length < 2) return { coincidencia: null, articulos: [] }
-    const filas = await consultar<{ articulo_id: number }>(
-        `SELECT b.articulo_id
+    if (n.length < 2) return { coincidencia: null, articulos: [], total: 0 }
+    const filas = await consultar<{ articulo_id: number; total: number }>(
+        `SELECT b.articulo_id, count(*) OVER ()::int AS total
          FROM pos.v_articulos_busqueda b
          JOIN pos.articulos a ON a.id = b.articulo_id
          WHERE b.texto LIKE '%' || $1 || '%' ESCAPE '\\'
          ORDER BY (pos.normalizar(a.nombre_comercial) LIKE $1 || '%' ESCAPE '\\'
                    OR EXISTS (SELECT 1 FROM pos.articulo_principios ap JOIN pos.principios_activos pa ON pa.id = ap.principio_id
                               WHERE ap.articulo_id = a.id AND pa.nombre_normalizado LIKE $1 || '%' ESCAPE '\\')) DESC,
-                  a.nombre_comercial, a.id
+                  pos.normalizar(a.nombre_comercial), a.id
          LIMIT $2`,
         [escaparLike(n), LIMITE_BUSQUEDA],
         ejecutor
     )
-    return { coincidencia: null, articulos: await obtenerArticulos(filas.map((f) => f.articulo_id), ejecutor) }
+    return { coincidencia: null, articulos: await obtenerArticulos(filas.map((f) => f.articulo_id), ejecutor), total: filas[0]?.total ?? 0 }
 }
 
 /** Alternativas con el mismo principio activo (GET /api/articulos/{id}/alternativas). */

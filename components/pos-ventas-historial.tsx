@@ -1,7 +1,7 @@
 'use client'
 
 import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from 'react'
-import { Ban, ChevronLeft, ChevronRight, Eye, FileText, Printer, RefreshCw, RotateCcw, Search, X } from 'lucide-react'
+import { Ban, Eye, FileText, Printer, RefreshCw, RotateCcw, Search, X } from 'lucide-react'
 import { contar, fechaDia, fechaHora, money } from '@/lib/format'
 import { ErrorApiPos, llamarApi } from '@/lib/api-cliente'
 import type { ConfigTicket } from '@/lib/comprobantes/plantillas'
@@ -10,6 +10,7 @@ import type { Renglon } from '@/lib/comprobantes/ticket'
 import type { AccionVenta, DevolucionResumen, DocumentoVenta, EstadoVenta, VentaDetalle, VentaResumen } from '@/lib/pos-types'
 import type { ListadoVentas } from '@/lib/ventas/consultas'
 import PosDevolucionDialog from './pos-devolucion-dialog'
+import PosPaginas from './pos-paginas'
 import { useSesion } from './pos-sesion-provider'
 import PosTicketPreview from './pos-ticket-preview'
 import { useEscape } from './usar-escape'
@@ -165,10 +166,11 @@ function DetalleVenta({ id, onCerrar, onCambio }: { id: number; onCerrar: () => 
         </table></div>
 
         <div className={styles.cartTotals}>
-          {venta.descuentoTotal > 0 && <div><span>Descuento</span><b>Gs. {money(venta.descuentoTotal)}</b></div>}
+          {venta.descuentoTotal > 0 && <div><span>Descuento</span><b>− Gs. {money(venta.descuentoTotal)}</b></div>}
           {venta.iva5 > 0 && <div><span>IVA 5% <small>incluido</small></span><b>Gs. {money(venta.iva5)}</b></div>}
           {venta.iva10 > 0 && <div><span>IVA 10% <small>incluido</small></span><b>Gs. {money(venta.iva10)}</b></div>}
           {venta.exenta > 0 && <div><span>Exentas</span><b>Gs. {money(venta.exenta)}</b></div>}
+          {venta.redondeo > 0 && <div><span>Redondeo</span><b>− Gs. {money(venta.redondeo)}</b></div>}
           {venta.pagos.map((p, n) => <div key={n}><span>{NOMBRE_PAGO[p.tipo] ?? p.tipo}{p.descripcion ? ` · ${p.descripcion}` : ''}{p.vuelto ? <small> · vuelto Gs. {money(p.vuelto)}</small> : null}</span><b>Gs. {money(p.monto)}</b></div>)}
           <div className={styles.grandTotal}><span>Total</span><b><small>Gs.</small> {money(venta.total)}</b></div>
         </div>
@@ -248,7 +250,6 @@ export default function PosVentasHistorial() {
     return () => { vivo = false }
   }, [buscar, estado, desde, hasta, pagina, version])
 
-  const paginas = listado ? Math.max(1, Math.ceil(listado.total / listado.porPagina)) : 1
   const ventas: VentaResumen[] = listado?.items ?? []
 
   return <div className={styles.contentView}>
@@ -278,11 +279,7 @@ export default function PosVentasHistorial() {
           {!cargando && listado?.items.length === 0 && <tr><td colSpan={8} className={styles.noProducts}>No hay ventas con estos filtros.</td></tr>}
         </tbody>
       </table></div>
-      <div className={styles.formActions}>
-        <span>{cargando ? 'Cargando…' : listado && `${contar(listado.total, 'venta')} · página ${pagina} de ${paginas}`}</span>
-        <button type="button" className={styles.secondaryButton} disabled={pagina <= 1} onClick={() => setPagina((p) => p - 1)} aria-label="Página anterior"><ChevronLeft size={15}/></button>
-        <button type="button" className={styles.secondaryButton} disabled={pagina >= paginas} onClick={() => setPagina((p) => p + 1)} aria-label="Página siguiente"><ChevronRight size={15}/></button>
-      </div>
+      <PosPaginas listado={listado} uno="venta" pagina={pagina} cargando={cargando} onCambiar={setPagina}/>
     </div>
     {abierta !== null && <DetalleVenta id={abierta} onCerrar={() => setAbierta(null)} onCambio={() => setVersion((v) => v + 1)}/>}
   </div>

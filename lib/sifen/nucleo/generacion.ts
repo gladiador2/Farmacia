@@ -1,6 +1,7 @@
 // Generación del XML con xmlgen y lectura de los totales (§9.1, §9.3).
 import xmlgen from 'facturacionelectronicapy-xmlgen';
 import type { DetalleError, Totales } from '../domain/contratos.ts';
+import { ahoraParaguay } from '../domain/fechas.ts';
 import { instanciaPorDefecto } from '../utils/interop.ts';
 import { normalizeXML } from '../utils/xml.ts';
 
@@ -25,15 +26,31 @@ export class ErrorValidacionSifen extends Error {
   }
 }
 
-/** Genera el XML sin firmar. xmlgen modifica lo que recibe, por eso se le pasa una copia de `data`. */
+/**
+ * Genera el XML sin firmar.
+ * ADAPTADO para farmacia: xmlgen redondea (`redondeoSedeco`) una suma en coma flotante. Con un ítem gravado en parte le
+ * llega 30999,99999999 en vez de 31000 y le baja 50 Gs. a un total que ya era redondo; y a uno de menos de 50 Gs. lo deja
+ * en cero. En los dos casos el redondeo está de más: se genera otra vez sin él.
+ */
 export async function generarXml(doc: DocumentoCompleto): Promise<string> {
+  const xml = await generarUnaVez(doc);
+  const { total, redondeo } = leerTotalesXml(xml);
+  const estaDeMas = redondeo > 0 && (total === 0 || (total + redondeo) % 50 === 0);
+  return estaDeMas ? generarUnaVez({ ...doc, config: { ...doc.config, redondeoSedeco: false } }) : xml;
+}
+
+/** xmlgen modifica lo que recibe, por eso se le pasa una copia de `data`. */
+async function generarUnaVez(doc: DocumentoCompleto): Promise<string> {
   const separador =
     typeof doc.config['errorSeparator'] === 'string' && doc.config['errorSeparator'] !== ''
       ? doc.config['errorSeparator']
       : SEPARADOR_POR_DEFECTO;
+  // ADAPTADO para farmacia: sin `fechaFirmaDigital`, xmlgen pone la hora de la zona del servidor (en la nube, tres horas
+  // adelantada, y SIFEN rechaza una firma posterior a la recepción). El texto va sin zona y sale igual en cualquiera.
+  const data = { ...structuredClone(doc.data), fechaFirmaDigital: ahoraParaguay() };
   let crudo: unknown;
   try {
-    crudo = await DE.generateXMLDE(doc.params, structuredClone(doc.data), doc.config as unknown as ConfigXmlgen);
+    crudo = await DE.generateXMLDE(doc.params, data, doc.config as unknown as ConfigXmlgen);
   } catch (e) {
     const texto = e instanceof Error ? e.message : String(e);
     const mensajes = texto.split(separador).map((m) => m.trim()).filter((m) => m !== '');

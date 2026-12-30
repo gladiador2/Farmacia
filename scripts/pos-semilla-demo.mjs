@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Carga los datos de demostración del POS (db/pos/semillas/demo.sql). Aditivo: solo corre si pos.articulos está vacío.
 //
-// Uso: corepack pnpm pos:semilla-demo [-- --base <nombre>]
+// Uso: corepack pnpm pos:semilla-demo [--base <nombre>]
 // Necesita un usuario administrador (corepack pnpm pos:crear-admin): figura como responsable de las aperturas.
 
 import { existsSync, readFileSync } from 'node:fs';
@@ -13,7 +13,8 @@ import pg from 'pg';
 const RAIZ = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 
 async function main() {
-    const { values } = parseArgs({ options: { base: { type: 'string' } }, allowPositionals: true });
+    // pnpm le pasa al guion el «--» que separa las opciones: hay que saltearlo.
+    const { values } = parseArgs({ args: process.argv.slice(2).filter((a) => a !== '--'), options: { base: { type: 'string' } } });
     const archivoEnv = join(RAIZ, '.env');
     if (!process.env.DATABASE_URL && existsSync(archivoEnv)) process.loadEnvFile(archivoEnv);
     if (!process.env.DATABASE_URL?.trim()) throw new Error('Falta DATABASE_URL en .env');
