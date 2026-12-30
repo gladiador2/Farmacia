@@ -11,10 +11,10 @@ import PosAjusteStock from './pos-ajuste-stock'
 import PosPaginas from './pos-paginas'
 import PosSentido, { claseSentido, ICONO_SENTIDO } from './pos-sentido'
 import { useSesion } from './pos-sesion-provider'
+import { useBuscador } from './usar-buscador'
 import propio from './pos-kardex.module.css'
 import styles from './pos-workspace.module.css'
 
-const ESPERA_BUSQUEDA_MS = 250
 const COLUMNAS = 8
 
 function TituloSentido({ sentido, texto }: { sentido: SentidoMovimiento; texto: string }) {
@@ -42,23 +42,16 @@ function Fila({ m }: { m: MovimientoKardex }) {
 /** Todos los movimientos de stock, los últimos primero y por páginas. Desde acá se ajusta el stock. */
 export default function PosKardex() {
   const { tiene } = useSesion()
-  const [q, setQ] = useState('')
-  const [buscar, setBuscar] = useState('')
+  const { q, setQ, buscar, pagina, setPagina } = useBuscador()
   const [sentido, setSentido] = useState<SentidoMovimiento | ''>('')
   const [desde, setDesde] = useState('')
   const [hasta, setHasta] = useState('')
-  const [pagina, setPagina] = useState(1)
   const [version, setVersion] = useState(0)
   const [listado, setListado] = useState<Listado<MovimientoKardex> | null>(null)
   const [cargando, setCargando] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [aviso, setAviso] = useState('')
   const [ajustando, setAjustando] = useState(false)
-
-  useEffect(() => {
-    const t = window.setTimeout(() => { setBuscar(q.trim()); setPagina(1) }, ESPERA_BUSQUEDA_MS)
-    return () => window.clearTimeout(t)
-  }, [q])
 
   useEffect(() => {
     let vivo = true

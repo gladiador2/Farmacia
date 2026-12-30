@@ -11,6 +11,10 @@
 .dataTable td input{height:26px;border:1px solid var(--border);border-radius:var(--radio-chico);background:var(--surface);color:var(--text);padding:0 5px;font-size:10px;text-align:right}
 /* rowAction también se usa con texto («Cuarentena», «Baja por vencimiento», «Guardar CSC»): que crezca con él. */
 .rowAction{width:auto;min-width:28px;padding:0 7px;white-space:nowrap;display:inline-flex;align-items:center;justify-content:center;gap:4px}
+/* El encabezado no aprieta sus botones: con el texto en dos renglones no entran en su alto. En el celular, si son dos, van
+   uno debajo del otro. */
+.sectionTitle .primarySmall,.sectionTitle .secondaryButton,.sectionTitle .productRowActions{flex:none;white-space:nowrap}
+@media(max-width:650px){.sectionTitle .productRowActions{flex:0 1 auto;flex-wrap:wrap;justify-content:flex-end}}
 /* Presentación con precio de venta y de lista: precios arriba, códigos abajo (precio de lista, 2026-12-23). */
 .presentationEditorPrecios{grid-template-columns:minmax(90px,1fr) 70px 105px 105px 30px;padding-bottom:6px;border-bottom:1px dashed var(--border)}
 .presentationCodigos{grid-column:1/-1;display:grid;grid-template-columns:1fr 1fr auto auto;align-items:center;gap:6px}

@@ -13,6 +13,7 @@ import PosDevolucionDialog from './pos-devolucion-dialog'
 import PosPaginas from './pos-paginas'
 import { useSesion } from './pos-sesion-provider'
 import PosTicketPreview from './pos-ticket-preview'
+import { useBuscador } from './usar-buscador'
 import { useEscape } from './usar-escape'
 import styles from './pos-workspace.module.css'
 
@@ -218,22 +219,15 @@ function DetalleVenta({ id, onCerrar, onCambio }: { id: number; onCerrar: () => 
 
 /** Historial de ventas (SPEC T48): lista con filtros, detalle, reimprimir, KuDE, anular y devolver según `acciones`. */
 export default function PosVentasHistorial() {
-  const [q, setQ] = useState('')
-  const [buscar, setBuscar] = useState('')
+  const { q, setQ, buscar, pagina, setPagina } = useBuscador()
   const [estado, setEstado] = useState<EstadoVenta | ''>('')
   const [desde, setDesde] = useState('')
   const [hasta, setHasta] = useState('')
-  const [pagina, setPagina] = useState(1)
   const [listado, setListado] = useState<ListadoVentas | null>(null)
   const [cargando, setCargando] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [abierta, setAbierta] = useState<number | null>(null)
   const [version, setVersion] = useState(0)
-
-  useEffect(() => {
-    const t = window.setTimeout(() => { setBuscar(q.trim()); setPagina(1) }, 300)
-    return () => window.clearTimeout(t)
-  }, [q])
 
   useEffect(() => {
     let vivo = true

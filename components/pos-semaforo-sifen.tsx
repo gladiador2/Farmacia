@@ -64,7 +64,7 @@ export default function PosSemaforoSifen() {
         <h1>Estado de SIFEN</h1>
         <p>Disponibilidad de los servicios de la SET/DNIT. Si están en rojo, las facturas pueden demorar o no enviarse en ese momento.</p>
       </div>
-      <div style={{ display: 'flex', gap: 8 }}>
+      <div className={styles.productRowActions}>
         <button className={styles.secondaryButton} onClick={cargar} disabled={cargando}><RefreshCw size={15} /> {cargando ? 'Actualizando…' : 'Actualizar'}</button>
         <a className={styles.secondaryButton} style={{ textDecoration: 'none' }} href={URL_DNIT} target="_blank" rel="noopener noreferrer"><ExternalLink size={15} /> Ver en la DNIT</a>
       </div>

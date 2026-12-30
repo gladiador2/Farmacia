@@ -1,7 +1,7 @@
 // E2E-APA-01/02: apariencia configurable (tema, modo claro/oscuro, densidad y tamaño).
 // Lo que elige una terminal queda en su navegador; lo que guarda un administrador queda en los ajustes y es
 // con lo que arranca una terminal nueva, incluida la pantalla de ingreso. E2E-APA-03: en todas las secciones los campos se
-// ven como campos y nada se ensancha más que la pantalla del celular.
+// ven como campos, nada se ensancha más que la pantalla del celular y el texto de los botones entra en su alto.
 import type { Page } from '@playwright/test'
 import { entrar, expect, otroNavegador, test } from './utils.ts'
 
@@ -88,6 +88,10 @@ function malDibujados(page: Page): Promise<{ campos: number; fallas: string[] }>
     })
 }
 
+/** Botones con más renglones de texto de los que entran en su alto. */
+const textosQueNoEntran = (page: Page): Promise<string[]> => page.locator('main').evaluate((m) =>
+    [...m.querySelectorAll<HTMLElement>('button, a')].filter((b) => b.offsetParent && b.scrollHeight > b.clientHeight + 1).map((b) => b.innerText.trim() || (b.getAttribute('aria-label') ?? b.tagName)))
+
 test('E2E-APA-03: en todas las secciones los campos tienen marco, las casillas van al lado de su texto y el celular no se desplaza de costado', async ({ page }) => {
     const pc = page.viewportSize() ?? { width: 1366, height: 768 }
     await entrar(page, 'administrador')
@@ -102,6 +106,7 @@ test('E2E-APA-03: en todas las secciones los campos tienen marco, las casillas v
         await page.setViewportSize({ width: 390, height: 844 })
         const ancho = await page.evaluate(() => document.documentElement.scrollWidth)
         if (ancho > 390) fallas.push(`${pantalla}: en el celular se ensancha a ${ancho} px`)
+        fallas.push(...(await textosQueNoEntran(page)).map((t) => `${pantalla}: en el celular no entra el texto de «${t}»`))
         await page.setViewportSize(pc)
     }
     const menu = page.getByRole('navigation', { name: 'Navegación principal' }).getByRole('button')

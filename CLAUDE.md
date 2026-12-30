@@ -447,7 +447,13 @@ main tambien corrige el diseño del kardex de manera a entender cual es un un in
   `/documentos/:id` no la tome). Las cuentas están en `lib/comprobantes/facturacion.ts` y el gráfico en
   `components/pos-grafico-facturacion.tsx`: una barra por día (por mes si es el año), con los días sin ventas.
 - **Bitácora:** guarda el motivo de los ajustes y de las devoluciones; la pantalla ya decía que quedaba ahí.
+- **Encabezados en el celular:** `.sectionTitle` apretaba sus botones y el texto, en dos renglones, no entraba en su alto
+  («Productos», «Kardex», «Libro de controlados», «Estado de SIFEN»). E2E-APA-03 lo mide en todas las secciones. Dos botones
+  juntos en un encabezado van en `.productRowActions`, que en el celular los pone uno debajo del otro.
+- **Listas con buscador** (`components/usar-buscador.ts`, para toda lista nueva por páginas): la espera del buscador corría
+  también al abrir la pantalla, y al terminar volvía a la página 1 a quien ya había pasado a otra (Productos, Ventas y Kardex).
+  E2E-ART-02 falló por eso una sola vez; E2E-LIS-01 lo reproduce siempre, con el reloj del navegador quieto.
 - Tailwind pone los `svg` en `display: block`: un icono dentro de un texto necesita `inline-block` para no bajar de renglón.
 - Pruebas: U-KAR-01..03, I-KAR-02..04, U-AJU-01..05, I-AJU-01..06, I-DEV-09, U-FAC-01..04, I-FAC-01/02, E2E-KAR-02/03,
-  E2E-AJS-01..04, E2E-FAC-01/02 y E2E-CEL-04. Verificado: `tsc`, `test` 327/327, `test:e2e` 68/68, `sifen:tipos`,
+  E2E-AJS-01..04, E2E-FAC-01/02, E2E-CEL-04 y E2E-LIS-01. Verificado: `tsc`, `test` 327/327, `test:e2e` 69/69, `sifen:tipos`,
   `sifen:verificar-parches`, `sifen:prueba` y `sifen:prueba:next` 17/17.
