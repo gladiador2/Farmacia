@@ -1,9 +1,9 @@
 // Handlers de /api/ventas (SPEC 9). app/api/ventas/**/route.ts solo los reexporta.
 import { conPermiso } from '../auth/guardas.ts'
-import { cuerpo, idDeRuta, parametro, usuarioDe } from '../pos/http.ts'
+import { cuerpo, enteroDeFiltro, idDeRuta, opcionDeFiltro, parametro, usuarioDe } from '../pos/http.ts'
 import type { ConId } from '../pos/http.ts'
 import { ok } from '../pos/respuesta.ts'
-import { kudeDeVenta, listarVentas, obtenerVenta, ticketDeVenta } from './consultas.ts'
+import { ESTADOS_VENTA, kudeDeVenta, listarVentas, obtenerVenta, ticketDeVenta } from './consultas.ts'
 import { anularVenta } from './anular-venta.ts'
 import { conciliarVenta } from './conciliar.ts'
 import { crearVenta } from './crear-venta.ts'
@@ -21,16 +21,15 @@ export const crear = conPermiso('ventas.crear', async (req, _ctx, s) => {
 })
 
 /** GET /api/ventas?desde&hasta&estado&q&pagina */
-export const listar = conPermiso('ventas.ver', async (req) => {
-    const pagina = Number(parametro(req, 'pagina') ?? '1')
-    return Response.json(ok(await listarVentas({
+export const listar = conPermiso('ventas.ver', async (req) =>
+    Response.json(ok(await listarVentas({
         desde: parametro(req, 'desde'),
         hasta: parametro(req, 'hasta'),
-        estado: parametro(req, 'estado'),
+        estado: opcionDeFiltro(req, 'estado', ESTADOS_VENTA),
         q: parametro(req, 'q'),
-        pagina: Number.isSafeInteger(pagina) ? pagina : 1,
+        pagina: enteroDeFiltro(req, 'pagina') ?? 1,
     })))
-})
+)
 
 /** GET /api/ventas/{id} → VentaDetalle */
 export const obtener = conPermiso<ConId>('ventas.ver', async (_req, ctx) => {

@@ -125,7 +125,7 @@ test('I-ANU-04: factura con más de 48 h → PLAZO_VENCIDO; la devolución total
     const d = await obtenerVenta(v.venta.id)
     assert.equal(d.estado, 'confirmada')
     assert.match(d.anulacionError ?? '', /horas/)
-    assert.equal(d.acciones.anular.permitido, false)
+    assert.deepEqual(d.acciones.anular, { permitido: false, motivo: 'Pasó el plazo de cancelación (48 horas): hacé una devolución total' })
     assert.equal(d.acciones.devolver.permitido, true)
     const dev = await crearDevolucion(v.venta.id, { items: [{ ventaItemId: d.items[0].id, cantidad: 3 }], motivoSifen: 2, motivo: 'Devolución total', cliente: { documento: '1234567', documentoTipo: 1, nombre: 'Cliente Devolución' } }, regente.id)
     assert.equal(dev.estado, 'confirmada')

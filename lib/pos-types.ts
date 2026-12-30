@@ -1,11 +1,6 @@
 export type SifenState = 'approved' | 'contingency' | 'rejected'
 export type PosMode = 'touch' | 'keyboard'
 
-export interface PosModules {
-  pharmacy: boolean
-  warehouse: boolean
-}
-
 // ---------- Catálogo farmacéutico (SPEC 6.1; esquema pos) ----------
 export type CondicionVenta = 'venta_libre' | 'bajo_receta' | 'receta_archivada' | 'controlado_psicotropico' | 'controlado_estupefaciente'
 export type EstadoLote = 'disponible' | 'cuarentena' | 'bloqueado' | 'retirado'

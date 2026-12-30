@@ -67,10 +67,12 @@ export async function resumenVenta(id: number): Promise<VentaResumen> {
     return aResumen(await filaVenta(id), true)
 }
 
+export const ESTADOS_VENTA = ['confirmada', 'anulacion_pendiente', 'anulada'] as const satisfies readonly EstadoVenta[]
+
 export interface FiltroVentas {
     desde?: string | null
     hasta?: string | null
-    estado?: string | null
+    estado?: EstadoVenta | null
     q?: string | null
     pagina?: number
     porPagina?: number
@@ -100,7 +102,6 @@ function datosBuscados(q: string | null): { factura: string | null; receptor: st
 export async function listarVentas(f: FiltroVentas = {}): Promise<ListadoVentas> {
     const porPagina = Math.min(100, Math.max(1, f.porPagina ?? 50))
     const pagina = Math.max(1, f.pagina ?? 1)
-    const estado = f.estado && ['confirmada', 'anulacion_pendiente', 'anulada'].includes(f.estado) ? f.estado : null
     const q = f.q?.trim() ? f.q.trim().slice(0, 60) : null
     const { factura, receptor, cdc } = datosBuscados(q)
     const donde = `
@@ -113,7 +114,7 @@ export async function listarVentas(f: FiltroVentas = {}): Promise<ListadoVentas>
                           AND (replace(d.numero_completo, '-', '') LIKE '%' || $5::text OR d.cdc LIKE '%' || $7::text || '%'
                                OR d.receptor_nombre ILIKE '%' || $4 || '%'
                                OR regexp_replace(upper(d.receptor_documento), '[^0-9A-Z]', '', 'g') LIKE $6::text || '%')))`
-    const params = [diaDeFiltro('desde', f.desde), diaDeFiltro('hasta', f.hasta), estado, q, factura, receptor, cdc]
+    const params = [diaDeFiltro('desde', f.desde), diaDeFiltro('hasta', f.hasta), f.estado ?? null, q, factura, receptor, cdc]
     const [{ total }] = await consultar<{ total: number }>(`SELECT count(*)::int AS total FROM pos.ventas v ${donde}`, params)
     const filas = await consultar<FilaVenta>(`${SELECT_RESUMEN} ${donde} ORDER BY v.id DESC LIMIT $8 OFFSET $9`, [...params, porPagina, (pagina - 1) * porPagina])
     // La lista no consulta cada documento (sería un pedido por fila): trae número y estado en una sola consulta.
@@ -192,6 +193,12 @@ async function devolucionesDeVenta(ventaId: number, c: Ejecutor = pool): Promise
 const si: AccionVenta = { permitido: true, motivo: null }
 const no = (motivo: string): AccionVenta => ({ permitido: false, motivo })
 
+/** Por qué no se cancela una factura aprobada, dicho para el mostrador: el motor habla de documentos y sugiere pasos que acá no van. */
+function motivoSinCancelar(motivo: string | null): string {
+    if (motivo === null) return 'SIFEN no permite cancelar la factura: hacé una devolución total'
+    return motivo.startsWith('Pasó el plazo') ? `${motivo.split(';')[0]}: hacé una devolución total` : motivo
+}
+
 /** Qué se puede hacer con la venta (tabla de 5.5). La interfaz muestra los botones según esto. */
 async function accionesDe(
     v: VentaResumen,
@@ -209,9 +216,9 @@ async function accionesDe(
     }
     if (hayDevolucionEnCurso) return { reimprimir, kude, anular: no('Hay una devolución en curso'), devolver: no('Hay una devolución en curso: reintentala') }
     const devolver = quedaPorDevolver ? si : no('Ya se devolvió todo')
-    if (v.documentoId === null) {
-        return { reimprimir, kude, anular: hayDevolucionConfirmada ? no('La venta tiene devoluciones: devolvé lo que queda') : si, devolver }
-    }
+    // Lo que queda después de devolver una parte sale con otra devolución; si no queda nada, no hay qué anular.
+    const conDevoluciones = no(quedaPorDevolver ? 'La venta tiene devoluciones: devolvé lo que queda' : 'Ya se devolvió todo: no queda nada por anular')
+    if (v.documentoId === null) return { reimprimir, kude, anular: hayDevolucionConfirmada ? conDevoluciones : si, devolver }
     const estado = v.documento?.estado
     if (estado === 'pendiente' || estado === 'enviando' || estado === 'en_lote') {
         return { reimprimir, kude, anular: no('Esperá la respuesta de SIFEN'), devolver: no('Esperá la respuesta de SIFEN') }
@@ -219,7 +226,8 @@ async function accionesDe(
     if (estado === 'rechazado' || estado === 'error') return { reimprimir, kude, anular: si, devolver: no('La factura no fue aprobada: anulá la venta') }
     if (estado === 'aprobado' || estado === 'aprobado_observacion') {
         const d = await detalleDocumento(v.documentoId)
-        const anular = d.acciones.cancelar.permitido ? si : no(`${d.acciones.cancelar.motivo ?? 'No se puede cancelar'}: hacé una devolución total`)
+        // Con las notas de crédito ya canceladas en SIFEN, el motor vuelve a permitir la cancelación de la factura.
+        const anular = d.acciones.cancelar.permitido ? si : hayDevolucionConfirmada ? conDevoluciones : no(motivoSinCancelar(d.acciones.cancelar.motivo))
         return { reimprimir, kude, anular, devolver: d.acciones.notaCredito.permitido ? devolver : no(d.acciones.notaCredito.motivo ?? 'No admite nota de crédito') }
     }
     return { reimprimir, kude, anular: no('La factura ya está anulada en SIFEN; se está conciliando'), devolver: no('La factura está anulada') }

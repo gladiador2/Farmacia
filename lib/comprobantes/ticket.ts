@@ -1,6 +1,7 @@
 // Renglones del ticket (SPEC 8.3). Adaptado de renglonesFactura y personalizar de karu (src/lib/ticketsTermicos.ts).
 // Puro y sin React: lo dibuja pos-ticket-preview.tsx y, más adelante, un servicio ESC/POS.
 // Nunca imprime datos del paciente: de la receta solo el número.
+import { fechaDia, fechaHora, mesAnio } from '../format.ts'
 import type { CondicionVenta, EstadoVenta } from '../pos-types.ts'
 import type { SnapshotEmisor } from '../sifen/pos-puente.ts'
 import type { Liquidacion } from './impuestos.ts'
@@ -63,7 +64,12 @@ export function marcaDeAnulacion(estado: EstadoVenta): 'ANULADA' | 'ANULACIÓN E
 }
 
 export const LEYENDA_CONSULTA = 'Consulte la validez de esta Factura Electrónica con el número de CDC impreso abajo en:'
-export const URL_CONSULTA = 'https://ekuatia.set.gov.py/consultas'
+const URL_CONSULTA: Record<SnapshotEmisor['ambiente'], string> = {
+    prod: 'https://ekuatia.set.gov.py/consultas',
+    test: 'https://ekuatia.set.gov.py/consultas-test',
+}
+/** Lo mismo que dice el KuDE en lugar del nombre del emisor. */
+export const AMBIENTE_DE_PRUEBA = 'Documento generado en ambiente de prueba: sin valor comercial ni fiscal'
 export const LEYENDA_KUDE = 'ESTE DOCUMENTO ES UNA REPRESENTACIÓN GRÁFICA DE UN DOCUMENTO ELECTRÓNICO (XML)'
 export const SIN_VALOR_FISCAL = 'SIN VALOR FISCAL - No es una factura'
 export const AVISO_CADENA_FRIO = 'Conservar refrigerado entre 2 °C y 8 °C'
@@ -77,7 +83,7 @@ const CONDICION: Record<CondicionVenta, string> = {
     controlado_estupefaciente: 'Estupefaciente · receta archivada',
 }
 
-const PAGO: Record<string, string> = {
+export const NOMBRE_PAGO: Record<string, string> = {
     efectivo: 'Efectivo', tarjeta_debito: 'Tarjeta de débito', tarjeta_credito: 'Tarjeta de crédito',
     transferencia: 'Transferencia', billetera: 'Billetera', pago_electronico: 'Pago electrónico', otro: 'Otro',
 }
@@ -91,14 +97,8 @@ export function gs(n: number): string {
     return `${n < 0 ? '-' : ''}Gs. ${s}`
 }
 
-export function fechaHoraTicket(iso: string): string {
-    return new Intl.DateTimeFormat('es-PY', {
-        timeZone: 'America/Asuncion', day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
-    }).format(new Date(iso)).replace(',', '')
-}
-
-const fechaCorta = (d: string) => `${d.slice(8, 10)}/${d.slice(5, 7)}/${d.slice(0, 4)}`
-const mesAnio = (d: string) => `${d.slice(5, 7)}/${d.slice(0, 4)}`
+/** El sitio donde se consulta la factura: el mismo de su QR, como en el KuDE; si todavía no lo tiene, el del ambiente. */
+const sitioDeConsulta = (qr: string | null, ambiente: SnapshotEmisor['ambiente']) => /^(https:\/\/.+)\/qr\?/.exec(qr ?? '')?.[1] ?? URL_CONSULTA[ambiente]
 
 /** Solo las tasas con monto (renglonesLiquidacion de karu). */
 export function renglonesLiquidacion(l: Liquidacion): Array<{ izq: string; der: number }> {
@@ -133,7 +133,7 @@ export function renglonesTicket(d: DatosTicket, c: ConfigTicket): Renglon[] {
     const r: Renglon[] = []
     if (d.anulacion && marca) {
         const aclaracion = d.anulacion.estado === 'anulada'
-            ? `Venta anulada${d.anulacion.fecha ? ` el ${fechaHoraTicket(d.anulacion.fecha)}` : ''}: este comprobante no tiene validez`
+            ? `Venta anulada${d.anulacion.fecha ? ` el ${fechaHora(d.anulacion.fecha)}` : ''}: este comprobante no tiene validez`
             : 'La anulación de esta venta espera la respuesta de SIFEN'
         r.push(renglonMarca, texto(aclaracion, { alinear: 'centro' }))
     }
@@ -143,7 +143,7 @@ export function renglonesTicket(d: DatosTicket, c: ConfigTicket): Renglon[] {
     r.push(texto(`RUC: ${campo(e.ruc)}`, { alinear: 'centro' }))
     if (electronica) {
         const t = e.timbrado
-        r.push(texto(`Timbrado: ${campo(t?.numero)} · Vig: ${t ? `${fechaCorta(t.fechaInicio)}${t.fechaFin ? ` al ${fechaCorta(t.fechaFin)}` : ''}` : '[CAMPO]'}`, { alinear: 'centro' }))
+        r.push(texto(`Timbrado: ${campo(t?.numero)} · Vig: ${t ? `${fechaDia(t.fechaInicio)}${t.fechaFin ? ` al ${fechaDia(t.fechaFin)}` : ''}` : '[CAMPO]'}`, { alinear: 'centro' }))
     }
     const est = e.establecimiento
     r.push(texto(campo(est ? [est.direccion, est.ciudad].filter(Boolean).join(' - ') : null), { alinear: 'centro' }))
@@ -152,11 +152,12 @@ export function renglonesTicket(d: DatosTicket, c: ConfigTicket): Renglon[] {
 
     r.push(sep)
     if (d.documento) {
+        if (e.ambiente === 'test') r.push(texto(AMBIENTE_DE_PRUEBA, { alinear: 'centro', negrita: true }))
         r.push(texto(`Factura electrónica ${d.documento.numero}`, { negrita: true }), texto('CONTADO'))
     } else {
         r.push(texto(`COMPROBANTE INTERNO N° ${String(d.ventaId).padStart(7, '0')}`, { negrita: true }))
     }
-    if (c.mostrarFechaHora || electronica) r.push(texto(`Fecha: ${fechaHoraTicket(d.fecha)}`))
+    if (c.mostrarFechaHora || electronica) r.push(texto(`Fecha: ${fechaHora(d.fecha)}`))
     if (c.mostrarCajero && d.cajero) r.push(texto(`Cajero: ${d.cajero}`))
     if (c.mostrarCliente || electronica) {
         r.push(texto(`Cliente: ${d.cliente?.nombre ?? 'Sin nombre'}`), texto(`RUC/CI: ${d.cliente?.documento ?? 'Innominado'}`))
@@ -170,7 +171,7 @@ export function renglonesTicket(d: DatosTicket, c: ConfigTicket): Renglon[] {
     }
     r.push({ t: 'par', izq: 'TOTAL', der: gs(d.total), negrita: true })
     for (const p of d.pagos) {
-        r.push({ t: 'par', izq: PAGO[p.tipo] ?? p.tipo, der: gs(p.monto) })
+        r.push({ t: 'par', izq: NOMBRE_PAGO[p.tipo] ?? p.tipo, der: gs(p.monto) })
         if (p.entregado != null) r.push({ t: 'par', izq: '  Entregado', der: gs(p.entregado) })
         if (p.vuelto != null) r.push({ t: 'par', izq: '  Vuelto', der: gs(p.vuelto) })
     }
@@ -180,7 +181,7 @@ export function renglonesTicket(d: DatosTicket, c: ConfigTicket): Renglon[] {
     if (c.leyendaControlados && d.items.some((i) => i.esControlado)) r.push(texto(c.leyendaControlados, { alinear: 'centro' }))
 
     if (d.documento) {
-        r.push(texto(LEYENDA_CONSULTA, { alinear: 'centro' }), texto(URL_CONSULTA, { alinear: 'centro' }))
+        r.push(texto(LEYENDA_CONSULTA, { alinear: 'centro' }), texto(sitioDeConsulta(d.documento.qr, e.ambiente), { alinear: 'centro' }))
         if (d.documento.qr) r.push({ t: 'qr', datos: d.documento.qr })
         r.push(texto(`CDC: ${d.documento.cdc}`, { alinear: 'centro' }), texto(LEYENDA_KUDE, { alinear: 'centro' }))
     } else {

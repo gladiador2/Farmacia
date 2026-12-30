@@ -33,3 +33,28 @@ export function usuarioDe(s: SesionPos | null): number {
 export function parametro(req: Request, nombre: string): string | null {
     return new URL(req.url).searchParams.get(nombre)
 }
+
+// Filtros de una consulta (los días, con diaDeFiltro de fechas.ts): null si no vinieron o vinieron vacíos. Un valor que no
+// existe es un error: ignorarlo devolvería la lista entera como si fuera la respuesta a lo que se pidió.
+
+function filtroInvalido(nombre: string, valor: string, admite: string): ErrorPos {
+    return new ErrorPos('VALIDACION', `El filtro «${nombre}» no admite «${valor.slice(0, 40)}»: ${admite}`, [{ ruta: nombre, mensaje: admite }])
+}
+
+export function opcionDeFiltro<T extends string>(req: Request, nombre: string, opciones: readonly T[]): T | null {
+    const valor = parametro(req, nombre)?.trim()
+    if (!valor) return null
+    const opcion = opciones.find((o) => o === valor)
+    if (opcion === undefined) throw filtroInvalido(nombre, valor, `use ${new Intl.ListFormat('es', { type: 'disjunction' }).format(opciones)}`)
+    return opcion
+}
+
+export function enteroDeFiltro(req: Request, nombre: string): number | null {
+    const valor = parametro(req, nombre)?.trim()
+    if (!valor) return null
+    if (!/^[1-9]\d{0,8}$/.test(valor)) throw filtroInvalido(nombre, valor, 'use un número entero mayor que cero')
+    return Number(valor)
+}
+
+/** Interruptor de una consulta: «1» lo prende; «0», vacío o ausente, no. */
+export const marcaDeFiltro = (req: Request, nombre: string): boolean => opcionDeFiltro(req, nombre, ['0', '1']) === '1'

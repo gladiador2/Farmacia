@@ -38,7 +38,7 @@ export const TEXTO_MOTIVO: Record<MotivoNoVendible, string> = {
 }
 
 let secuencia = 0
-const nuevoId = () => `l${Date.now().toString(36)}${(secuencia++).toString(36)}`
+export const nuevoIdLinea = () => `l${Date.now().toString(36)}${(secuencia++).toString(36)}`
 
 export function presentacionDe(a: ArticuloCatalogo, presentacionId: number): PresentacionCatalogo | undefined {
     return a.presentaciones.find((p) => p.id === presentacionId)
@@ -79,7 +79,7 @@ export function motivosBloqueo(a: ArticuloCatalogo, ctx: ContextoFefo): string {
 function sumar(lineas: readonly LineaCarrito[], a: ArticuloCatalogo, presentacionId: number, loteId: number, cantidad: number): LineaCarrito[] {
     const existente = lineas.find((l) => l.presentacionId === presentacionId && l.loteId === loteId)
     if (existente) return lineas.map((l) => (l === existente ? { ...l, cantidad: l.cantidad + cantidad, revisar: undefined } : l))
-    return [...lineas, { idLinea: nuevoId(), articulo: a, presentacionId, cantidad, loteId, loteSugeridoId: null }]
+    return [...lineas, { idLinea: nuevoIdLinea(), articulo: a, presentacionId, cantidad, loteId, loteSugeridoId: null }]
 }
 
 /** Clic o escaneo de una presentación: suma 1 al lote FEFO con disponible (o avisa por qué no se puede). */

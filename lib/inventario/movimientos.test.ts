@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import pg from 'pg'
 import { consultar, enTransaccion, pool } from '../pos/db.ts'
+import { escribirAjuste } from '../pos/ajustes.ts'
 import { hoyParaguay } from '../pos/fechas.ts'
 import { ErrorPos, traducirErrorPg } from '../pos/errores.ts'
 import { articuloConLote, crearUsuarioConRol, datosArticulo } from '../pos/pruebas/fixtures.ts'
@@ -39,6 +40,34 @@ test('I-INV-01: apertura +100, venta −30 → 70; −80 → STOCK_INSUFICIENTE'
     assert.equal(await saldoLote(loteId), 70)
     const kardex = await listarMovimientos({ articuloId: articulo.id })
     assert.deepEqual(kardex.map((m) => [m.tipo, m.cantidad, m.saldoLote, m.saldoArticulo]), [['venta', -30, 70, 70], ['apertura', 100, 100, 100]])
+})
+
+test('I-KAR-01: el kardex se busca por nombre, principio activo, código interno, código de barras o lote', async () => {
+    const u = await crearUsuarioConRol('regente')
+    const barras = `779${Date.now()}`
+    const d = datosArticulo({ controlaLote: true, nombreComercial: 'Kardexína Forte 100 % Ñandú', principios: [{ nombre: 'Kardexinol sódico', concentracion: '5 mg' }] })
+    d.presentaciones[1].codigosBarra = [barras]
+    const a = await crearArticulo(d, u.id)
+    const lote = async (numero: string) => {
+        const [l] = await consultar<{ id: number }>("INSERT INTO pos.lotes (articulo_id, numero, vencimiento) VALUES ($1, $2, '2099-12-31') RETURNING id", [a.id, numero])
+        await mover('apertura', l.id, 10, u.id)
+        return l.id
+    }
+    const [uno, dos] = [await lote(`KX-${a.id}-A`), await lote(`KX-${a.id}-B`)]
+    await articuloConLote({ usuarioId: u.id }) // otro artículo con movimientos: no tiene que aparecer
+    const buscar = async (q: string, mas = {}) => (await listarMovimientos({ q, ...mas })).map((m) => m.loteId)
+
+    for (const q of ['kardexina', 'KARDEXÍNA FORTE', '100 % ñan', 'kardexinol', a.sku, a.sku.toLowerCase(), barras, ` ${barras} `, `kx-${a.id}`]) assert.deepEqual(await buscar(q), [dos, uno], q)
+    assert.deepEqual(await buscar(`KX-${a.id}-A`), [uno])
+    // El código de barras va entero, y «%» o «_» son texto, no comodines.
+    for (const q of [barras.slice(0, -1), 'kardexina%', 'k_rdexina', 'no existe este producto']) assert.deepEqual(await buscar(q), [], q)
+    // Se suma a los demás filtros; vacío no filtra.
+    assert.deepEqual(await buscar('kardexina', { loteId: uno }), [uno])
+    assert.deepEqual(await buscar('kardexina', { hasta: '2020-01-01' }), [])
+    assert.ok((await buscar('  ', { articuloId: a.id })).length === 2)
+    // Un artículo dado de baja conserva su historia.
+    await consultar('UPDATE pos.articulos SET activo = false WHERE id = $1', [a.id])
+    assert.deepEqual(await buscar('kardexina'), [dos, uno])
 })
 
 test('I-INV-02: cambiar es_controlado con stock → error; con stock 0 → permitido', async () => {
@@ -190,10 +219,45 @@ test('ajustar: controlado sin farmacia.controlados.ajustar → SIN_PERMISO; moti
     const u = await crearUsuarioConRol('regente')
     const { loteId } = await articuloConLote({ usuarioId: u.id, extra: { condicionVenta: 'controlado_psicotropico' } })
     const sinControlados = new Set<Permiso>(['stock.ajustar'])
-    await assert.rejects(() => ajustar({ loteId, tipo: 'baja_vencimiento', cantidad: 1, motivo: 'Vencido en góndola' }, u.id, sinControlados), esCodigo('SIN_PERMISO'))
-    await assert.rejects(() => ajustar({ loteId, tipo: 'baja_vencimiento', cantidad: 1, motivo: 'x' }, u.id, TODOS), esCodigo('VALIDACION'))
-    await ajustar({ loteId, tipo: 'baja_vencimiento', cantidad: 1, motivo: 'Vencido en góndola' }, u.id, TODOS)
+    await assert.rejects(() => ajustar({ loteId, tipo: 'baja_retiro', cantidad: 1, motivo: 'Envase dañado' }, u.id, sinControlados), esCodigo('SIN_PERMISO'))
+    await assert.rejects(() => ajustar({ loteId, tipo: 'baja_retiro', cantidad: 1, motivo: 'x' }, u.id, TODOS), esCodigo('VALIDACION'))
+    await ajustar({ loteId, tipo: 'baja_retiro', cantidad: 1, motivo: 'Envase dañado' }, u.id, TODOS)
     assert.equal(await saldoLote(loteId), 99)
+})
+
+test('I-INV-03: la baja «por vencimiento» es de un lote vencido o que ya no se vende por la fecha; los demás salen por retiro', async () => {
+    const u = await crearUsuarioConRol('regente')
+    const dia = (dias: number) => hoyParaguay(new Date(Date.now() + dias * 86_400_000))
+    const conVencimiento = async (vencimiento: string | null) => (await articuloConLote({ usuarioId: u.id, vencimiento, cantidad: 10 })).loteId
+    const baja = (loteId: number, tipo: 'baja_vencimiento' | 'baja_retiro') => ajustar({ loteId, tipo, cantidad: 4, motivo: 'Sale del estante' }, u.id, TODOS)
+
+    const vencido = await conVencimiento(dia(-1))
+    await baja(vencido, 'baja_vencimiento')
+    assert.equal(await saldoLote(vencido), 6)
+
+    // El día del vencimiento todavía se vende.
+    const venceHoy = await conVencimiento(dia(0))
+    await assert.rejects(() => baja(venceHoy, 'baja_vencimiento'), (e: unknown) => {
+        esCodigo('ESTADO_NO_PERMITE')(e)
+        assert.match((e as Error).message, new RegExp(`vence el ${dia(0).split('-').reverse().join('/')}.*baja por retiro`))
+        return true
+    })
+    assert.equal(await saldoLote(venceHoy), 10)
+    await baja(venceHoy, 'baja_retiro')
+    assert.equal(await saldoLote(venceHoy), 6)
+
+    const sinFecha = await conVencimiento(null)
+    await assert.rejects(() => baja(sinFecha, 'baja_vencimiento'), /no tiene vencimiento/)
+
+    await escribirAjuste('farmacia.bloqueoVentaDiasAntesVencimiento', 5, u.id)
+    try {
+        const [cuatro, cinco] = [await conVencimiento(dia(4)), await conVencimiento(dia(5))]
+        await baja(cuatro, 'baja_vencimiento')
+        assert.equal(await saldoLote(cuatro), 6)
+        await assert.rejects(() => baja(cinco, 'baja_vencimiento'), esCodigo('ESTADO_NO_PERMITE'))
+    } finally {
+        await escribirAjuste('farmacia.bloqueoVentaDiasAntesVencimiento', 0, u.id)
+    }
 })
 
 test('cambiarEstadoLote y lotesDeArticulos (FEFO, motivo y nivel)', async () => {

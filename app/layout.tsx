@@ -41,7 +41,8 @@ export default async function RootLayout({
       </head>
       <body suppressHydrationWarning>
         {children}
-        {process.env.NODE_ENV === 'production' && <Analytics />}
+        {/* El script de Analytics lo sirve Vercel: en otro hosting (Amplify, una PC de la farmacia) no existe y da error. */}
+        {process.env.VERCEL === '1' && <Analytics />}
       </body>
     </html>
   )

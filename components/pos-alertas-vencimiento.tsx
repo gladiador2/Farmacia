@@ -3,6 +3,8 @@
 import { useCallback, useEffect, useState } from 'react'
 import { ErrorApiPos, llamarApi } from '@/lib/api-cliente'
 import type { Alertas, LoteAlerta } from '@/lib/farmacia/alertas'
+import { contar, fechaDia } from '@/lib/format'
+import { TEXTO_MOTIVO } from '@/lib/ventas/carrito'
 import { useSesion } from './pos-sesion-provider'
 import styles from './pos-workspace.module.css'
 
@@ -22,10 +24,19 @@ function Franja({ titulo, lotes, onCambio, soloFrio, tono }: { titulo: string; l
       onCambio(`Lote ${l.numero} en cuarentena`)
     } catch (e) { setError(e instanceof ErrorApiPos ? e.message : 'No se pudo cambiar el estado.') }
   }
+  /** Un lote que todavía se puede vender no sale «por vencimiento»: sale por retiro, y hay que decir por qué. */
   async function baja(l: LoteAlerta) {
-    if (!window.confirm(`¿Dar de baja ${l.saldo} unidades del lote ${l.numero} de ${l.articulo}?`)) return
+    const que = `${contar(l.saldo, 'unidad')} del lote ${l.numero} de ${l.articulo}`
+    let motivo = `Baja por vencimiento (${fechaDia(l.vencimiento)})`
+    if (l.bajaPorVencimiento) {
+      if (!window.confirm(`¿Dar de baja ${que}?`)) return
+    } else {
+      const escrito = window.prompt(`Vence el ${fechaDia(l.vencimiento)}: todavía no corresponde la baja por vencimiento. Para retirar igual ${que}, escribí el motivo (5 a 200 caracteres):`)?.trim()
+      if (!escrito) return
+      motivo = escrito
+    }
     try {
-      await llamarApi('POST', '/api/inventario/ajustes', { loteId: l.loteId, tipo: 'baja_vencimiento', cantidad: l.saldo, motivo: `Baja por vencimiento (${l.vencimiento})` })
+      await llamarApi('POST', '/api/inventario/ajustes', { loteId: l.loteId, tipo: l.bajaPorVencimiento ? 'baja_vencimiento' : 'baja_retiro', cantidad: l.saldo, motivo })
       onCambio(`Baja registrada del lote ${l.numero}`)
     } catch (e) { setError(e instanceof ErrorApiPos ? e.message : 'No se pudo registrar la baja.') }
   }
@@ -34,10 +45,10 @@ function Franja({ titulo, lotes, onCambio, soloFrio, tono }: { titulo: string; l
     <h2 className={styles.panelTitulo}>{titulo} <small>{visibles.length}</small></h2>
     {error && <p className={styles.logoError} role="alert">{error}</p>}
     {visibles.length === 0 ? <p className={styles.noProducts}>Sin lotes en esta franja.</p> : <div className={styles.tableWrap}><table className={styles.dataTable}><thead><tr><th>ARTÍCULO</th><th>LOTE</th><th>VENCE</th><th>DÍAS</th><th>SALDO</th><th>ESTADO</th><th></th></tr></thead>
-      <tbody>{visibles.map((l) => <tr key={l.loteId}><td><b>{l.articulo}</b><small>{l.sku}{l.esControlado ? ' · controlado' : ''}{l.requiereCadenaFrio ? ' · cadena de frío' : ''}</small></td><td>{l.numero}</td><td>{l.vencimiento}</td><td className={styles.numeric}>{l.dias}</td><td className={styles.numeric}>{l.saldo}</td><td>{l.estado}</td>
+      <tbody>{visibles.map((l) => <tr key={l.loteId}><td><b>{l.articulo}</b><small>{l.sku}{l.esControlado ? ' · controlado' : ''}{l.requiereCadenaFrio ? ' · cadena de frío' : ''}</small></td><td>{l.numero}</td><td>{fechaDia(l.vencimiento)}</td><td className={styles.numeric}>{l.dias}</td><td className={styles.numeric}>{l.saldo}</td><td>{l.motivoNoVendible ? <>{TEXTO_MOTIVO[l.motivoNoVendible]}<small>no se puede vender</small></> : 'disponible'}</td>
         <td className={styles.productRowActions}>
           {tiene('lotes.cambiar_estado') && l.estado === 'disponible' && <button type="button" className={styles.rowAction} onClick={() => void cuarentena(l)}>Cuarentena</button>}
-          {puedeBaja(l) && <button type="button" className={styles.rowAction} onClick={() => void baja(l)}>Baja por vencimiento</button>}
+          {puedeBaja(l) && <button type="button" className={styles.rowAction} onClick={() => void baja(l)}>{l.bajaPorVencimiento ? 'Baja por vencimiento' : 'Baja por retiro'}</button>}
         </td></tr>)}</tbody></table></div>}
   </section>
 }
@@ -62,6 +73,7 @@ export default function PosAlertasVencimiento({ onTotal }: { onTotal?: (n: numbe
       <label className={styles.checkLabel}><input type="checkbox" checked={soloFrio} onChange={(e) => setSoloFrio(e.target.checked)}/> Solo cadena de frío</label></div>
     {aviso && <p className={styles.moduleNotice} role="status">{aviso}</p>}
     {error && <p className={styles.logoError} role="alert">{error}</p>}
+    {!a && !error && <p className={styles.noProducts}>Cargando…</p>}
     {a && <>
       <Franja titulo="Vencidos con saldo" tono="panelPeligro" lotes={a.vencidos} onCambio={cambio} soloFrio={soloFrio}/>
       <Franja titulo={`Críticos (≤ ${a.umbrales[2]} días)`} tono="panelPeligro" lotes={a.criticos} onCambio={cambio} soloFrio={soloFrio}/>

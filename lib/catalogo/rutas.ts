@@ -1,6 +1,6 @@
 // Handlers de /api/articulos (SPEC 9).
 import { conPermiso } from '../auth/guardas.ts'
-import { cuerpo, idDeRuta, parametro, usuarioDe } from '../pos/http.ts'
+import { cuerpo, enteroDeFiltro, idDeRuta, marcaDeFiltro, parametro, usuarioDe } from '../pos/http.ts'
 import type { ConId } from '../pos/http.ts'
 import { ok } from '../pos/respuesta.ts'
 import { crearArticulo, editarArticulo, listarArticulos, obtenerArticulo } from './articulos.ts'
@@ -8,10 +8,9 @@ import type { ArticuloEntrada } from './esquemas.ts'
 import { alternativas, buscarArticulos } from './busqueda.ts'
 
 /** GET /api/articulos?q&pagina&inactivos=1 → Listado<ArticuloCatalogo> */
-export const listar = conPermiso('articulos.ver', async (req) => {
-    const pagina = Number(parametro(req, 'pagina') ?? '1') || 1
-    return Response.json(ok(await listarArticulos({ q: parametro(req, 'q') ?? '', pagina, incluirInactivos: parametro(req, 'inactivos') === '1' })))
-})
+export const listar = conPermiso('articulos.ver', async (req) =>
+    Response.json(ok(await listarArticulos({ q: parametro(req, 'q') ?? '', pagina: enteroDeFiltro(req, 'pagina') ?? 1, incluirInactivos: marcaDeFiltro(req, 'inactivos') })))
+)
 
 /** GET /api/articulos/buscar?q → { coincidencia, articulos } (≤30) */
 export const buscar = conPermiso('articulos.ver', async (req) => Response.json(ok(await buscarArticulos(parametro(req, 'q') ?? ''))))

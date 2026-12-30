@@ -4,6 +4,7 @@ import { useState, type FormEvent, type ReactNode } from 'react'
 import { ShieldCheck, X } from 'lucide-react'
 import { ErrorApiPos, llamarApi } from '@/lib/api-cliente'
 import type { AutorizacionCreada, ContextoAutorizacion, PermisoAutorizable } from '@/lib/auth/autorizaciones'
+import { useEscape } from './usar-escape'
 import styles from './pos-workspace.module.css'
 
 const TITULO: Record<PermisoAutorizable, string> = {
@@ -28,6 +29,7 @@ export default function PosAutorizacionDialog({ permiso, contexto, detalle, chil
   const [clave, setClave] = useState('')
   const [error, setError] = useState<string | null>(null)
   const [enviando, setEnviando] = useState(false)
+  useEscape(enviando ? null : onCancelar)
   async function enviar(e: FormEvent) {
     e.preventDefault()
     setEnviando(true)
@@ -45,7 +47,7 @@ export default function PosAutorizacionDialog({ permiso, contexto, detalle, chil
   }
   return <div className={styles.modalBackdrop} role="presentation">
     <form className={styles.paymentModal} role="dialog" aria-modal="true" aria-labelledby="autorizacion-titulo" onSubmit={(e) => void enviar(e)}>
-      <div className={styles.modalHeading}><div><span className={styles.eyebrow}>AUTORIZACIÓN DE SUPERVISOR</span><h2 id="autorizacion-titulo">{TITULO[permiso]}</h2></div><button type="button" onClick={onCancelar} aria-label="Cerrar"><X size={19}/></button></div>
+      <div className={styles.modalHeading}><div><span className={styles.eyebrow}>AUTORIZACIÓN DE SUPERVISOR</span><h2 id="autorizacion-titulo">{TITULO[permiso]}</h2></div><button type="button" onClick={onCancelar} disabled={enviando} aria-label="Cerrar"><X size={19}/></button></div>
       {detalle && <p className={styles.paymentNote}>{detalle}</p>}
       {children}
       <label className={styles.fieldLabel} htmlFor="aut-usuario">USUARIO DEL SUPERVISOR</label>

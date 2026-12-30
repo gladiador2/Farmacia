@@ -1,7 +1,7 @@
 // E2E-ACC-01..03 (SPEC 10.4): login, bloqueo por intentos, salir, expiración de la sesión y pantallas por permiso.
 // E2E-ACC-05 (fuera de la spec): la referencia a quien desarrolló el sistema (el 04 está en permisos-api.spec.ts).
 import type { Page } from '@playwright/test'
-import { agregar, consultarBase, entrar, expect, menu, test, usuario } from './utils.ts'
+import { agregar, consultarBase, entrar, expect, menu, test, usuario, vencerSesion } from './utils.ts'
 
 // El aviso del formulario (Next también tiene un role="alert" vacío: el anunciador de rutas).
 const aviso = (page: Page) => page.getByRole('alert').filter({ hasText: /\S/ })
@@ -41,19 +41,9 @@ test('E2E-ACC-01: sin sesión → /login; clave mal → mensaje; × N → bloque
 test('E2E-ACC-02: la sesión vence con la pantalla abierta → «Tu sesión terminó» y el carrito queda vacío', async ({ page }) => {
     const u = await entrar(page, 'cajero')
     await agregar(page, 'ibuprofeno', 'Ibuprofeno 400 mg', 'Comprimido')
-    await expect(page.getByText('1 líneas')).toBeVisible()
+    await expect(page.getByText('1 línea', { exact: true })).toBeVisible()
 
-    // Viajar en el tiempo: la sesión nació hace un día (venció la absoluta y la de inactividad).
-    const cambiadas = await consultarBase(
-        `UPDATE pos.sesiones s
-         SET creada_en = s.creada_en - interval '1 day', expira_en = s.expira_en - interval '1 day',
-             ultima_actividad_en = s.ultima_actividad_en - interval '1 day'
-         WHERE s.id = (SELECT x.id FROM pos.sesiones x WHERE x.usuario_id = $1 AND x.revocada_en IS NULL ORDER BY x.creada_en DESC LIMIT 1)
-         RETURNING s.id`,
-        [u.id]
-    )
-    expect(cambiadas).toHaveLength(1)
-
+    await vencerSesion(u)
     // La siguiente acción (buscar) recibe 401 y la interfaz lleva al login.
     await page.getByLabel('Buscar producto').fill('paracetamol')
     await expect(page).toHaveURL(/\/login\?motivo=expirada/)

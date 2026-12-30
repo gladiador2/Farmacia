@@ -30,12 +30,13 @@ test('E2E-LOTE-01: cambio de lote con autorización del regente', async ({ page 
     // Una clave mal del supervisor no termina la sesión del cajero ni vacía el carrito.
     await expect(aut).toBeVisible()
     await expect(page).not.toHaveURL(/\/login/)
-    await expect(page.getByText('1 líneas')).toBeVisible()
+    await expect(page.getByText('1 línea', { exact: true })).toBeVisible()
 
     await aut.getByLabel('CLAVE').fill(regente.clave)
     await aut.getByRole('button', { name: 'Autorizar' }).click()
     await expect(aut).toBeHidden()
     await expect(page.getByRole('status')).toContainText(`Cambio de lote autorizado por ${regente.nombre}`)
+    await expect(page.getByRole('status').locator('svg.lucide-check')).toBeVisible()
     await expect(lote).toHaveValue(String(art.lotes['LT-LARGO']))
     await expect(page.getByText(`Cambio de lote: ${MOTIVO}`)).toBeVisible()
 

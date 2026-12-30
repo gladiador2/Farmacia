@@ -67,7 +67,7 @@ test('E2E-FEFO-02: escanear el código del blíster agrega el blíster con su lo
     await buscador.fill('7840001000024')
     await buscador.press('Enter')
     await expect(buscador).toHaveValue('')
-    await expect(page.getByText('1 líneas')).toBeVisible()
+    await expect(page.getByText('1 línea', { exact: true })).toBeVisible()
     await expect(page.getByText(/^Blíster x 10 ·/)).toBeVisible()
     // PA-30 (15 comprimidos) alcanza para un blíster de 10 y es el que vence primero.
     const lote = selectorLote(page, NOMBRE)

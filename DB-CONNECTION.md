@@ -1,6 +1,6 @@
 # Conexión a la base de datos PostgreSQL
 
-NEXO POS usa **PostgreSQL** (base `farmacia`). Hay tres esquemas:
+Farmacia POS usa **PostgreSQL** (base `farmacia`). Hay tres esquemas:
 
 | Esquema | Qué guarda | Cómo se crea |
 |---|---|---|

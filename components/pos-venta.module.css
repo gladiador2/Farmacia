@@ -102,3 +102,52 @@ section.cobro {
         scroll-margin-bottom: 62px;
     }
 }
+
+/* Cobro con más de un medio: cada otro medio con su monto; el principal paga el resto. */
+.otroPago {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 7px;
+    margin-top: 7px;
+}
+
+.otroPago > select,
+.otroPago > input {
+    width: 100%;
+    height: 37px;
+    padding: 0 9px;
+    border: 1px solid var(--borde);
+    border-radius: var(--radio-chico);
+    background: var(--superficie);
+    color: var(--texto);
+    font-size: 11px;
+    font-variant-numeric: tabular-nums;
+}
+
+.cobroCuerpo button.agregarPago {
+    width: 100%;
+    justify-content: center;
+    margin-top: 7px;
+    font-size: 11px;
+}
+
+/* Un aviso que no es «salió bien»: el color y el icono lo dicen antes de leerlo. */
+div.avisoAtencion {
+    border: 1px solid var(--aviso-borde);
+    background: var(--aviso-suave);
+    color: var(--aviso);
+}
+
+div.avisoAtencion > svg,
+div.avisoAtencion > button {
+    color: inherit;
+}
+
+.recuperar {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 8px;
+    margin: 12px 0 0;
+}

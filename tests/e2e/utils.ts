@@ -37,10 +37,17 @@ function ipDePrueba(info: TestInfo, sufijo = ''): string {
     return `e2e-${info.testId}${sufijo}`.slice(0, 64)
 }
 
-export const test = base.extend({
+export const test = base.extend<{ politicaDeContenido: void }>({
     extraHTTPHeaders: async ({}, use, testInfo) => {
         await use({ 'x-forwarded-for': ipDePrueba(testInfo) })
     },
+    /** Ninguna pantalla puede chocar con la política de contenido (next.config.mjs): el navegador lo dice en la consola. */
+    politicaDeContenido: [async ({ context }, use) => {
+        const bloqueados: string[] = []
+        context.on('console', (m) => { if (m.text().includes('Content Security Policy')) bloqueados.push(m.text()) })
+        await use()
+        expect(bloqueados, 'la política de contenido bloqueó algo').toEqual([])
+    }, { auto: true }],
 })
 
 function urlBase(): string {
@@ -68,6 +75,19 @@ export async function entrar(page: Page, clave: ClaveE2E): Promise<UsuarioE2E> {
     await page.getByRole('button', { name: 'Ingresar' }).click()
     await expect(page).not.toHaveURL(/\/login/)
     return u
+}
+
+/** Viaja en el tiempo: la última sesión del usuario nació hace un día (venció la absoluta y la de inactividad). */
+export async function vencerSesion(u: UsuarioE2E): Promise<void> {
+    const cambiadas = await consultarBase(
+        `UPDATE pos.sesiones s
+         SET creada_en = s.creada_en - interval '1 day', expira_en = s.expira_en - interval '1 day',
+             ultima_actividad_en = s.ultima_actividad_en - interval '1 day'
+         WHERE s.id = (SELECT x.id FROM pos.sesiones x WHERE x.usuario_id = $1 AND x.revocada_en IS NULL ORDER BY x.creada_en DESC LIMIT 1)
+         RETURNING s.id`,
+        [u.id]
+    )
+    expect(cambiadas).toHaveLength(1)
 }
 
 /** Cliente de la API con su propia cookie (null: sin sesión). Cerrarlo con dispose() al terminar. */
@@ -238,6 +258,30 @@ export async function abrirCobro(page: Page, cliente?: { ci: string; nombre: str
         await d.getByLabel('Nombre o razón social').fill(cliente.nombre)
     }
     return d
+}
+
+/** Completa «Datos de la receta» (el paciente es siempre el mismo). */
+export async function cargarReceta(page: Page, numero: string): Promise<void> {
+    const r = page.getByRole('dialog', { name: 'Datos de la receta' })
+    await expect(r).toBeVisible()
+    await r.getByLabel('Número', { exact: true }).fill(numero)
+    await r.getByLabel('Prescriptor').fill('Dra. Ana Prueba')
+    await r.getByLabel(/^Registro/).fill('MP-4521')
+    await r.getByLabel(/^Paciente/).fill('Juan Paciente')
+    await r.getByLabel(/^Número de documento/).fill('1234567')
+    await r.getByRole('button', { name: 'Guardar receta' }).click()
+    await expect(r).toBeHidden()
+}
+
+/** Los pedidos a la ruta quedan esperando hasta llamar a lo que devuelve. */
+export async function demorar(page: Page, ruta: string | RegExp): Promise<() => void> {
+    let seguir = () => {}
+    const espera = new Promise<void>((ok) => { seguir = ok })
+    await page.route(ruta, async (r) => {
+        await espera
+        await r.continue()
+    })
+    return seguir
 }
 
 /** El próximo POST a la ruta llega al servidor y se guarda, pero su respuesta se pierde. */

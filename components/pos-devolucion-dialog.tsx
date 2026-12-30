@@ -2,10 +2,11 @@
 
 import { useState, type FormEvent } from 'react'
 import { RotateCcw, X } from 'lucide-react'
-import { money } from '@/lib/format'
+import { fechaDia, money } from '@/lib/format'
 import { llamarApi, respondio } from '@/lib/api-cliente'
 import { uuidNuevo } from '@/lib/pos/uuid'
 import type { DevolucionResumen, VentaDetalle } from '@/lib/pos-types'
+import { useEscape } from './usar-escape'
 import estilos from './pos-devolucion-dialog.module.css'
 import styles from './pos-workspace.module.css'
 
@@ -34,6 +35,7 @@ export default function PosDevolucionDialog({ venta, onHecha, onCancelar }: {
   // Una clave por ventana: si se pierde la respuesta y se vuelve a registrar, el servidor la reconoce y no devuelve otra vez.
   const [idempotencia] = useState(uuidNuevo)
   const [enviando, setEnviando] = useState(false)
+  useEscape(enviando ? null : onCancelar)
   const [error, setError] = useState<string | null>(null)
 
   const elegidos = disponibles.filter((i) => (cantidades[i.id] ?? 0) > 0)
@@ -79,7 +81,7 @@ export default function PosDevolucionDialog({ venta, onHecha, onCancelar }: {
           const maximo = i.cantidad - i.devuelto
           return <tr key={i.id}>
             <td><b>{i.descripcion}</b><small>{i.presentacionNombre}</small></td>
-            <td>{i.numeroLote}{i.vencimiento ? <small>vto. {i.vencimiento}</small> : null}</td>
+            <td>{i.numeroLote}{i.vencimiento ? <small>vto. {fechaDia(i.vencimiento)}</small> : null}</td>
             <td className={styles.numeric}>{i.cantidad}</td>
             <td className={styles.numeric}>{i.devuelto}</td>
             <td className={styles.numeric}><input type="number" min={0} max={maximo} value={cantidades[i.id] ?? 0} onChange={(e) => fijar(i.id, Number(e.target.value), maximo)} aria-label={`Cantidad a devolver de ${i.descripcion}`}/></td>

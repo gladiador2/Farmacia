@@ -14,7 +14,7 @@ test('E2E-CONC-01: la última unidad la vende uno solo', async ({ page, browser 
         const paginas = [page, otra]
         for (const p of paginas) {
             await agregar(p, NOMBRE, NOMBRE, 'Unidad')
-            await expect(p.getByText('1 líneas')).toBeVisible()
+            await expect(p.getByText('1 línea', { exact: true })).toBeVisible()
         }
         const cobros = []
         for (const p of paginas) cobros.push(await abrirCobro(p))

@@ -2,15 +2,17 @@
 
 import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from 'react'
 import { Ban, ChevronLeft, ChevronRight, Eye, FileText, Printer, RefreshCw, RotateCcw, Search, X } from 'lucide-react'
-import { money } from '@/lib/format'
+import { contar, fechaDia, fechaHora, money } from '@/lib/format'
 import { ErrorApiPos, llamarApi } from '@/lib/api-cliente'
 import type { ConfigTicket } from '@/lib/comprobantes/plantillas'
+import { NOMBRE_PAGO } from '@/lib/comprobantes/ticket'
 import type { Renglon } from '@/lib/comprobantes/ticket'
 import type { AccionVenta, DevolucionResumen, DocumentoVenta, EstadoVenta, VentaDetalle, VentaResumen } from '@/lib/pos-types'
 import type { ListadoVentas } from '@/lib/ventas/consultas'
 import PosDevolucionDialog from './pos-devolucion-dialog'
 import { useSesion } from './pos-sesion-provider'
 import PosTicketPreview from './pos-ticket-preview'
+import { useEscape } from './usar-escape'
 import styles from './pos-workspace.module.css'
 
 const ESTADOS: { valor: EstadoVenta | ''; texto: string }[] = [
@@ -18,8 +20,6 @@ const ESTADOS: { valor: EstadoVenta | ''; texto: string }[] = [
 ]
 const TEXTO_ESTADO: Record<EstadoVenta, string> = { confirmada: 'Confirmada', anulacion_pendiente: 'Anulación pendiente', anulada: 'Anulada' }
 const TEXTO_DEVOLUCION: Record<DevolucionResumen['estado'], string> = { borrador: 'En curso', confirmada: 'Confirmada', fallida: 'Fallida' }
-
-const fechaHora = (iso: string) => new Intl.DateTimeFormat('es-PY', { dateStyle: 'short', timeStyle: 'short', timeZone: 'America/Asuncion' }).format(new Date(iso))
 
 /** Estado de la factura con el mapa de PLAN 8.3: aprobado, en proceso, rechazado o anulado. */
 function claseDocumento(d: DocumentoVenta): string {
@@ -51,6 +51,7 @@ function AnularDialog({ venta, onHecha, onCancelar }: { venta: VentaDetalle; onH
   const [motivo, setMotivo] = useState('')
   const [enviando, setEnviando] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  useEscape(enviando ? null : onCancelar)
   async function enviar(e: FormEvent) {
     e.preventDefault()
     if (motivo.trim().length < 5) return setError('El motivo debe tener al menos 5 caracteres')
@@ -84,6 +85,7 @@ function AnularDialog({ venta, onHecha, onCancelar }: { venta: VentaDetalle; onH
 function TicketModal({ ventaId, onCerrar }: { ventaId: number; onCerrar: () => void }) {
   const [ticket, setTicket] = useState<{ renglones: Renglon[]; config: ConfigTicket } | null>(null)
   const [error, setError] = useState<string | null>(null)
+  useEscape(onCerrar)
   useEffect(() => {
     llamarApi<{ renglones: Renglon[]; config: ConfigTicket }>('GET', `/api/ventas/${ventaId}/ticket`).then(setTicket).catch((e: unknown) => setError(e instanceof ErrorApiPos ? e.message : 'No se pudo armar el ticket.'))
   }, [ventaId])
@@ -104,6 +106,7 @@ function DetalleVenta({ id, onCerrar, onCambio }: { id: number; onCerrar: () => 
   const [aviso, setAviso] = useState<string | null>(null)
   const [dialogo, setDialogo] = useState<'anular' | 'devolver' | 'ticket' | null>(null)
   const [reintentando, setReintentando] = useState<number | null>(null)
+  useEscape(onCerrar)
 
   const cargar = useCallback(() => {
     setError(null)
@@ -153,7 +156,7 @@ function DetalleVenta({ id, onCerrar, onCambio }: { id: number; onCerrar: () => 
               {i.motivoCambioLote && <small>Cambio de lote (sugerido {i.loteSugeridoNumero ?? '—'}): {i.motivoCambioLote}{i.autorizadoCambioLotePor ? ` · autorizó ${i.autorizadoCambioLotePor}` : ''}</small>}
               {i.autorizadoDispensaPor && <small>Dispensa autorizada por {i.autorizadoDispensaPor}</small>}
             </td>
-            <td>{i.numeroLote}{i.vencimiento ? <small>vto. {i.vencimiento}</small> : null}</td>
+            <td>{i.numeroLote}{i.vencimiento ? <small>vto. {fechaDia(i.vencimiento)}</small> : null}</td>
             <td className={styles.numeric}>{i.cantidad}</td>
             <td className={styles.numeric}>{i.devuelto || ''}</td>
             <td className={styles.numeric}>{money(i.precioUnitario)}{i.descuento > 0 ? <small>− {money(i.descuento)} c/u{i.descuentoLista > 0 ? ' (lista)' : ''}</small> : null}</td>
@@ -166,7 +169,7 @@ function DetalleVenta({ id, onCerrar, onCambio }: { id: number; onCerrar: () => 
           {venta.iva5 > 0 && <div><span>IVA 5% <small>incluido</small></span><b>Gs. {money(venta.iva5)}</b></div>}
           {venta.iva10 > 0 && <div><span>IVA 10% <small>incluido</small></span><b>Gs. {money(venta.iva10)}</b></div>}
           {venta.exenta > 0 && <div><span>Exentas</span><b>Gs. {money(venta.exenta)}</b></div>}
-          {venta.pagos.map((p, n) => <div key={n}><span>{p.descripcion ?? p.tipo}{p.vuelto ? <small> · vuelto Gs. {money(p.vuelto)}</small> : null}</span><b>Gs. {money(p.monto)}</b></div>)}
+          {venta.pagos.map((p, n) => <div key={n}><span>{NOMBRE_PAGO[p.tipo] ?? p.tipo}{p.descripcion ? ` · ${p.descripcion}` : ''}{p.vuelto ? <small> · vuelto Gs. {money(p.vuelto)}</small> : null}</span><b>Gs. {money(p.monto)}</b></div>)}
           <div className={styles.grandTotal}><span>Total</span><b><small>Gs.</small> {money(venta.total)}</b></div>
         </div>
 
@@ -263,7 +266,7 @@ export default function PosVentasHistorial() {
         <thead><tr><th>VENTA</th><th>FECHA</th><th>CLIENTE</th><th>CAJERO</th><th className={styles.numeric}>TOTAL</th><th>FACTURA</th><th>ESTADO</th><th></th></tr></thead>
         <tbody>
           {ventas.map((v) => <tr key={v.id}>
-            <td><b>N° {v.id}</b><small>{v.cantidadItems} {v.cantidadItems === 1 ? 'línea' : 'líneas'}</small></td>
+            <td><b>N° {v.id}</b><small>{contar(v.cantidadItems, 'producto')}</small></td>
             <td>{fechaHora(v.fecha)}</td>
             <td>{v.cliente ?? <small>Sin nombre</small>}</td>
             <td>{v.usuario}</td>
@@ -272,11 +275,11 @@ export default function PosVentasHistorial() {
             <td><EstadoVentaChip estado={v.estado}/></td>
             <td><button className={styles.rowAction} onClick={() => setAbierta(v.id)} aria-label={`Ver la venta ${v.id}`} title="Ver detalle"><Eye size={16}/></button></td>
           </tr>)}
-          {!cargando && ventas.length === 0 && <tr><td colSpan={8} className={styles.noProducts}>No hay ventas con estos filtros.</td></tr>}
+          {!cargando && listado?.items.length === 0 && <tr><td colSpan={8} className={styles.noProducts}>No hay ventas con estos filtros.</td></tr>}
         </tbody>
       </table></div>
       <div className={styles.formActions}>
-        <span>{cargando ? 'Cargando…' : `${listado?.total ?? 0} ventas · página ${pagina} de ${paginas}`}</span>
+        <span>{cargando ? 'Cargando…' : listado && `${contar(listado.total, 'venta')} · página ${pagina} de ${paginas}`}</span>
         <button type="button" className={styles.secondaryButton} disabled={pagina <= 1} onClick={() => setPagina((p) => p - 1)} aria-label="Página anterior"><ChevronLeft size={15}/></button>
         <button type="button" className={styles.secondaryButton} disabled={pagina >= paginas} onClick={() => setPagina((p) => p + 1)} aria-label="Página siguiente"><ChevronRight size={15}/></button>
       </div>

@@ -31,6 +31,11 @@ export function motivoNoVendible(lote: LoteFefo, ctx: ContextoFefo): MotivoNoVen
     return null
 }
 
+/** Un lote sale «por vencimiento» cuando la fecha ya no deja venderlo: venció o entró en el plazo de bloqueo previo. */
+export function bajaPorVencimiento(vencimiento: string | null, ctx: ContextoFefo): boolean {
+    return vencimiento !== null && diasHasta(vencimiento, ctx.hoy) < ctx.diasBloqueo
+}
+
 function compararFefo(a: LoteFefo, b: LoteFefo): number {
     if (a.vencimiento !== b.vencimiento) {
         if (a.vencimiento === null) return 1

@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import { ErrorApiPos, llamarApi } from '@/lib/api-cliente'
 import { PERMISOS, type Permiso } from '@/lib/auth/catalogo-permisos'
 import type { RolListado, UsuarioListado } from '@/lib/auth/usuarios'
+import { contar } from '@/lib/format'
 import { useSesion } from './pos-sesion-provider'
 import styles from './pos-workspace.module.css'
 
@@ -88,7 +89,7 @@ function EditorRol({ rol, onCambio }: { rol: RolListado; onCambio: (aviso: strin
     }
   }
   return <details className={styles.moduleCard}>
-    <summary><b>{rol.nombre}</b> <small>{rol.usuarios} usuario(s){rol.esSistema ? ' · de fábrica' : ''}</small></summary>
+    <summary><b>{rol.nombre}</b> <small>{contar(rol.usuarios, 'usuario')}{rol.esSistema ? ' · de fábrica' : ''}</small></summary>
     {error && <p className={styles.logoError} role="alert">{error}</p>}
     <div className={styles.moduleFeatures}>{(Object.keys(PERMISOS) as Permiso[]).map((p) => <label key={p} className={styles.switchLabel}>
       <input type="checkbox" checked={rol.permisos.includes(p)} disabled={!editable} onChange={() => void alternar(p)} /> {PERMISOS[p]}
@@ -98,7 +99,7 @@ function EditorRol({ rol, onCambio }: { rol: RolListado; onCambio: (aviso: strin
 
 export default function PosUsuarios() {
   const { usuario } = useSesion()
-  const [usuarios, setUsuarios] = useState<UsuarioListado[]>([])
+  const [usuarios, setUsuarios] = useState<UsuarioListado[] | null>(null)
   const [roles, setRoles] = useState<RolListado[]>([])
   const [aviso, setAviso] = useState('')
   const [error, setError] = useState<string | null>(null)
@@ -129,10 +130,10 @@ export default function PosUsuarios() {
       <UsuarioNuevo roles={roles} onCreado={cambio} />
     </div>
     <div className={styles.tablePanel}>
-      <div className={styles.tableToolbar}><b>Usuarios</b><small>{usuarios.length} en total</small></div>
+      <div className={styles.tableToolbar}><b>Usuarios</b><small>{usuarios ? `${usuarios.length} en total` : !error && 'Cargando…'}</small></div>
       <div className={styles.tableWrap}><table className={styles.dataTable}>
         <thead><tr><th>Usuario</th><th>Rol</th><th>Estado</th><th>Acciones</th></tr></thead>
-        <tbody>{usuarios.map((u) => <FilaUsuario key={u.id} u={u} roles={roles} propio={u.id === usuario.id} onCambio={cambio} />)}</tbody>
+        <tbody>{usuarios?.map((u) => <FilaUsuario key={u.id} u={u} roles={roles} propio={u.id === usuario.id} onCambio={cambio} />)}</tbody>
       </table></div>
     </div>
     <div className={styles.subTitulo}><b>Roles y permisos</b><small>Un permiso de más abre pantallas enteras: revisalo con calma.</small></div>

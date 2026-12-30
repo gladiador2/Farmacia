@@ -1,8 +1,6 @@
 import { z } from 'zod'
+import { CONDICIONES_CONTROLADAS, CONDICIONES_VENTA } from '../farmacia/condiciones.ts'
 import { CODIGO_BARRAS } from './codigo-barras.ts'
-
-export const CONDICIONES_VENTA = ['venta_libre', 'bajo_receta', 'receta_archivada', 'controlado_psicotropico', 'controlado_estupefaciente'] as const
-export const CONDICIONES_CONTROLADAS: readonly string[] = ['controlado_psicotropico', 'controlado_estupefaciente']
 
 const textoOpcional = (max: number) =>
     z.string().trim().max(max).nullish().transform((v) => (v === undefined || v === null || v === '' ? null : v))

@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from 'react'
 import { ErrorApiPos, llamarApi } from '@/lib/api-cliente'
+import { contar, fechaDe, fechaDia } from '@/lib/format'
 import {
   activarCertificado, textoFaltante, cambiarAjusteEmision, cambiarAjusteSifen, cambiarCscTimbrado, cambiarEmisor, cargarCertificado, catalogoSifen,
   crearEstablecimiento, crearNumeracion, crearPunto, crearTimbrado, editarNumeracion, editarTimbrado, ErrorSifen, huecosNumeracion,
@@ -90,7 +91,8 @@ function General({ config, hacer }: { config: ConfiguracionCompleta; hacer: Hace
   const [modoEnvio, setModoEnvio] = useState(config.sifen.modoEnvio)
   const [emision, setEmision] = useState<AjusteEmisionSifen>(config.emision)
   const [emitirFactura, setEmitirFactura] = useState<boolean | null>(null)
-  const [salud, setSalud] = useState<SaludSistema | null>(null)
+  /** undefined: todavía no contestó; null: no se pudo saber. */
+  const [salud, setSalud] = useState<SaludSistema | null | undefined>(undefined)
   const [semaforo, setSemaforo] = useState<SemaforoSifen | null>(null)
   useEffect(() => {
     llamarApi<Record<string, unknown>>('GET', '/api/ajustes').then((a) => setEmitirFactura(a['ventas.emitirFactura'] !== false)).catch(() => setEmitirFactura(null))
@@ -132,10 +134,10 @@ function General({ config, hacer }: { config: ConfiguracionCompleta; hacer: Hace
     <Seccion titulo="Salud del sistema">
       {salud ? <ul className={styles.moduleFeatures}>
         <li>Estado: <b>{salud.estado}</b>{salud.simulado ? ' (simulado)' : ''}</li>
-        <li>Cola: {salud.cola.trabajadores} trabajadores · {salud.cola.pendientes} pendientes · {salud.cola.enError} con error</li>
-        <li>Certificado: {salud.certificado.configurado ? `${salud.certificado.diasRestantes ?? '?'} días de vigencia` : 'sin cargar'}</li>
+        <li>Cola: {contar(salud.cola.trabajadores, 'trabajador')} · {contar(salud.cola.pendientes, 'pendiente')} · {salud.cola.enError} con error</li>
+        <li>Certificado: {!salud.certificado.configurado ? 'sin cargar' : salud.certificado.diasRestantes === null ? 'cargado' : `${contar(salud.certificado.diasRestantes, 'día')} de vigencia`}</li>
         {salud.advertencias.map((a) => <li key={a}>{a}</li>)}
-      </ul> : <p>No disponible.</p>}
+      </ul> : <p>{salud === undefined ? 'Cargando…' : 'No disponible.'}</p>}
       {semaforo && <ul className={styles.moduleFeatures}>{semaforo.servicios.map((s) => <li key={s.nombre}>{s.nombre}: <b>{s.estado}</b>{s.tiempoPromedioMs !== null ? ` · ${s.tiempoPromedioMs} ms` : ''}</li>)}</ul>}
     </Seccion>
   </>
@@ -198,7 +200,7 @@ function Timbrados({ config, hacer }: { config: ConfiguracionCompleta; hacer: Ha
     <Seccion titulo="Timbrados">
       {config.sifen.ambiente === 'test' && config.timbradoPruebas.numero && <p className={styles.personalizeHint}>En pruebas, el timbrado es el RUC sin DV: <b>{config.timbradoPruebas.numero}</b>; el CSC genérico ({config.timbradoPruebas.idCsc}) no hace falta cargarlo.</p>}
       <div className={styles.tableWrap}><table className={styles.dataTable}><thead><tr><th>NÚMERO</th><th>AMBIENTE</th><th>VIGENCIA</th><th>CSC</th><th></th></tr></thead>
-        <tbody>{config.timbrados.map((x) => <tr key={x.id}><td><b>{x.numero}</b>{x.observacion && <small>{x.observacion}</small>}</td><td>{x.ambiente}</td><td>{x.fechaInicio} → {x.fechaFin ?? 'sin fin'}{x.activo ? '' : ' (inactivo)'}</td>
+        <tbody>{config.timbrados.map((x) => <tr key={x.id}><td><b>{x.numero}</b>{x.observacion && <small>{x.observacion}</small>}</td><td>{x.ambiente}</td><td>{fechaDia(x.fechaInicio)} → {x.fechaFin ? fechaDia(x.fechaFin) : 'sin fin'}{x.activo ? '' : ' (inactivo)'}</td>
           <td>{x.cscConfigurado ? `id ${x.idCsc}` : 'sin CSC'}{x.ambiente === 'prod' && <span> <input aria-label="Id CSC" size={4} value={csc[x.id]?.idCsc ?? ''} onChange={(e) => setCsc({ ...csc, [x.id]: { idCsc: e.target.value, csc: csc[x.id]?.csc ?? '' } })} placeholder="0001"/><input aria-label="CSC" type="password" size={12} value={csc[x.id]?.csc ?? ''} onChange={(e) => setCsc({ ...csc, [x.id]: { idCsc: csc[x.id]?.idCsc ?? '', csc: e.target.value } })} placeholder="CSC"/><button type="button" className={styles.rowAction} onClick={() => { const v = csc[x.id]; if (v) void hacer(() => cambiarCscTimbrado(x.id, v), 'CSC guardado').then((ok) => { if (ok) setCsc({ ...csc, [x.id]: { idCsc: '', csc: '' } }) }) }}>Guardar CSC</button></span>}</td>
           <td><button type="button" className={styles.rowAction} onClick={() => void hacer(() => editarTimbrado(x.id, { fechaInicio: x.fechaInicio, fechaFin: x.fechaFin, activo: !x.activo, observacion: x.observacion }), x.activo ? 'Timbrado desactivado' : 'Timbrado activado')}>{x.activo ? 'Desactivar' : 'Activar'}</button></td></tr>)}</tbody></table></div>
       <form className={styles.formGrid} onSubmit={(e) => { e.preventDefault(); void hacer(() => crearTimbrado({ numero: t.numero, fechaInicio: t.fechaInicio, fechaFin: t.fechaFin || null, ambiente: t.ambiente, observacion: t.observacion || null }), 'Timbrado creado') }}>
@@ -237,7 +239,7 @@ function Certificado({ config, hacer }: { config: ConfiguracionCompleta; hacer: 
     <Seccion titulo="Certificados de firma">
       <div className={styles.tableWrap}><table className={styles.dataTable}><thead><tr><th>ARCHIVO</th><th>TITULAR</th><th>VIGENCIA</th><th>ESTADO</th><th></th></tr></thead>
         <tbody>{config.certificados.map((c) => <tr key={c.id}><td><b>{c.nombreArchivo}</b><small>{c.numeroSerie ?? ''}</small></td><td>{c.titular ?? '—'}<small>{c.rucTitular ?? ''}{c.coincideConEmisor === false ? ' · NO coincide con el emisor' : ''}</small></td>
-          <td>{c.validoDesde.slice(0, 10)} → {c.validoHasta.slice(0, 10)}<small>{c.diasRestantes} días</small></td><td>{c.activo ? <b>activo</b> : 'inactivo'}</td>
+          <td>{fechaDe(c.validoDesde)} → {fechaDe(c.validoHasta)}<small>{contar(c.diasRestantes, 'día')}</small></td><td>{c.activo ? <b>activo</b> : 'inactivo'}</td>
           <td>{!c.activo && <button type="button" className={styles.rowAction} onClick={() => void hacer(() => activarCertificado(c.id), 'Certificado activado')}>Activar</button>}</td></tr>)}</tbody></table>
         {config.certificados.length === 0 && <p className={styles.noProducts}>No hay certificados cargados.</p>}</div>
       <form className={styles.formGrid} onSubmit={(e) => {

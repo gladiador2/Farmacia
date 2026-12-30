@@ -8,8 +8,12 @@ import { esDia } from '../pos/fechas.ts'
 import { registrarBitacora } from '../pos/bitacora.ts'
 import { bloquearClave, hashDePedido } from '../pos/idempotencia.ts'
 import type { Permiso } from '../auth/catalogo-permisos.ts'
+import { escaparLike, normalizar } from '../catalogo/busqueda.ts'
+import { bajaPorVencimiento } from '../farmacia/fefo.ts'
+import { fechaDia } from '../format.ts'
 import { AVISOS_INGRESO, avisosDelIngreso } from './avisos-ingreso.ts'
 import type { LoteQueEntra } from './avisos-ingreso.ts'
+import { contextoLotes } from './lotes.ts'
 
 export type TipoMovimiento =
     | 'apertura' | 'ingreso_compra' | 'venta' | 'anulacion_venta' | 'devolucion_venta'
@@ -179,7 +183,7 @@ export async function ingresarMercaderia(datos: IngresoEntrada, usuarioId: numbe
                     )
                     if (existente) {
                         if (existente.vencimiento !== item.vencimiento) {
-                            throw new ErrorPos('VALIDACION', `Ítem ${i + 1}: el lote ${item.lote} ya existe con vencimiento ${existente.vencimiento ?? 'sin fecha'}`)
+                            throw new ErrorPos('VALIDACION', `Ítem ${i + 1}: el lote ${item.lote} ya existe ${existente.vencimiento ? `con vencimiento ${fechaDia(existente.vencimiento)}` : 'sin vencimiento'}`)
                         }
                         loteId = existente.id
                     } else {
@@ -221,14 +225,22 @@ export const esquemaAjuste = z.object({
 })
 export type AjusteEntrada = z.input<typeof esquemaAjuste>
 
+/** El tipo de baja queda en el kardex y en el libro de controlados: «por vencimiento» tiene que ser cierto. */
+async function exigirVencido(c: Ejecutor, lote: { numero: string; vencimiento: string | null }): Promise<void> {
+    if (bajaPorVencimiento(lote.vencimiento, await contextoLotes(c))) return
+    const fecha = lote.vencimiento ? `vence el ${fechaDia(lote.vencimiento)}` : 'no tiene vencimiento'
+    throw new ErrorPos('ESTADO_NO_PERMITE', `El lote ${lote.numero} ${fecha}: si tiene que salir igual, use una baja por retiro`)
+}
+
 /** Ajuste o baja de un lote (unidades base). Un controlado exige además farmacia.controlados.ajustar. */
 export async function ajustar(datos: AjusteEntrada, usuarioId: number, permisos: ReadonlySet<Permiso>): Promise<{ movimientoId: number }> {
     const d = validar(esquemaAjuste, datos)
     if (!permisos.has('stock.ajustar')) throw new ErrorPos('SIN_PERMISO', 'No tiene permiso para ajustar el stock')
     try {
         return await enTransaccion(async (c) => {
-            const [lote] = await consultar<{ articulo_id: number; es_controlado: boolean }>(
-                'SELECT l.articulo_id, a.es_controlado FROM pos.lotes l JOIN pos.articulos a ON a.id = l.articulo_id WHERE l.id = $1',
+            const [lote] = await consultar<{ articulo_id: number; numero: string; vencimiento: string | null; es_controlado: boolean }>(
+                `SELECT l.articulo_id, l.numero, to_char(l.vencimiento, 'YYYY-MM-DD') AS vencimiento, a.es_controlado
+                 FROM pos.lotes l JOIN pos.articulos a ON a.id = l.articulo_id WHERE l.id = $1`,
                 [d.loteId],
                 c
             )
@@ -236,6 +248,7 @@ export async function ajustar(datos: AjusteEntrada, usuarioId: number, permisos:
             if (lote.es_controlado && !permisos.has('farmacia.controlados.ajustar')) {
                 throw new ErrorPos('SIN_PERMISO', 'Ajustar un medicamento controlado exige el permiso farmacia.controlados.ajustar')
             }
+            if (d.tipo === 'baja_vencimiento') await exigirVencido(c, lote)
             await bloquearArticulosYLotes(c, [lote.articulo_id], [d.loteId])
             const signo = d.tipo === 'ajuste_positivo' ? 1 : -1
             const movimientoId = await registrarMovimiento(c, d.tipo, d.loteId, signo * d.cantidad, usuarioId, { motivo: d.motivo, libro: { observacion: d.motivo } })
@@ -285,10 +298,19 @@ export interface MovimientoKardex {
     motivo: string | null
 }
 
-export async function listarMovimientos(
-    filtro: { articuloId?: number; loteId?: number; desde?: string; hasta?: string; limite?: number } = {},
-    ejecutor: Ejecutor = pool
-): Promise<MovimientoKardex[]> {
+export interface FiltroKardex {
+    /** Nombre, principio activo, laboratorio, código interno o lote (una parte alcanza), o el código de barras entero. */
+    q?: string
+    articuloId?: number
+    loteId?: number
+    desde?: string
+    hasta?: string
+    limite?: number
+}
+
+/** Los últimos movimientos primero. Trae también los de artículos dados de baja: el kardex es la historia del stock. */
+export async function listarMovimientos(filtro: FiltroKardex = {}, ejecutor: Ejecutor = pool): Promise<MovimientoKardex[]> {
+    const q = filtro.q?.trim().slice(0, 60) || null
     const filas = await consultar<{
         id: number; fecha: Date; tipo: TipoMovimiento; articulo_id: number; articulo: string; lote_id: number; lote: string; vencimiento: string | null
         cantidad: number; saldo_lote: number; saldo_articulo: number; costo_unitario: string; venta_id: number | null; devolucion_id: number | null
@@ -304,8 +326,18 @@ export async function listarMovimientos(
          WHERE ($1::int IS NULL OR m.articulo_id = $1) AND ($2::int IS NULL OR m.lote_id = $2)
            AND ($3::date IS NULL OR m.fecha >= ($3::date::timestamp AT TIME ZONE 'America/Asuncion'))
            AND ($4::date IS NULL OR m.fecha < (($4::date + 1)::timestamp AT TIME ZONE 'America/Asuncion'))
+           AND ($6::text IS NULL OR m.lote_id IN (
+               SELECT lb.id FROM pos.lotes lb JOIN pos.articulos ab ON ab.id = lb.articulo_id
+               WHERE pos.normalizar(concat_ws(' ', ab.nombre_comercial, ab.laboratorio, ab.sku, CASE WHEN NOT lb.es_generico THEN lb.numero END)) LIKE '%' || $6 || '%' ESCAPE '\\'
+                  OR EXISTS (SELECT 1 FROM pos.articulo_principios ap JOIN pos.principios_activos pa ON pa.id = ap.principio_id
+                             WHERE ap.articulo_id = ab.id AND pa.nombre_normalizado LIKE '%' || $6 || '%' ESCAPE '\\')
+                  OR EXISTS (SELECT 1 FROM pos.codigos_barra cb JOIN pos.presentaciones p ON p.id = cb.presentacion_id
+                             WHERE p.articulo_id = ab.id AND cb.codigo = $7)))
          ORDER BY m.id DESC LIMIT $5`,
-        [filtro.articuloId ?? null, filtro.loteId ?? null, filtro.desde ?? null, filtro.hasta ?? null, Math.min(1000, filtro.limite ?? 200)],
+        [
+            filtro.articuloId ?? null, filtro.loteId ?? null, filtro.desde ?? null, filtro.hasta ?? null, Math.min(1000, filtro.limite ?? 200),
+            q && escaparLike(normalizar(q)), q,
+        ],
         ejecutor
     )
     return filas.map((f) => ({

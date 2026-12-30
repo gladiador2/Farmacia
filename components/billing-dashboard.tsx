@@ -1,50 +1,13 @@
 'use client'
 
-import { useEffect, useState, type FormEvent } from 'react'
-import { Activity, ArrowDownRight, ArrowUpRight, Bot, CheckCircle2, Clock3, Database, FileCheck2, FileWarning, LockKeyhole, Send, ShieldCheck, Sparkles, XCircle } from 'lucide-react'
-import { money } from '@/lib/format'
+import { useEffect, useState } from 'react'
+import { Activity, ArrowDownRight, CheckCircle2, Clock3, FileCheck2, FileWarning, ShieldCheck, Sparkles, XCircle } from 'lucide-react'
+import { fechaDe, money } from '@/lib/format'
 import { listarDocumentos, urlKude } from '@/lib/sifen-api'
 import type { DocumentoResumen, EstadoDocumento } from '@/lib/sifen-api'
 import styles from './billing-dashboard.module.css'
 
 const MUESTRA = 100
-
-const suggestions = [
-  '¿Cuántos comprobantes están pendientes?',
-  '¿Cuál fue el total facturado?',
-  '¿Qué productos tienen stock bajo?',
-]
-
-export function SqlCoderPanel() {
-  const [question, setQuestion] = useState('')
-  const [notice, setNotice] = useState('')
-
-  const submitQuestion = (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault()
-    if (!question.trim()) return
-    setNotice('Consulta guardada en el campo. SQLCoder y la base de datos todavía no están conectados; no se ejecutó ninguna consulta.')
-  }
-
-  return <section className={styles.aiPanel} aria-labelledby="sqlcoder-title">
-    <div className={styles.aiHeading}>
-      <div className={styles.aiIcon}><Bot size={20}/></div>
-      <div><span className={styles.kicker}>ASISTENTE DE DATOS</span><h2 id="sqlcoder-title">Consulta con SQLCoder</h2></div>
-      <span className={styles.pendingBadge}><span/>Preparación</span>
-    </div>
-    <p className={styles.aiIntro}>Prepara preguntas en lenguaje natural sobre ventas, comprobantes e inventario. La integración todavía no está conectada.</p>
-    <div className={styles.suggestions} aria-label="Consultas sugeridas">
-      {suggestions.map(item => <button key={item} onClick={() => { setQuestion(item); setNotice('') }}>{item}</button>)}
-    </div>
-    <form className={styles.askForm} onSubmit={submitQuestion}>
-      <label className="sr-only" htmlFor="sqlcoder-question">Escribe una consulta sobre tus datos</label>
-      <input id="sqlcoder-question" value={question} onChange={event => setQuestion(event.target.value)} placeholder="Pregunta sobre tus datos…" maxLength={300}/>
-      <button type="submit" disabled={!question.trim()}>Preparar consulta</button>
-    </form>
-    {notice && <p className={styles.queryNotice} role="status">{notice}</p>}
-    <div className={styles.safetyNote}><LockKeyhole size={15}/><span>Diseño previsto: solo lectura, vistas permitidas y límites de filas. No se ejecutará SQL arbitrario.</span></div>
-    <div className={styles.integrationStrip}><Database size={15}/><span>Próximo paso de integración</span><b>Modelo SQLCoder + conexión de datos</b></div>
-  </section>
-}
 
 type Grupo = 'approved' | 'contingency' | 'rejected' | 'annulled'
 
@@ -57,20 +20,14 @@ function grupoDe(estado: EstadoDocumento): Grupo {
 }
 
 const ICONO_GRUPO = { approved: CheckCircle2, contingency: Clock3, rejected: FileWarning, annulled: XCircle }
-const dia = (iso: string) => new Intl.DateTimeFormat('es-PY', { day: '2-digit', month: 'short', timeZone: 'America/Asuncion' }).format(new Date(iso))
+/** El día para la etiqueta de una barra: 29/12. */
+const diaCorto = (iso: string) => fechaDe(iso).slice(0, 5)
 
 function InvoiceRow({ document }: { document: DocumentoResumen }) {
   const grupo = grupoDe(document.estado)
   const Icon = ICONO_GRUPO[grupo]
   const receptor = document.receptorTipo === 'innominado' ? 'Sin nombre' : document.receptorDocumento ?? ''
-  return <tr><td><b>{document.tipoDocumento === 1 ? '' : `${document.tipoDocumentoNombre} · `}{document.numero}</b><small>CDC {document.cdc}</small></td><td>{document.receptorNombre}<small>{receptor}</small></td><td>{dia(document.fechaEmision)}</td><td className={styles.numeric}>Gs. {money(document.total)}</td><td><span className={`${styles.stateBadge} ${styles[grupo]}`}><Icon size={13}/>{document.estadoEtiqueta}</span></td><td><a href={urlKude(document.id, 'Ticket')} target="_blank" rel="noreferrer" aria-label={`KuDE de ${document.numero}`}><FileCheck2 size={15}/></a></td></tr>
-}
-
-export function SqlCoderView() {
-  return <div className={styles.dashboard}>
-    <header className={styles.pageHeader}><div><span className={styles.kicker}>ASISTENTE DE DATOS</span><h1>Consultas con IA</h1><p>Prepara preguntas de negocio para SQLCoder usando lenguaje natural.</p></div><div className={styles.period}><LockKeyhole size={15}/><span>Solo lectura</span></div></header>
-    <SqlCoderPanel/>
-  </div>
+  return <tr><td><b>{document.tipoDocumento === 1 ? '' : `${document.tipoDocumentoNombre} · `}{document.numero}</b><small>CDC {document.cdc}</small></td><td>{document.receptorNombre}<small>{receptor}</small></td><td>{fechaDe(document.fechaEmision)}</td><td className={styles.numeric}>Gs. {money(document.total)}</td><td><span className={`${styles.stateBadge} ${styles[grupo]}`}><Icon size={13}/>{document.estadoEtiqueta}</span></td><td><a href={urlKude(document.id, 'Ticket')} target="_blank" rel="noreferrer" aria-label={`KuDE de ${document.numero}`}><FileCheck2 size={15}/></a></td></tr>
 }
 
 /** Monto corto para la etiqueta de una barra: «1,5 M», «148 mil» o el monto entero. */
@@ -81,7 +38,7 @@ function montoCorto(monto: number): string {
 }
 
 export default function BillingDashboard({ onOpenDocuments }: { onOpenDocuments: () => void }) {
-  const [documents, setDocuments] = useState<DocumentoResumen[]>([])
+  const [documents, setDocuments] = useState<DocumentoResumen[] | null>(null)
   const [error, setError] = useState<string | null>(null)
 
   useEffect(() => {
@@ -98,6 +55,10 @@ export default function BillingDashboard({ onOpenDocuments }: { onOpenDocuments:
     return <div className={styles.dashboard}><header className={styles.pageHeader}><div><span className={styles.kicker}>FACTURACIÓN ELECTRÓNICA · SIFEN</span><h1>Resumen de facturación</h1><p>Estado de tus comprobantes electrónicos y actividad reciente.</p></div><div className={styles.period}><Activity size={15}/><span>Error al cargar datos</span></div></header><p role="alert">{error}</p></div>
   }
 
+  if (documents === null) {
+    return <div className={styles.dashboard}><header className={styles.pageHeader}><div><span className={styles.kicker}>FACTURACIÓN ELECTRÓNICA · SIFEN</span><h1>Resumen de facturación</h1><p>Estado de tus comprobantes electrónicos y actividad reciente.</p></div><div className={styles.period}><Activity size={15}/><span role="status">Cargando comprobantes…</span></div></header></div>
+  }
+
   const cuenta = (g: Grupo) => documents.filter((doc) => grupoDe(doc.estado) === g).length
   // Facturado: facturas aprobadas menos notas de crédito aprobadas.
   const total = documents.filter((doc) => grupoDe(doc.estado) === 'approved').reduce((sum, doc) => sum + (doc.tipoDocumento === 5 ? -doc.total : doc.total), 0)
@@ -109,7 +70,7 @@ export default function BillingDashboard({ onOpenDocuments }: { onOpenDocuments:
   const trendMap = new Map<string, number>()
   for (const doc of [...documents].reverse()) {
     if (doc.tipoDocumento !== 1 || grupoDe(doc.estado) !== 'approved') continue
-    const d = dia(doc.fechaEmision)
+    const d = diaCorto(doc.fechaEmision)
     trendMap.set(d, (trendMap.get(d) ?? 0) + doc.total)
   }
   const trend = Array.from(trendMap.entries()).map(([day, amount]) => ({ day, amount }))
@@ -174,7 +135,5 @@ export default function BillingDashboard({ onOpenDocuments }: { onOpenDocuments:
         <div className={styles.guideNote}><Sparkles size={15}/><span>Los rechazos y contingencias deben revisarse antes de dar por cerrado el ciclo.</span></div>
       </section>
     </div>
-
-    <SqlCoderPanel/>
   </div>
 }

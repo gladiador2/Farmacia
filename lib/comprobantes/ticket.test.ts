@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { readFileSync, writeFileSync } from 'node:fs'
 import { liquidar } from './impuestos.ts'
 import type { ConfigTicket } from './plantillas.ts'
-import { LEYENDA_KUDE, SIN_VALOR_FISCAL, renglonesTicket } from './ticket.ts'
+import { AMBIENTE_DE_PRUEBA, LEYENDA_KUDE, SIN_VALOR_FISCAL, renglonesTicket } from './ticket.ts'
 import type { DatosTicket, Renglon } from './ticket.ts'
 
 const config: ConfigTicket = {
@@ -107,6 +107,31 @@ test('U-TCK-04: controlado → leyenda y N° de receta, sin datos del paciente',
     assert.ok(!/paciente|cédula|domicilio|m[eé]dico/i.test(json))
     const sinControlado = textos(renglonesTicket(venta(), config))
     assert.ok(!sinControlado.includes('Dispensado bajo receta archivada'))
+})
+
+test('U-TCK-07: una factura del ambiente de prueba lo aclara y manda a consultar al sitio de prueba; una de producción, no', () => {
+    const real = 'https://ekuatia.set.gov.py/consultas'
+    const factura = (ambiente: 'test' | 'prod', sitio: string | null) => renglonesTicket(venta({
+        emisor: { ...venta().emisor, ambiente },
+        documento: { numero: '001-001-0000045', cdc: '0'.repeat(44), qr: sitio && `${sitio}/qr?nVersion=150&Id=0` },
+    }), config)
+    const consulta = (rs: Renglon[]) => textos(rs).filter((x) => x.startsWith('https://'))
+    const aclara = (rs: Renglon[]) => rs.filter((r) => r.t === 'texto' && r.texto === AMBIENTE_DE_PRUEBA)
+
+    const prueba = factura('test', `${real}-test`)
+    assert.match(AMBIENTE_DE_PRUEBA, /prueba.*sin valor comercial ni fiscal/)
+    assert.deepEqual(aclara(prueba), [{ t: 'texto', texto: AMBIENTE_DE_PRUEBA, alinear: 'centro', negrita: true }])
+    assert.deepEqual(consulta(prueba), [`${real}-test`])
+
+    const produccion = factura('prod', real)
+    assert.deepEqual(aclara(produccion), [])
+    assert.deepEqual(consulta(produccion), [real])
+
+    // Sin el QR (todavía no se firmó) la dirección sale del ambiente.
+    assert.deepEqual(consulta(factura('test', null)), [`${real}-test`])
+    assert.deepEqual(consulta(factura('prod', null)), [real])
+    // El comprobante interno ya dice que no es una factura.
+    assert.deepEqual(aclara(renglonesTicket(venta(), config)), [])
 })
 
 test('U-TCK-05: descuento (precio de lista o manual) → precio y descuento por ítem, subtotal y descuento total', () => {

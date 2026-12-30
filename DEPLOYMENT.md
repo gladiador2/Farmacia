@@ -69,6 +69,9 @@ Amplify las variables de la consola no llegan solas al servidor en ejecución.
 - `https://<dominio>/api/sifen/salud` tiene que dar `"estado":"ok"`. Con `"migracionesAlDia":false` (y las migraciones
   aplicadas) faltan en el build los archivos de `outputFileTracingIncludes` de `next.config.mjs`, y la cola de
   facturación no arranca: las ventas quedan con la factura pendiente.
+- `curl -sI https://<dominio>/login` tiene que mostrar `content-security-policy`, `strict-transport-security` y
+  `x-frame-options` (salen de `next.config.mjs`). Si no están, cargarlas en *Hosting* → *Custom headers* y volver a
+  publicar.
 - Entrar a la URL de Amplify con el usuario `admin` y la clave temporal; cambiarla.
 - En «Bitácora», la columna IP de tu ingreso tiene que ser la dirección pública de tu conexión. Si es otra (la de un
   servidor de Amazon), subir `SIFEN_PROXIES_CONFIABLES` de `1` a `2` y volver a publicar. Dejar el número más bajo que la

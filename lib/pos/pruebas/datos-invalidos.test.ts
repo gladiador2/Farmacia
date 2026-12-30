@@ -92,9 +92,28 @@ test('I-VAL-03: una receta con una fecha que no existe', async () => {
 test('I-VAL-04: un identificador enorme o un texto con caracteres nulos', async () => {
     assert.ok([400, 404].includes((await pedir(ventas.obtener, '/api/ventas/99999999999')).status))
     assert.ok([400, 404].includes((await pedir(catalogo.obtener, '/api/articulos/99999999999')).status))
-    for (const [atender, ruta] of [[catalogo.buscar, '/api/articulos/buscar'], [catalogo.listar, '/api/articulos'], [ventas.listar, '/api/ventas']] as const) {
+    for (const [atender, ruta] of [[catalogo.buscar, '/api/articulos/buscar'], [catalogo.listar, '/api/articulos'], [ventas.listar, '/api/ventas'], [inventario.movimientos, '/api/inventario/movimientos']] as const) {
         assert.notEqual((await pedir(atender, `${ruta}?q=para%00cetamol`)).status, 500, ruta)
     }
+})
+
+test('I-VAL-06: un filtro con un valor que no existe avisa; ignorarlo devolvería todo como si fuera lo que se pidió', async () => {
+    const casos: [Manejador, string][] = [
+        [ventas.listar, '/api/ventas?estado=xxx'], [ventas.listar, '/api/ventas?estado=Anulada'],
+        [ventas.listar, '/api/ventas?pagina=abc'], [ventas.listar, '/api/ventas?pagina=0'], [ventas.listar, '/api/ventas?pagina=1.5'],
+        [pos.bitacora, '/api/bitacora?usuarioId=admin'], [pos.bitacora, '/api/bitacora?usuarioId=99999999999'],
+        [pos.bitacora, '/api/bitacora?pagina=-1'], [pos.bitacora, '/api/bitacora?fallidas=si'],
+        [catalogo.listar, '/api/articulos?pagina=dos'], [catalogo.listar, '/api/articulos?inactivos=true'],
+    ]
+    for (const [atender, ruta] of casos) esperar(await pedir(atender, ruta), new RegExp(`«${/\?(\w+)=/.exec(ruta)?.[1]}»`))
+    // Dice qué se puede poner.
+    esperar(await pedir(ventas.listar, '/api/ventas?estado=xxx'), /confirmada, anulacion_pendiente o anulada/)
+    // Vacío es «sin filtro» (así lo manda la pantalla), y los valores buenos siguen andando.
+    for (const [atender, ruta] of [
+        [ventas.listar, '/api/ventas?estado=&pagina=&q='], [ventas.listar, '/api/ventas?estado=anulada&pagina=2'],
+        [pos.bitacora, '/api/bitacora?usuarioId=&fallidas=&pagina='], [pos.bitacora, '/api/bitacora?usuarioId=1&fallidas=1&pagina=1'],
+        [catalogo.listar, '/api/articulos?pagina=&inactivos='], [catalogo.listar, '/api/articulos?pagina=1&inactivos=1'],
+    ] as const) assert.equal((await pedir(atender, ruta)).status, 200, ruta)
 })
 
 test('I-VAL-05: el motor de facturación tampoco falla con una fecha imposible', async () => {

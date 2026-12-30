@@ -1,6 +1,6 @@
 # PROGRAMMING-RULES
 
-Reglas que aplican a todo el código del proyecto NEXO POS. Se aplican a cualquier archivo `.ts`, `.tsx`, `.sql` o `.yml` que se cree o modifique.
+Reglas que aplican a todo el código del proyecto Farmacia POS. Se aplican a cualquier archivo `.ts`, `.tsx`, `.sql` o `.yml` que se cree o modifique.
 
 ## 1. TypeScript
 

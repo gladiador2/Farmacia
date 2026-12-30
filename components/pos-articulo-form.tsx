@@ -3,6 +3,7 @@
 import { useState, type FormEvent } from 'react'
 import { Plus, Save, Trash2, X } from 'lucide-react'
 import { ErrorApiPos, llamarApi } from '@/lib/api-cliente'
+import { CONDICIONES_CONTROLADAS, CONDICIONES_VENTA, TEXTO_CONDICION } from '@/lib/farmacia/condiciones'
 import type { ArticuloCatalogo, CondicionVenta } from '@/lib/pos-types'
 import styles from './pos-workspace.module.css'
 
@@ -47,14 +48,7 @@ interface Borrador {
   presentaciones: PresentacionBorrador[]
 }
 
-const CONDICIONES: { valor: CondicionVenta; texto: string }[] = [
-  { valor: 'venta_libre', texto: 'Venta libre' },
-  { valor: 'bajo_receta', texto: 'Bajo receta' },
-  { valor: 'receta_archivada', texto: 'Receta archivada' },
-  { valor: 'controlado_psicotropico', texto: 'Controlado · psicotrópico' },
-  { valor: 'controlado_estupefaciente', texto: 'Controlado · estupefaciente' },
-]
-const esControlada = (c: CondicionVenta) => c === 'controlado_psicotropico' || c === 'controlado_estupefaciente'
+const esControlada = (c: CondicionVenta) => CONDICIONES_CONTROLADAS.includes(c)
 
 function desdeArticulo(a: ArticuloCatalogo | null): Borrador {
   if (!a) {
@@ -139,7 +133,7 @@ export default function PosArticuloForm({ articulo, onClose, onGuardado }: { art
         </div></fieldset>
 
         <fieldset className={styles.formSection}><legend>Datos farmacéuticos</legend><div className={styles.formGrid}>
-          <label>Condición de venta<select value={b.condicionVenta} onChange={(e) => set('condicionVenta', e.target.value as CondicionVenta)}>{CONDICIONES.map((c) => <option key={c.valor} value={c.valor}>{c.texto}</option>)}</select></label>
+          <label>Condición de venta<select value={b.condicionVenta} onChange={(e) => set('condicionVenta', e.target.value as CondicionVenta)}>{CONDICIONES_VENTA.filter((c) => !esControlada(c)).map((c) => <option key={c} value={c}>{TEXTO_CONDICION[c]}</option>)}<optgroup label="Controlados">{CONDICIONES_VENTA.filter(esControlada).map((c) => <option key={c} value={c}>{TEXTO_CONDICION[c]}</option>)}</optgroup></select></label>
           <label className={styles.switchLabel}><input type="checkbox" checked={b.controlaLote || controlado} disabled={controlado} onChange={(e) => set('controlaLote', e.target.checked)}/> Controla lote y vencimiento</label>
           {controlado && <label>Lista de control<input maxLength={40} value={b.listaControl} onChange={(e) => set('listaControl', e.target.value)} placeholder="Lista IV"/></label>}
           {b.condicionVenta !== 'venta_libre' && <label>Máximo por receta (unidades base)<input type="number" min={1} value={b.maxUnidadesPorReceta} onChange={(e) => set('maxUnidadesPorReceta', e.target.value)}/></label>}

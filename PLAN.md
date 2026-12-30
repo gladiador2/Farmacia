@@ -1,4 +1,4 @@
-# PLAN — Farmacia POS (NEXO POS)
+# PLAN — Farmacia POS
 
 Plan de desarrollo a partir del estado actual del proyecto (versión preparada para AWS Amplify, con esquema GraphQL de AppSync, pero con la base de datos local PostgreSQL ya creada como `farmacia`).  
 **Objetivo:** pasar de la maqueta/demo a una aplicación con datos persistentes en PostgreSQL.  
@@ -311,7 +311,8 @@ la SET.
 
 BackendApp tiene un asistente que traduce preguntas en español a SQL con SQLCoder (Ollama) y las ejecuta con un rol
 de solo lectura sobre vistas sin datos sensibles (`src/asistente/`, migración `0003_asistente.sql`). No se copió.
-Puede reemplazar el plan de la fase 5 para la vista «Consultas IA».
+Puede reemplazar el plan de la fase 5. La vista «Consultas IA» de la maqueta, que nunca se conectó, se retiró el
+2026-12-29.
 
 ---
 

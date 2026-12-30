@@ -3,7 +3,7 @@ import { conPermiso } from '../auth/guardas.ts'
 import { escribirAjustes, leerAjustes } from './ajustes.ts'
 import { listarBitacora, registrarBitacora } from './bitacora.ts'
 import { pool } from './db.ts'
-import { cuerpo, parametro, usuarioDe } from './http.ts'
+import { cuerpo, enteroDeFiltro, marcaDeFiltro, parametro, usuarioDe } from './http.ts'
 import { ok } from './respuesta.ts'
 
 /** GET /api/ajustes (con sesión): todos los ajustes, con sus valores por defecto. */
@@ -24,18 +24,13 @@ export const guardarAjustes = conPermiso('ajustes.editar', async (req, _ctx, s) 
 })
 
 /** GET /api/bitacora?accion&usuarioId&desde&hasta&fallidas&pagina */
-export const bitacora = conPermiso('auditoria.ver', async (req) => {
-    const entero = (nombre: string) => {
-        const v = parametro(req, nombre)
-        const n = v === null || v === '' ? null : Number(v)
-        return n !== null && Number.isSafeInteger(n) && n > 0 ? n : null
-    }
-    return Response.json(ok(await listarBitacora({
+export const bitacora = conPermiso('auditoria.ver', async (req) =>
+    Response.json(ok(await listarBitacora({
         accion: parametro(req, 'accion'),
-        usuarioId: entero('usuarioId'),
+        usuarioId: enteroDeFiltro(req, 'usuarioId'),
         desde: parametro(req, 'desde'),
         hasta: parametro(req, 'hasta'),
-        soloFallidas: parametro(req, 'fallidas') === '1',
-        pagina: entero('pagina') ?? 1,
+        soloFallidas: marcaDeFiltro(req, 'fallidas'),
+        pagina: enteroDeFiltro(req, 'pagina') ?? 1,
     })))
-})
+)

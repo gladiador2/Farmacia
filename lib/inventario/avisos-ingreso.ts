@@ -1,6 +1,7 @@
 // Avisos que piden confirmación al ingresar mercadería. No impiden cargarla (una factura puede entrar en dos partes y un
 // lote corto puede venir con descuento), pero quien la carga tiene que verlos antes de sumar el stock.
 import { nivelVencimiento } from '../farmacia/vencimientos.ts'
+import { fechaDia } from '../format.ts'
 import { consultar } from '../pos/db.ts'
 import type { Ejecutor } from '../pos/db.ts'
 import { contextoLotes } from './lotes.ts'
@@ -18,8 +19,6 @@ export interface LoteQueEntra {
     lote: string
     vencimiento: string
 }
-
-const fechaLocal = (dia: string) => dia.split('-').reverse().join('/')
 
 /** El último ingreso del mismo proveedor con el mismo comprobante, sin mirar mayúsculas, tildes, espacios ni guiones. */
 async function comprobanteRepetido(c: Ejecutor, proveedor: string, comprobante: string | null | undefined): Promise<AvisoIngreso[]> {
@@ -50,8 +49,8 @@ async function vencimientos(c: Ejecutor, lotes: readonly LoteQueEntra[]): Promis
         const { nivel, dias } = nivelVencimiento(l.vencimiento, ctx.hoy, ctx.umbrales)
         if (nivel === 'ok' || dias === null) continue
         const cual = `El lote ${l.lote} de ${l.articulo}`
-        if (nivel === 'vencido') avisos.push({ aviso: 'lote_vencido', mensaje: `${cual} venció el ${fechaLocal(l.vencimiento)}` })
-        else avisos.push({ aviso: 'lote_por_vencer', mensaje: `${cual} vence el ${fechaLocal(l.vencimiento)} (${dias === 0 ? 'hoy' : dias === 1 ? 'falta 1 día' : `faltan ${dias} días`})` })
+        if (nivel === 'vencido') avisos.push({ aviso: 'lote_vencido', mensaje: `${cual} venció el ${fechaDia(l.vencimiento)}` })
+        else avisos.push({ aviso: 'lote_por_vencer', mensaje: `${cual} vence el ${fechaDia(l.vencimiento)} (${dias === 0 ? 'hoy' : dias === 1 ? 'falta 1 día' : `faltan ${dias} días`})` })
     }
     return avisos
 }

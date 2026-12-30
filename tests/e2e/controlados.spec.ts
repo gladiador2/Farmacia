@@ -2,21 +2,9 @@
 // directo; el libro muestra las salidas y «Verificar» da íntegro. Usa el Clonazepam 2 mg de la semilla demo.
 // E2E-CTRL-02: con una receta que ya se usó, quien autoriza ve en qué ventas antes de firmar o de aceptar.
 import type { Locator, Page } from '@playwright/test'
-import { abrirCobro, agregar, cerrarResultado, consultarBase, crearArticulo, dialogoResultado, entrar, expect, menu, perderRespuesta, test, usuario, ventaRegistrada } from './utils.ts'
+import { abrirCobro, agregar, cargarReceta, cerrarResultado, consultarBase, crearArticulo, dialogoResultado, entrar, expect, menu, perderRespuesta, test, usuario, ventaRegistrada } from './utils.ts'
 
 const NOMBRE = 'Clonazepam 2 mg'
-
-async function cargarReceta(page: Page, numero: string): Promise<void> {
-    const r = page.getByRole('dialog', { name: 'Datos de la receta' })
-    await expect(r).toBeVisible()
-    await r.getByLabel('Número', { exact: true }).fill(numero)
-    await r.getByLabel('Prescriptor').fill('Dra. Ana Prueba')
-    await r.getByLabel(/^Registro/).fill('MP-4521')
-    await r.getByLabel(/^Paciente/).fill('Juan Paciente')
-    await r.getByLabel(/^Número de documento/).fill('1234567')
-    await r.getByRole('button', { name: 'Guardar receta' }).click()
-    await expect(r).toBeHidden()
-}
 
 async function contarVentas(): Promise<number> {
     const [f] = await consultarBase<{ n: number }>('SELECT count(*)::int AS n FROM pos.ventas v')

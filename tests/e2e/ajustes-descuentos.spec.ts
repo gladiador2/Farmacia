@@ -54,7 +54,7 @@ test('E2E-DES-01: descuento por línea con tope, en la venta y en la factura', a
     const paginaCajero = await otro.newPage()
     await entrar(paginaCajero, 'cajero')
     await agregar(paginaCajero, nombre, nombre, 'Unidad')
-    await expect(paginaCajero.getByText('1 líneas')).toBeVisible()
+    await expect(paginaCajero.getByText('1 línea', { exact: true })).toBeVisible()
     await expect(paginaCajero.getByRole('button', { name: `Descuento de ${nombre}` })).toHaveCount(0)
     await expect(menu(paginaCajero, 'Ajustes del POS')).toHaveCount(0)
     await otro.close()

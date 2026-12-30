@@ -4,6 +4,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { EVENTO_INACTIVIDAD, EVENTO_SESION_TERMINADA, llamarApi } from '@/lib/api-cliente'
 import type { EstadoSesionPos } from '@/lib/auth/sesiones'
 import type { Permiso } from '@/lib/auth/catalogo-permisos'
+import { vaciarVenta } from './venta-guardada'
 import styles from './pos-workspace.module.css'
 
 type UsuarioSesion = NonNullable<EstadoSesionPos['usuario']>
@@ -37,12 +38,14 @@ export default function SesionProvider({ inicial, children }: { inicial: EstadoS
   const [ahora, setAhora] = useState(() => Date.now())
   const ultimaActividad = useRef(Date.now())
   const terminada = useRef(false)
+  const usuarioId = inicial.usuario?.id
 
   const terminar = useCallback((motivo: string | null) => {
     if (terminada.current) return
     terminada.current = true
+    if (usuarioId !== undefined) vaciarVenta(usuarioId)
     irAlLogin(motivo)
-  }, [])
+  }, [usuarioId])
 
   const renovar = useCallback(async () => {
     try {

@@ -38,7 +38,6 @@ const SECCIONES: { menu: string; archivo: string; principal: boolean }[] = [
     { menu: 'Estado de SIFEN', archivo: '18-semaforo', principal: false },
     { menu: 'Ticket y KuDE', archivo: '19-ticket', principal: false },
     { menu: 'Ajustes del POS', archivo: '20-ajustes', principal: false },
-    { menu: 'Módulos', archivo: '21-modulos', principal: false },
     { menu: 'Usuarios', archivo: '22-usuarios', principal: false },
     { menu: 'Bitácora', archivo: '23-bitacora', principal: false },
     { menu: 'Configuración', archivo: '24-apariencia', principal: true },

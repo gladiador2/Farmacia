@@ -1,4 +1,4 @@
-// I-VEN-01..10 (SPEC 10.3): venta con FEFO, lotes, recetas, autorizaciones y factura en una sola transacción.
+// I-VEN-01..12 (SPEC 10.3): venta con FEFO, lotes, recetas, autorizaciones y factura en una sola transacción.
 import { after, before, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
@@ -18,10 +18,11 @@ import { detenerCola } from '../sifen/nucleo/cola.ts'
 import { detenerRecuperacionEventos } from '../sifen/nucleo/eventos.ts'
 import { detenerConsultaLotes } from '../sifen/nucleo/lotes.ts'
 import { configurarSifenPrueba } from '../sifen/pruebas/configurar.ts'
-import { detalleDocumento } from '../sifen/pos-puente.ts'
+import { detalleDocumento, xmlFirmadoDe } from '../sifen/pos-puente.ts'
 import { obtenerVenta, ticketDeVenta } from './consultas.ts'
 import { crearVenta } from './crear-venta.ts'
 import type { PedidoVentaEntrada } from './esquemas.ts'
+import { pagosDelCobro } from './pagos-cobro.ts'
 
 const esCodigo = (codigo: string) => (e: unknown) => {
     const c = (e as { codigo?: string }).codigo
@@ -262,6 +263,31 @@ test('I-VEN-11: precio de lista: se cobra el de venta, la línea lleva el de la 
     const m = await crearVenta(pedido([{ presentacionId: unidad, cantidad: 1, loteId, descuento: 110 }], 990), await sesion(regente))
     const dm = await obtenerVenta(m.venta.id)
     assert.deepEqual([dm.items[0].precioUnitario, dm.items[0].descuento, dm.items[0].descuentoLista, dm.total, dm.descuentoTotal], [1300, 310, 200, 990, 310])
+})
+
+test('I-VEN-12: una venta pagada con varios medios: cada uno llega a la factura aprobada y al ticket, con el vuelto sobre el efectivo', async () => {
+    const { articulo, loteId } = await articuloConLote({ usuarioId: admin.id, vencimiento: '2029-01-31', cantidad: 40 })
+    const cobro = pagosDelCobro(40000, 'efectivo', '20000', [
+        { clave: 'a', medio: 'tarjeta_debito', monto: '15000' },
+        { clave: 'b', medio: 'transferencia', monto: '10000' },
+    ])
+    const r = await crearVenta(pedido([{ presentacionId: presentacion(articulo, 20), cantidad: 2, loteId }], 40000, { pagos: cobro.pagos }), await sesion(cajero), { esperarSegundos: 30 })
+    assert.equal(r.documento?.estado, 'aprobado')
+    const d = await obtenerVenta(r.venta.id)
+    assert.deepEqual(d.pagos.map((p) => [p.tipo, p.monto, p.entregado, p.vuelto]), [
+        ['efectivo', 15000, 20000, 5000],
+        ['tarjeta_debito', 15000, null, null],
+        ['transferencia', 10000, null, null],
+    ])
+    // En la factura (códigos de SIFEN: 1 efectivo, 4 tarjeta de débito, 5 transferencia) va lo aplicado, no lo entregado.
+    const xml = await xmlFirmadoDe(r.venta.documentoId ?? 0) ?? ''
+    const enXml = [...xml.matchAll(/<iTiPago>(\d+)<\/iTiPago>[\s\S]*?<dMonTiPag>([\d.]+)<\/dMonTiPag>/g)].map((m) => [Number(m[1]), Number(m[2])])
+    assert.deepEqual(enXml, [[1, 15000], [4, 15000], [5, 10000]])
+    const t = await ticketDeVenta(r.venta.id)
+    const pares = t.renglones.flatMap((x) => (x.t === 'par' ? [`${x.izq.trim()} ${x.der}`] : []))
+    for (const renglon of ['Efectivo Gs. 15.000', 'Entregado Gs. 20.000', 'Vuelto Gs. 5.000', 'Tarjeta de débito Gs. 15.000', 'Transferencia Gs. 10.000']) {
+        assert.ok(pares.includes(renglon), `${renglon} en ${pares.join(' · ')}`)
+    }
 })
 
 test('I-VEN-07: si falla la factura se revierte todo: saldo, kardex, libro, autorizaciones y numeración', async () => {

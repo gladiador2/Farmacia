@@ -26,7 +26,7 @@ function ejemplo(logoSha256: string | null, factura: boolean): DatosTicket {
   const tasas = [{ ivaTipo: 1, ivaTasa: 10, ivaBase: 100 }, { ivaTipo: 1, ivaTasa: 5, ivaBase: 100 }, { ivaTipo: 1, ivaTasa: 10, ivaBase: 100 }]
   return {
     ventaId: 123, fecha: new Date().toISOString(), cajero: 'Cajero de ejemplo', cliente: { nombre: 'Cliente de ejemplo', documento: '1234567' },
-    emisor: { ruc: '80000000-0', razonSocial: 'RAZÓN SOCIAL', nombreFantasia: 'Su farmacia', establecimiento: { codigo: '001', direccion: 'Dirección del local', ciudad: 'Ciudad', telefono: '021 000 000', email: null }, punto: '001', timbrado: { numero: '12345678', fechaInicio: '2026-01-01', fechaFin: null }, ambiente: 'test' },
+    emisor: { ruc: '80000000-0', razonSocial: 'RAZÓN SOCIAL', nombreFantasia: 'Su farmacia', establecimiento: { codigo: '001', direccion: 'Dirección del local', ciudad: 'Ciudad', telefono: '021 000 000', email: null }, punto: '001', timbrado: { numero: '12345678', fechaInicio: '2026-01-01', fechaFin: null }, ambiente: 'prod' },
     logoSha256, items, descuentoTotal: 0, total: 130000,
     liquidacion: liquidar(items.map((it, i) => ({ cantidad: it.cantidad, precioUnit: it.total / it.cantidad, total: it.total, ...(tasas[i] ?? tasas[0]!) }))),
     pagos: [{ tipo: 'efectivo', monto: 130000, entregado: 150000, vuelto: 20000 }],

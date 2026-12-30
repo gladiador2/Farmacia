@@ -1,4 +1,4 @@
-# Operación de la farmacia — guía de NEXO POS
+# Operación de la farmacia — guía de Farmacia POS
 
 Esta guía explica cómo se trabaja con el POS en la farmacia: usuarios y roles, lotes y vencimientos, venta con FEFO,
 recetas, medicamentos controlados, anulaciones y devoluciones. Está pensada para el administrador del sistema y el
@@ -107,10 +107,13 @@ dice arriba de todo, con las ventas anteriores: hay que leerlo antes de firmar (
   saldo y no vencido**. Opcionalmente, se puede bloquear la venta N días antes del vencimiento (ajuste
   `farmacia.bloqueoVentaDiasAntesVencimiento`, sección 9).
 - **Alertas de stock:** lotes con saldo agrupados en vencidos y en franjas de 30, 60 y 90 días, más los artículos bajo
-  su stock mínimo. Desde ahí: «Cuarentena» (`lotes.cambiar_estado`) y «Baja por vencimiento» (`stock.ajustar`; en
-  controlados, también `farmacia.controlados.ajustar`).
-- **Kardex:** todos los movimientos de stock, por artículo y lote. Ningún movimiento se borra ni se edita: un error se
-  corrige con un movimiento que lo revierte.
+  su stock mínimo. La columna «Estado» dice si un lote no se puede vender y por qué. Desde ahí: «Cuarentena»
+  (`lotes.cambiar_estado`) y la baja (`stock.ajustar`; en controlados, también `farmacia.controlados.ajustar`). Un lote
+  vencido sale con «Baja por vencimiento»; uno que todavía no venció, con «Baja por retiro», que pide el motivo. La
+  campana de la barra de arriba abre esta pantalla, y lleva un punto rojo solo si hay algo vencido, crítico o con stock
+  bajo.
+- **Kardex:** todos los movimientos de stock, por artículo y lote. Se busca por producto, código o número de lote, y por
+  fecha. Ningún movimiento se borra ni se edita: un error se corrige con un movimiento que lo revierte.
 
 ## 5. La venta
 
@@ -181,15 +184,25 @@ puede aplicar descuentos manuales.
 
 ### Cobro
 
-Medios: efectivo (con vuelto), débito, crédito y transferencia o QR. El cliente es opcional: sin datos, la factura
-sale innominada. Si se carga, van los dos datos, el RUC o la cédula y el nombre; con uno solo, el cobro pide el que
-falta. El servidor vuelve a validar precios, lotes, recetas y permisos; si mientras tanto otra caja vendió el último
-stock de un lote, el cobro se rechaza, el carrito se actualiza y la línea queda marcada para revisar.
+Medios: efectivo (con vuelto), débito, crédito y transferencia o QR. Si el cliente paga con más de uno, «Agregar otro
+medio de pago»: se escribe el monto de cada uno y el medio principal paga el resto. Con una parte en efectivo, el efectivo
+es el principal y el vuelto sale de esa parte. Cada pago queda por separado en la factura electrónica, en el ticket y en
+el detalle de la venta.
+
+El cliente es opcional: sin datos, la factura sale innominada. Si se carga, van los dos datos, el RUC o la cédula y el
+nombre; con uno solo, el cobro pide el que falta. El servidor vuelve a validar precios, lotes, recetas y permisos; si
+mientras tanto otra caja vendió el último stock de un lote, el cobro se rechaza, el carrito se actualiza y la línea queda
+marcada para revisar.
 
 **Si se corta la conexión** al cobrar, puede que la venta ya esté registrada. Volver a apretar «Confirmar cobro» no
 cobra dos veces: si ya estaba, muestra esa venta. Si antes de reintentar se cambió el carrito, avisa con qué número
 quedó la anterior; recién al confirmar de nuevo se registra otra. Tampoco se duplican los ingresos de mercadería ni las
-devoluciones. Si se recarga la página, el sistema ya no puede reconocer el cobro: mirar «Ventas» antes de repetirlo.
+devoluciones.
+
+**Si se recarga la página** (F5), la venta sin cobrar vuelve con sus lotes, cantidades y descuentos, y un cobro que quedó
+sin respuesta se sigue reconociendo. La receta y los datos del cliente hay que cargarlos otra vez, porque el navegador no
+los guarda. La venta se pierde al cerrar la pestaña o la sesión. Cada pestaña lleva su propia venta: para atender a otro
+cliente sin perder la que está en curso, abrir el POS en otra pestaña.
 
 Con la factura aprobada se imprime el KuDE en PDF (o el ticket con los datos de la factura, según «Ticket y KuDE»).
 Con el ajuste «Emitir factura electrónica» apagado («Factura electrónica» > General), la venta sale con un
@@ -276,7 +289,8 @@ y queda guardado en esa computadora (también vale para la pantalla de ingreso).
 | **Contraste alto** | Letras más oscuras y bordes más marcados |
 
 En la barra de arriba, el botón de sol/luna cambia entre claro y oscuro sin entrar a Configuración. En la pantalla
-de ingreso están los mismos atajos (modo y tamaño), por si la terminal se usa con poca luz.
+de ingreso están los mismos atajos (modo y tamaño), por si la terminal se usa con poca luz. «Táctil» y «Clásico» (con
+lector y teclado) también quedan guardados en cada terminal.
 
 Quien tiene el permiso `ajustes.editar` puede **«Guardar para la farmacia»**: esa apariencia pasa a ser la
 predeterminada, la que usa una terminal nueva (o una donde nadie eligió nada) y la pantalla de ingreso. Quien ya

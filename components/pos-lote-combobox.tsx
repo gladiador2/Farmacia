@@ -4,6 +4,7 @@ import { disponiblePara, loteSugerido, motivoNoVendible } from '@/lib/farmacia/f
 import type { ContextoFefo } from '@/lib/farmacia/fefo'
 import { nivelVencimiento } from '@/lib/farmacia/vencimientos'
 import type { NivelVencimiento } from '@/lib/farmacia/vencimientos'
+import { mesAnio } from '@/lib/format'
 import { TEXTO_MOTIVO, lotesFefo, reservado } from '@/lib/ventas/carrito'
 import type { LineaCarrito } from '@/lib/ventas/carrito'
 import styles from './pos-workspace.module.css'
@@ -12,7 +13,8 @@ const MARCA_NIVEL: Record<NivelVencimiento, string> = {
   vencido: '⛔', critico: '🔴', alerta: '🟠', aviso: '🟡', ok: '', sin_vencimiento: '',
 }
 
-const mesAnio = (d: string | null) => (d ? `${d.slice(5, 7)}/${d.slice(0, 4)}` : 'sin vto.')
+/** Mes y año, como en la caja del medicamento: es lo que compara quien la tiene en la mano. */
+const vence = (dia: string | null) => (dia ? `vto. ${mesAnio(dia)}` : 'sin vto.')
 
 /**
  * Selector de lote de una línea del carrito (SPEC 5.3): arriba los vendibles en orden FEFO con lo disponible en la
@@ -39,12 +41,12 @@ export default function PosLoteCombobox({ linea, lineas, ctx, umbrales, factor, 
         {vendibles.map((l) => {
           const nivel = nivelVencimiento(l.vencimiento, ctx.hoy, umbrales).nivel
           return <option key={l.id} value={l.id}>
-            {`${MARCA_NIVEL[nivel]} ${l.numero} · vto ${mesAnio(l.vencimiento)} · disp. ${disponiblePara(l, factor, otros)}${l.id === sugerido ? ' · FEFO' : ''}`.trim()}
+            {`${MARCA_NIVEL[nivel]} ${l.numero} · ${vence(l.vencimiento)} · disp. ${disponiblePara(l, factor, otros)}${l.id === sugerido ? ' · FEFO' : ''}`.trim()}
           </option>
         })}
       </optgroup>
       {bloqueados.length > 0 && <optgroup label="No vendibles">
-        {bloqueados.map((l) => <option key={l.id} value={l.id} disabled>{`${l.numero} · vto ${mesAnio(l.vencimiento)} · ${TEXTO_MOTIVO[motivoNoVendible(l, ctx) ?? 'sin_saldo']}`}</option>)}
+        {bloqueados.map((l) => <option key={l.id} value={l.id} disabled>{`${l.numero} · ${vence(l.vencimiento)} · ${TEXTO_MOTIVO[motivoNoVendible(l, ctx) ?? 'sin_saldo']}`}</option>)}
       </optgroup>}
     </select>
   </label>

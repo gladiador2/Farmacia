@@ -3,12 +3,11 @@
 import { useEffect, useState } from 'react'
 import { ChevronLeft, ChevronRight, RefreshCw } from 'lucide-react'
 import { ErrorApiPos, llamarApi } from '@/lib/api-cliente'
+import { contar, fechaHoraSegundos } from '@/lib/format'
 import type { EntradaBitacora, ListadoBitacora } from '@/lib/pos/bitacora'
 import { cambiosDeDetalle } from '@/lib/pos/bitacora-texto'
 import propios from './pos-bitacora.module.css'
 import styles from './pos-workspace.module.css'
-
-const fechaHora = (iso: string) => new Intl.DateTimeFormat('es-PY', { dateStyle: 'short', timeStyle: 'medium', timeZone: 'America/Asuncion' }).format(new Date(iso))
 
 function Detalle({ entrada }: { entrada: EntradaBitacora }) {
   if (entrada.detalle === null || entrada.detalle === undefined) return null
@@ -93,7 +92,7 @@ export default function PosBitacora() {
         <thead><tr><th>FECHA</th><th>ACCIÓN</th><th>RESULTADO</th><th>USUARIO</th><th>SOBRE</th><th>DETALLE</th><th>IP</th></tr></thead>
         <tbody>
           {(listado?.items ?? []).map((b) => <tr key={b.id}>
-            <td>{fechaHora(b.fecha)}<small>#{b.id}</small></td>
+            <td>{fechaHoraSegundos(b.fecha)}<small>#{b.id}</small></td>
             <td><b>{b.accion}</b></td>
             <td><span className={b.exito ? styles.moduleTag : `${styles.moduleTag} ${styles.rejected}`}>{b.exito ? 'Correcto' : 'Fallido'}</span></td>
             <td>{b.usuario ?? <small>sistema</small>}</td>
@@ -105,7 +104,7 @@ export default function PosBitacora() {
         </tbody>
       </table></div>
       <div className={styles.formActions}>
-        <span>{cargando ? 'Cargando…' : `${listado?.total ?? 0} registros · página ${pagina} de ${paginas}`}</span>
+        <span>{cargando ? 'Cargando…' : listado && `${contar(listado.total, 'registro')} · página ${pagina} de ${paginas}`}</span>
         <button type="button" className={styles.secondaryButton} disabled={pagina <= 1} onClick={() => setPagina((p) => p - 1)} aria-label="Página anterior"><ChevronLeft size={15}/></button>
         <button type="button" className={styles.secondaryButton} disabled={pagina >= paginas} onClick={() => setPagina((p) => p + 1)} aria-label="Página siguiente"><ChevronRight size={15}/></button>
       </div>

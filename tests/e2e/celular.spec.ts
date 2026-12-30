@@ -48,6 +48,22 @@ function cortados(dialogo: Locator): Promise<string[]> {
     }))
 }
 
+test('E2E-CEL-03: si no se pudo recuperar la venta, el aviso se ve sin bajar hasta el carrito', async ({ page }) => {
+    const nombre = 'E2E Celular Recarga'
+    await crearArticulo({ sku: 'E2E-CEL-REC', nombre, precio: 4500, lotes: [{ numero: 'CEL-3', diasVencimiento: 300, saldo: 9 }] })
+    await entrar(page, 'cajero')
+    await agregar(page, nombre, nombre, 'Unidad')
+    await page.route(/\/api\/articulos\/\d+$/, (r) => r.abort('connectionrefused'))
+    await page.reload()
+    const aviso = page.getByRole('button', { name: 'Hay una venta sin recuperar' })
+    await expect(aviso).toBeInViewport({ ratio: 1 })
+    await aviso.click()
+    await expect(page.getByRole('button', { name: 'Reintentar' })).toBeInViewport({ ratio: 1 })
+    await page.getByRole('button', { name: 'Descartar' }).click()
+    await expect(page.getByText('Tu venta comienza aquí')).toBeVisible()
+    await expect(aviso).toHaveCount(0)
+})
+
 test('E2E-CEL-02: en el producto, el detalle de la venta y la devolución ningún botón ni campo queda fuera de la pantalla', async ({ page }) => {
     const nombre = 'E2E Celular Botones'
     await crearArticulo({ sku: 'E2E-CEL-BOT', nombre, precio: 4500, lotes: [{ numero: 'CEL-2', diasVencimiento: 300, saldo: 9 }] })

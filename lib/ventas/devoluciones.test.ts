@@ -201,6 +201,26 @@ test('I-DEV-06: si la nota de crédito no salió, repetir con la misma clave com
     assert.deepEqual([nueva.estado, nueva.yaExistia], ['confirmada', false])
 })
 
+test('I-DEV-07: con devoluciones, «Anular» dice lo que se puede hacer de verdad, tenga o no factura', async () => {
+    for (const conFactura of [true, false]) {
+        const v = await venta(conFactura)
+        const devolver = (cantidad: number) =>
+            crearDevolucion(v.ventaId, { items: [{ ventaItemId: v.item, cantidad }], motivoSifen: 2, motivo: 'Envase dañado', ...(conFactura ? { cliente: CLIENTE } : {}) }, regente.id)
+        const acciones = async () => (await obtenerVenta(v.ventaId)).acciones
+        assert.deepEqual((await acciones()).anular, { permitido: true, motivo: null })
+
+        await devolver(1)
+        const parcial = await acciones()
+        assert.deepEqual(parcial.anular, { permitido: false, motivo: 'La venta tiene devoluciones: devolvé lo que queda' }, `con factura: ${conFactura}`)
+        assert.equal(parcial.devolver.permitido, true)
+
+        await devolver(2)
+        const total = await acciones()
+        assert.deepEqual(total.anular, { permitido: false, motivo: 'Ya se devolvió todo: no queda nada por anular' }, `con factura: ${conFactura}`)
+        assert.deepEqual(total.devolver, { permitido: false, motivo: 'Ya se devolvió todo' })
+    }
+})
+
 test('I-CON-06: anulación y devolución en paralelo → una gana y la otra ESTADO_NO_PERMITE; stock coherente', async () => {
     for (let i = 0; i < 5; i++) {
         const v = await venta(false)

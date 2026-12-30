@@ -21,7 +21,7 @@ datos en `DB-CONNECTION.md`; reglas de código en `PROGRAMMING-RULES.md`.
 - **Facturación electrónica:** librerías `facturacionelectronicapy-*` (xmlgen, xmlsign, qrgen, setapi), pdfkit, zod
 - **Pruebas:** `node:test` (capa de datos) y Playwright con el Chrome del sistema (E2E)
 - **Package Manager:** pnpm 12.3.4 — en esta PC no está en el PATH: usar `corepack pnpm <comando>`
-- **Analytics:** Vercel Analytics
+- **Analytics:** Vercel Analytics, solo cuando corre en Vercel (en otro servidor su guion no existe y daba error)
 
 ## 📁 Estructura del Proyecto
 
@@ -282,9 +282,9 @@ Pedido del usuario: «aun le falta mucho diseño frontend empezando por el login
 ## Correcciones de la revisión QA (2026-12-29)
 
 De la revisión de la demo publicada salieron 39 fallas: 6 graves, 13 importantes y 20 menores. Pedido del usuario:
-«corrige lo importante primero la firma no importa se corregira al usar en un hosting local». Hechas 5 graves y las 13
-importantes. **No tocar** la hora de la firma (sale del reloj del servidor; en una PC en Paraguay queda bien,
-`docs/SIFEN.md` §9). Sin hacer: las menores.
+«corrige lo importante primero la firma no importa se corregira al usar en un hosting local», y después «ahora corrige
+los 20 detalles menores». Hechas 5 graves, las 13 importantes y las 20 menores (lista aparte, al final). **No tocar** la
+hora de la firma (sale del reloj del servidor; en una PC en Paraguay queda bien, `docs/SIFEN.md` §9).
 
 - **Nota de crédito:** `emitirNc` agrupa por código **y precio cobrado**; con solo el código, el motor acreditaba el
   precio mayor cuando el mismo producto estaba en dos líneas y una llevaba descuento.
@@ -329,3 +329,39 @@ importantes. **No tocar** la hora de la firma (sale del reloj del servidor; en u
 - Pruebas E2E nuevas: `tests/e2e/{reintentos,venta-mostrador,historial,celular,bitacora,impresion}.spec.ts`.
   Verificado: `tsc`, `test` 260/260, `sifen:tipos`, `sifen:prueba` 15/15, `build` y `test:e2e` 35/35.
   `sifen:comparar-origen` no se pudo correr (BackendApp no está en esta PC).
+
+Las 20 menores:
+
+- **Venta guardada:** F5 no pierde el carrito. `lib/ventas/carrito-guardado.ts` (puro) y `components/venta-guardada.ts`
+  (`sessionStorage`, clave `farmacia.venta`) guardan solo ids, cantidades, lote y descuento; nunca la receta, el paciente,
+  el cliente ni la autorización de la dispensa. Al volver se piden los artículos de nuevo y lo que ya no se vende sale con
+  aviso. «Limpiar» pregunta.
+- **La clave del cobro se guarda solo mientras hay un cobro enviado sin saber si entró** (`sinRespuesta` en
+  `components/pos-venta.tsx`); al terminar la sesión es lo único que queda (SPEC 7.4). «Duplicar pestaña» copia el
+  `sessionStorage`: con la misma clave, dos ventas iguales se registrarían como una (E2E-CAR-05).
+- **Varios medios de pago:** `lib/ventas/pagos-cobro.ts`. El servidor ya aceptaba diez; faltaba la pantalla. El efectivo
+  es siempre el principal (es el que da vuelto) y el principal paga el resto. `NOMBRE_PAGO` (`lib/comprobantes/ticket.ts`)
+  es el nombre de cada medio en el ticket y en las pantallas.
+- **Una sola fuente para cada texto:** condiciones de venta en `lib/farmacia/condiciones.ts` (`TEXTO_CONDICION`); fechas y
+  plurales en `lib/format.ts` (`fechaDia`, `fechaHora`, `mesAnio`, `plural`, `contar`). En pantalla las fechas van
+  DD/MM/AAAA, salvo el selector de lote, que lleva `MM/AAAA` (SPEC 5.3).
+- **Esc:** `useEscape` (`components/usar-escape.ts`) cierra solo el diálogo de arriba; con `null` (se está enviando),
+  ninguno. Todo diálogo nuevo lo usa, salvo los que perderían datos escritos (el formulario de productos).
+- **Lotes:** `motivoNoVendible` (`lib/farmacia/fefo.ts`) en las alertas: un vencido ya no figura «disponible». El servidor
+  rechaza `baja_vencimiento` de un lote que no venció (`exigirVencido`); la pantalla ofrece «Baja por retiro» con motivo.
+  Kardex: `GET /api/inventario/movimientos?q=` busca por producto, código o lote.
+- **Filtros inválidos** de los listados del POS → 400 (`opcionDeFiltro`, `enteroDeFiltro`, `marcaDeFiltro` en
+  `lib/pos/http.ts`); antes se ignoraban y la lista salía sin filtrar.
+- **Cabeceras** (`next.config.mjs`): `nosniff`, `X-Frame-Options`, HSTS, política de contenido y sin `x-powered-by`. La
+  política no va en `/api` (los PDF). El `test` de `tests/e2e/utils.ts` falla si alguna pantalla choca con ella.
+- **Terminal:** recuerda Táctil/Clásico (`localStorage`, `farmacia.modo`); la campana cuenta las alertas de verdad y las
+  abre; las listas dicen «Cargando…» y no «0» mientras cargan (el dato arranca en `null`); los avisos llevan tilde solo si
+  salió bien (`avisar(texto, true)`).
+- **Se retiró** lo que no hacía nada: «Módulos», «Consultas IA» (SQLCoder) y la marca «NEXO POS v2.4.0».
+- **Varios:** el ticket de una factura en ambiente de prueba dice, como el KuDE, que no tiene valor comercial ni fiscal;
+  una venta ya devuelta entera explica por qué no se puede anular.
+- Pruebas nuevas: `tests/e2e/{venta-guardada,terminal,stock-listas}.spec.ts`, E2E-PAG-01, E2E-CEL-03, I-VEN-12 y las de
+  cada módulo. Verificado: `tsc`, `test` 279/279, `test:e2e` 51/51, `sifen:tipos`, `sifen:prueba` y `sifen:prueba:next`
+  15/15.
+- Vistas y sin corregir: lo que se escribe en «Identidad del negocio» (Configuración) se pierde al recargar, y un lote en
+  cuarentena no se puede volver a habilitar desde la pantalla (`PUT /api/lotes/{id}/estado` ya lo acepta; falta el botón).

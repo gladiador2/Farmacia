@@ -3,19 +3,18 @@
 import { useEffect, useState } from 'react'
 import { Download, ShieldCheck, ShieldAlert } from 'lucide-react'
 import { ErrorApiPos, llamarApi } from '@/lib/api-cliente'
+import { TEXTO_CONDICION } from '@/lib/farmacia/condiciones'
 import type { ArticuloControlado, LibroPeriodo, VerificacionLibro } from '@/lib/farmacia/libro'
+import { contar, fechaDia, fechaHoraSegundos } from '@/lib/format'
 import { hoyParaguay } from '@/lib/pos/fechas'
 import styles from './pos-workspace.module.css'
 
-const CONDICION: Record<string, string> = {
-  controlado_psicotropico: 'Psicotrópico', controlado_estupefaciente: 'Estupefaciente', receta_archivada: 'Receta archivada', bajo_receta: 'Bajo receta', venta_libre: 'Venta libre',
-}
 const conParentesis = (a: string | null, b: string | null) => (a === null ? '' : b ? `${a} (${b})` : a)
 
 /** Libro de medicamentos controlados (SPEC 6.4, T50): consulta por período, exportar CSV y verificar la integridad. */
 export default function PosLibroControlados() {
   const hoy = hoyParaguay()
-  const [articulos, setArticulos] = useState<ArticuloControlado[]>([])
+  const [articulos, setArticulos] = useState<ArticuloControlado[] | null>(null)
   const [articuloId, setArticuloId] = useState<number | null>(null)
   const [desde, setDesde] = useState(`${hoy.slice(0, 8)}01`)
   const [hasta, setHasta] = useState(hoy)
@@ -62,6 +61,8 @@ export default function PosLibroControlados() {
 
   const exportar = libro ? `/api/farmacia/libro/exportar?${new URLSearchParams({ articuloId: String(libro.articulo.id), desde: libro.desde, hasta: libro.hasta }).toString()}` : null
 
+  const sinArticulos = articulos ? 'No hay artículos controlados' : error ? 'No se pudieron cargar' : 'Cargando…'
+
   return <div className={styles.contentView}>
     <div className={styles.sectionTitle}>
       <div><span className={styles.eyebrow}>FARMACIA · AUDITORÍA</span><h1>Libro de controlados</h1><p>Entradas y salidas de psicotrópicos y estupefacientes, con receta, paciente y cadena de integridad.</p></div>
@@ -74,9 +75,9 @@ export default function PosLibroControlados() {
     <div className={styles.tablePanel}>
       <div className={styles.tableToolbar}>
         <label className={styles.cardSelectLabel}><span>Artículo</span>
-          <select value={articuloId ?? ''} onChange={(e) => setArticuloId(e.target.value ? Number(e.target.value) : null)} disabled={articulos.length === 0}>
-            {articulos.length === 0 && <option value="">No hay artículos controlados</option>}
-            {articulos.map((a) => <option key={a.id} value={a.id}>{a.nombre} · {a.sku}{a.esControlado ? '' : ' (ya no es controlado)'}</option>)}
+          <select value={articuloId ?? ''} onChange={(e) => setArticuloId(e.target.value ? Number(e.target.value) : null)} disabled={!articulos?.length}>
+            {!articulos?.length && <option value="">{sinArticulos}</option>}
+            {articulos?.map((a) => <option key={a.id} value={a.id}>{a.nombre} · {a.sku}{a.esControlado ? '' : ' (ya no es controlado)'}</option>)}
           </select>
         </label>
         <label className={styles.cardSelectLabel}><span>Desde</span><input type="date" value={desde} max={hasta || undefined} onChange={(e) => setDesde(e.target.value)}/></label>
@@ -88,15 +89,15 @@ export default function PosLibroControlados() {
 
       {verificacion && <div className={styles.moduleNotice} role="status">
         {verificacion.integro
-          ? <p><ShieldCheck size={15}/> Libro íntegro: {verificacion.articulosVerificados} {verificacion.articulosVerificados === 1 ? 'artículo verificado' : 'artículos verificados'}, sin folios faltantes ni alterados y con saldos que coinciden con el stock.</p>
+          ? <p><ShieldCheck size={15}/> Libro íntegro: {contar(verificacion.articulosVerificados, 'artículo verificado', 'artículos verificados')}, sin folios faltantes ni alterados y con saldos que coinciden con el stock.</p>
           : <>
-            <p className={styles.logoError}><ShieldAlert size={15}/> Se encontraron {verificacion.problemas.length} problemas en {verificacion.articulosVerificados} artículos verificados. Avisá al regente: el libro no debe corregirse a mano.</p>
+            <p className={styles.logoError}><ShieldAlert size={15}/> {verificacion.problemas.length === 1 ? 'Se encontró' : 'Se encontraron'} {contar(verificacion.problemas.length, 'problema')} en {contar(verificacion.articulosVerificados, 'artículo verificado', 'artículos verificados')}. Avisá al regente: el libro no debe corregirse a mano.</p>
             <ul>{verificacion.problemas.map((p, n) => <li key={n}><b>{p.articulo}</b>{p.folio !== null ? ` · folio ${p.folio}` : ''}: {p.problema}</li>)}</ul>
           </>}
       </div>}
 
       {libro && <div className={styles.moduleFeatures}>
-        <span>{CONDICION[libro.articulo.condicionVenta] ?? libro.articulo.condicionVenta} · unidad: {libro.articulo.unidadBase}</span>
+        <span>{TEXTO_CONDICION[libro.articulo.condicionVenta]} · unidad: {libro.articulo.unidadBase}</span>
         <span>Saldo inicial: <b>{libro.saldoInicial}</b></span>
         <span>Entradas: <b>{libro.entradas}</b></span>
         <span>Salidas: <b>{libro.salidas}</b></span>
@@ -108,9 +109,9 @@ export default function PosLibroControlados() {
         <tbody>
           {libro?.renglones.map((r) => <tr key={r.folio}>
             <td><b>{r.folio}</b></td>
-            <td>{r.fechaLocal}</td>
+            <td>{fechaHoraSegundos(r.fecha)}</td>
             <td>{r.tipoEtiqueta}{r.ventaId ? <small>venta N° {r.ventaId}</small> : null}{r.observacion ? <small>{r.observacion}</small> : null}</td>
-            <td>{r.numeroLote}{r.vencimiento ? <small>vto. {r.vencimiento}</small> : null}<small>saldo lote {r.saldoLote}</small></td>
+            <td>{r.numeroLote}{r.vencimiento ? <small>vto. {fechaDia(r.vencimiento)}</small> : null}<small>saldo lote {r.saldoLote}</small></td>
             <td className={styles.numeric}>{r.entrada || ''}</td>
             <td className={styles.numeric}>{r.salida || ''}</td>
             <td className={styles.numeric}><b>{r.saldoArticulo}</b></td>

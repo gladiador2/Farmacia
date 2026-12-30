@@ -1,6 +1,9 @@
 // La pantalla de venta en el mostrador: el cliente a medias no se descarta, los códigos de barra con letras o cortos se
-// encuentran, el botón del cobro entra en las pantallas comunes y el POS anda abierto por http desde otra PC de la red.
-import { abrirCobro, agregar, cerrarResultado, consultarBase, crearArticulo, dialogoCobro, entrar, expect, test, ventaRegistrada } from './utils.ts'
+// encuentran, el botón del cobro entra en las pantallas comunes, se paga con más de un medio y el POS anda abierto por http
+// desde otra PC de la red.
+import {
+    abrirCobro, abrirVenta, agregar, cerrarResultado, consultarBase, crearArticulo, dialogoCobro, entrar, esperarFacturaAprobada, expect, test, ventaRegistrada,
+} from './utils.ts'
 
 test('E2E-CLI-01: un RUC sin nombre no se descarta: el cobro dice qué falta y no vende', async ({ page }) => {
     const nombre = 'E2E Cliente a medias'
@@ -31,7 +34,7 @@ test('E2E-BAR-01: Enter encuentra cualquier código de barras que se pueda guard
     const quitar = page.getByRole('button', { name: `Quitar ${nombre}` })
     await buscador.fill('QA7840000001')
     await buscador.press('Enter')
-    await expect(page.getByText('1 líneas').or(page.getByText('1 línea', { exact: true }))).toBeVisible()
+    await expect(page.getByText('1 línea', { exact: true })).toBeVisible()
     await expect(quitar).toBeVisible()
     await expect(buscador).toHaveValue('')
     await buscador.fill('12345')
@@ -40,7 +43,11 @@ test('E2E-BAR-01: Enter encuentra cualquier código de barras que se pueda guard
 
     await buscador.fill('99999')
     await buscador.press('Enter')
-    await expect(page.getByRole('status')).toContainText('Ningún producto tiene el código 99999')
+    const aviso = page.getByRole('status')
+    await expect(aviso).toContainText('Ningún producto tiene el código 99999')
+    // No salió bien: no lleva el tilde.
+    await expect(aviso.locator('svg.lucide-check')).toHaveCount(0)
+    await expect(aviso.locator('svg.lucide-triangle-alert')).toBeVisible()
     await quitar.click()
     await expect(page.getByText('Tu venta comienza aquí')).toBeVisible()
 })
@@ -64,6 +71,45 @@ test('E2E-COB-01: el botón y los datos del cliente se ven enteros en 1366×768 
         await cobro.getByRole('button', { name: 'Cerrar' }).click()
         await expect(dialogoCobro(page)).toBeHidden()
     }
+})
+
+test('E2E-PAG-01: una venta pagada con dos medios: el efectivo paga el resto y da el vuelto, y el historial muestra los dos', async ({ page }) => {
+    test.setTimeout(90_000)
+    const nombre = 'E2E Dos medios'
+    await crearArticulo({ sku: 'E2E-PAG', nombre, precio: 25000, lotes: [{ numero: 'PAG-1', diasVencimiento: 300, saldo: 9 }] })
+    await entrar(page, 'cajero')
+    await agregar(page, nombre, nombre, 'Unidad', 4)
+    const cobro = await abrirCobro(page)
+    const confirmar = cobro.getByRole('button', { name: 'Confirmar cobro' })
+    const valor = (renglon: string) => cobro.getByText(renglon, { exact: true }).locator('xpath=following-sibling::b')
+    await cobro.getByRole('button', { name: 'Agregar otro medio de pago' }).click()
+    const otro = cobro.getByRole('group', { name: 'Otro medio de pago 1' })
+    await confirmar.click()
+    await expect(cobro.getByRole('alert')).toHaveText('Falta el monto de Tarjeta de débito')
+    await otro.getByLabel('Monto en Gs.').fill('100000')
+    await confirmar.click()
+    await expect(cobro.getByRole('alert')).toContainText('ya cubren el total')
+
+    await otro.getByLabel('Medio', { exact: true }).selectOption('transferencia')
+    await otro.getByLabel('Monto en Gs.').fill('60000')
+    await expect(valor('Efectivo paga el resto')).toHaveText('Gs. 40.000')
+    await cobro.getByLabel('MONTO RECIBIDO').fill('30000')
+    await confirmar.click()
+    await expect(cobro.getByRole('alert')).toHaveText('Lo entregado no cubre la parte en efectivo (Gs. 40.000)')
+    await cobro.getByLabel('MONTO RECIBIDO').fill('50000')
+    await expect(valor('Vuelto')).toHaveText('Gs. 10.000')
+    await confirmar.click()
+    const id = await ventaRegistrada(page)
+    await cerrarResultado(page)
+
+    expect(await consultarBase('SELECT tipo, monto, entregado, vuelto FROM pos.venta_pagos WHERE venta_id = $1 ORDER BY id', [id])).toEqual([
+        { tipo: 'efectivo', monto: 40000, entregado: 50000, vuelto: 10000 },
+        { tipo: 'transferencia', monto: 60000, entregado: null, vuelto: null },
+    ])
+    await esperarFacturaAprobada(page.request, id)
+    const detalle = await abrirVenta(page, id)
+    await expect(detalle).toContainText('Efectivo · vuelto Gs. 10.000')
+    await expect(detalle).toContainText('Transferencia')
 })
 
 test('E2E-LAN-01: abierto por http desde otra PC de la red (sin https) también se puede cobrar', async ({ playwright, baseURL }, info) => {

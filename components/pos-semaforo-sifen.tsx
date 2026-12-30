@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from 'react'
 import { ExternalLink, RefreshCw, ShieldAlert } from 'lucide-react'
+import { contar, fechaHoraSegundos } from '@/lib/format'
 import { ErrorSifen, obtenerConfiguracion, semaforoSifen, type SemaforoSifen } from '@/lib/sifen-api'
 import styles from './pos-workspace.module.css'
 
@@ -53,8 +54,8 @@ export default function PosSemaforoSifen() {
   const esMio = (s: Servicio) => config !== null && (s.ambiente === config.ambiente || s.ambiente === null)
   const relevantes = data ? (config ? data.servicios.filter(esMio) : data.servicios) : []
   const general: Estado = error ? 'rojo' : peor(relevantes)
-  const consultado = data ? new Date(data.consultadoEn).toLocaleTimeString('es-PY') : '—'
-  const subtituloGeneral = error ? 'No se pudo consultar' : config ? `ambiente de ${AMBIENTE[config.ambiente]}` : `${data?.servicios.length ?? 0} servicios`
+  const consultado = data ? fechaHoraSegundos(data.consultadoEn).slice(11) : '—'
+  const subtituloGeneral = error ? 'No se pudo consultar' : !data ? 'Consultando…' : config ? `ambiente de ${AMBIENTE[config.ambiente]}` : contar(data.servicios.length, 'servicio')
 
   return <div className={styles.contentView}>
     <div className={styles.sectionTitle}>

@@ -2,14 +2,14 @@
 
 import { useState, type FormEvent } from 'react'
 import { FileText, X } from 'lucide-react'
+import { CONDICIONES_VENTA } from '@/lib/farmacia/condiciones'
 import { REGLAS_RECETA, validarReceta } from '@/lib/farmacia/recetas'
 import type { DocumentoTipoPaciente, RecetaEntrada, TipoReceta } from '@/lib/farmacia/recetas'
-import type { ArticuloCatalogo, CondicionVenta } from '@/lib/pos-types'
+import type { ArticuloCatalogo } from '@/lib/pos-types'
 import type { RecetaPedido } from '@/lib/ventas/esquemas'
+import { useEscape } from './usar-escape'
 import styles from './pos-workspace.module.css'
 
-// De la condición menos a la más exigente: la receta tiene que servir para la más exigente del carrito.
-const ORDEN: CondicionVenta[] = ['venta_libre', 'bajo_receta', 'receta_archivada', 'controlado_psicotropico', 'controlado_estupefaciente']
 const TIPOS: { valor: TipoReceta; texto: string }[] = [
   { valor: 'simple', texto: 'Simple' }, { valor: 'archivada', texto: 'Archivada (retenida)' }, { valor: 'oficial', texto: 'Oficial (formulario especial)' },
 ]
@@ -29,7 +29,9 @@ export default function PosRecetaDialog({ articulos, hoy, validezDias, inicial, 
   onGuardar: (r: RecetaPedido) => void
   onCancelar: () => void
 }) {
-  const condicion = articulos.map((a) => a.condicionVenta).sort((a, b) => ORDEN.indexOf(b) - ORDEN.indexOf(a))[0] ?? 'bajo_receta'
+  useEscape(onCancelar)
+  // La receta tiene que servir para la condición más exigente del carrito.
+  const condicion = articulos.map((a) => a.condicionVenta).sort((a, b) => CONDICIONES_VENTA.indexOf(b) - CONDICIONES_VENTA.indexOf(a))[0] ?? 'bajo_receta'
   const regla = REGLAS_RECETA[condicion]
   const [tipo, setTipo] = useState<TipoReceta>(inicial?.tipo ?? regla.tipos[0] ?? 'simple')
   const [numero, setNumero] = useState(inicial?.numero ?? '')

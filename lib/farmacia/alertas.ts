@@ -2,7 +2,8 @@
 import { consultar, pool } from '../pos/db.ts'
 import type { Ejecutor } from '../pos/db.ts'
 import { contextoLotes } from '../inventario/lotes.ts'
-import type { EstadoLote } from './fefo.ts'
+import { bajaPorVencimiento, motivoNoVendible } from './fefo.ts'
+import type { EstadoLote, MotivoNoVendible } from './fefo.ts'
 import { nivelVencimiento } from './vencimientos.ts'
 
 export interface LoteAlerta {
@@ -16,7 +17,12 @@ export interface LoteAlerta {
     vencimiento: string
     dias: number
     saldo: number
+    /** Lo que decidió una persona (cuarentena, bloqueo…); por sí solo no dice si se puede vender. */
     estado: EstadoLote
+    /** Por qué no se puede vender hoy, o null si se puede: un lote vencido sigue con el estado «disponible». */
+    motivoNoVendible: MotivoNoVendible | null
+    /** Ya corresponde darlo de baja por vencimiento; antes de esa fecha sale por retiro. */
+    bajaPorVencimiento: boolean
 }
 
 export interface StockBajo {
@@ -42,10 +48,10 @@ export async function obtenerAlertas(ejecutor: Ejecutor = pool, ahora: Date = ne
     const ctx = await contextoLotes(ejecutor, ahora)
     const lotes = await consultar<{
         id: number; articulo_id: number; articulo: string; sku: string; es_controlado: boolean; requiere_cadena_frio: boolean
-        numero: string; vencimiento: string; saldo: number; estado: EstadoLote
+        numero: string; vencimiento: string; saldo: number; estado: EstadoLote; recibido_en: Date
     }>(
         `SELECT l.id, l.articulo_id, a.nombre_comercial AS articulo, a.sku, a.es_controlado, a.requiere_cadena_frio, l.numero,
-                to_char(l.vencimiento, 'YYYY-MM-DD') AS vencimiento, l.saldo, l.estado
+                to_char(l.vencimiento, 'YYYY-MM-DD') AS vencimiento, l.saldo, l.estado, l.recibido_en
          FROM pos.lotes l JOIN pos.articulos a ON a.id = l.articulo_id
          WHERE l.saldo > 0 AND l.vencimiento IS NOT NULL AND l.vencimiento <= $1::date + $2::int
          ORDER BY l.vencimiento, l.id`,
@@ -58,6 +64,8 @@ export async function obtenerAlertas(ejecutor: Ejecutor = pool, ahora: Date = ne
         const item: LoteAlerta = {
             loteId: l.id, articuloId: l.articulo_id, articulo: l.articulo, sku: l.sku, esControlado: l.es_controlado,
             requiereCadenaFrio: l.requiere_cadena_frio, numero: l.numero, vencimiento: l.vencimiento, dias: dias ?? 0, saldo: l.saldo, estado: l.estado,
+            motivoNoVendible: motivoNoVendible({ ...l, recibidoEn: l.recibido_en.toISOString() }, ctx),
+            bajaPorVencimiento: bajaPorVencimiento(l.vencimiento, ctx),
         }
         if (nivel === 'vencido') r.vencidos.push(item)
         else if (nivel === 'critico') r.criticos.push(item)

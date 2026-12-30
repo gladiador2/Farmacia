@@ -28,11 +28,12 @@ export const ajuste = conPermiso('stock.ajustar', async (req, _ctx, s) => {
     return Response.json(ok(await ajustar((await cuerpo(req)) as AjusteEntrada, s.usuarioId, s.permisos)), { status: 201 })
 })
 
-/** GET /api/inventario/movimientos?articuloId&loteId&desde&hasta → kardex */
+/** GET /api/inventario/movimientos?q&articuloId&loteId&desde&hasta → kardex */
 export const movimientos = conPermiso('articulos.ver', async (req) => {
     const articuloId = parametro(req, 'articuloId')
     const loteId = parametro(req, 'loteId')
     return Response.json(ok(await listarMovimientos({
+        q: parametro(req, 'q') ?? undefined,
         articuloId: articuloId ? enteroPositivo(articuloId, 'articuloId') : undefined,
         loteId: loteId ? enteroPositivo(loteId, 'loteId') : undefined,
         desde: diaDeFiltro('desde', parametro(req, 'desde')) ?? undefined,
