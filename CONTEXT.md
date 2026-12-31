@@ -122,7 +122,7 @@ T56 (retiro de lo viejo, 2026-12-23).
 | Controlados | `lib/farmacia/libro.ts`, `components/pos-libro-controlados.tsx` | Libro con hash encadenado, exportar CSV, verificar |
 | Comprobantes | `lib/comprobantes/`, `components/pos-{comprobantes-config,ticket-preview}.tsx` | Plantillas versionadas; reimpresión fiel; KuDE histórico |
 | Auditoría | `lib/pos/bitacora.ts`, `components/pos-bitacora.tsx` | Bitácora que no se borra |
-| Pruebas | `lib/**/*.test.ts`, `tests/e2e/` | `corepack pnpm test` (373) y `corepack pnpm test:e2e` (85, Playwright con el Chrome del sistema) |
+| Pruebas | `lib/**/*.test.ts`, `tests/e2e/` | `corepack pnpm test` (374) y `corepack pnpm test:e2e` (85, Playwright con el Chrome del sistema) |
 
 Entre el 2026-12-29 y el 2026-12-30 se corrigieron las 39 fallas que encontró la revisión QA de la demo y se retiraron las
 pantallas de la maqueta que no hacían nada: «Módulos» y «Consultas IA» (SQLCoder). El sistema es solo para farmacias: no se

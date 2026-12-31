@@ -65,7 +65,9 @@ function describirErrorPg(error, sql) {
  */
 export async function aplicarMigraciones(cliente, { carpeta = CARPETA_MIGRACIONES, soloVerificar = false, log = () => {} } = {}) {
     const migraciones = leerMigraciones(carpeta);
-    await cliente.query('SELECT pg_advisory_lock($1)', [CLAVE_BLOQUEO]);
+    // ADAPTADO para farmacia: verificar solo lee y no toma el bloqueo. El servidor verifica al arrancar y en «Estado de SIFEN»; si se
+    // detiene justo ahí (Amplify lo congela entre pedidos), los demás esperaban sin límite y la cola de facturas no arrancaba.
+    if (!soloVerificar) await cliente.query('SELECT pg_advisory_lock($1)', [CLAVE_BLOQUEO]);
     try {
         const { rows: [{ existe }] } = await cliente.query(
             `SELECT to_regclass('${ESQUEMA}.schema_migraciones') IS NOT NULL AS existe`);
@@ -134,7 +136,7 @@ export async function aplicarMigraciones(cliente, { carpeta = CARPETA_MIGRACIONE
         resultado.pendientes = [];
         return resultado;
     } finally {
-        await cliente.query('SELECT pg_advisory_unlock($1)', [CLAVE_BLOQUEO]).catch(() => {});
+        if (!soloVerificar) await cliente.query('SELECT pg_advisory_unlock($1)', [CLAVE_BLOQUEO]).catch(() => {});
     }
 }
 

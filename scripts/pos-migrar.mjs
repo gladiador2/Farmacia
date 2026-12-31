@@ -66,7 +66,8 @@ function describirErrorPg(error, sql) {
  */
 export async function aplicarMigraciones(cliente, { carpeta = CARPETA_MIGRACIONES, soloVerificar = false, log = () => {} } = {}) {
     const migraciones = leerMigraciones(carpeta);
-    await cliente.query('SELECT pg_advisory_lock($1)', [CLAVE_BLOQUEO]);
+    // Verificar solo lee: no toma el bloqueo ni espera a nadie (como en scripts/sifen-migrar.mjs).
+    if (!soloVerificar) await cliente.query('SELECT pg_advisory_lock($1)', [CLAVE_BLOQUEO]);
     try {
         // Exige antes sifen.schema_migraciones: se corre `corepack pnpm sifen:migrar` primero.
         const { rows: [{ existe: existeSifen }] } = await cliente.query(
@@ -142,7 +143,7 @@ export async function aplicarMigraciones(cliente, { carpeta = CARPETA_MIGRACIONE
         resultado.pendientes = [];
         return resultado;
     } finally {
-        await cliente.query('SELECT pg_advisory_unlock($1)', [CLAVE_BLOQUEO]).catch(() => {});
+        if (!soloVerificar) await cliente.query('SELECT pg_advisory_unlock($1)', [CLAVE_BLOQUEO]).catch(() => {});
     }
 }
 

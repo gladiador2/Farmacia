@@ -131,6 +131,9 @@ corepack pnpm sifen:generar-clave     # Nueva SIFEN_CLAVE_CIFRADO
 - El stock cambia solo por `pos.registrar_movimiento`; movimientos, libro, bitácora y recetas no se editan ni se borran
 - Nunca editar una migración aplicada: los cambios van en `db/pos/00NN_*.sql` nuevo
 - Bloqueos: el `FOR UPDATE` en una sentencia y lo demás en otra; orden artículos → lotes, por `id`
+- Lo que corre al arrancar o por su cuenta no toma bloqueos de sesión (`pg_advisory_lock`): Amplify congela el servidor entre
+  pedidos y el bloqueo queda tomado sin límite. Trababa «Estado de SIFEN» y, en el servidor que esperaba, la cola de facturas no
+  arrancaba: `verificarMigraciones` ya no lo toma (2026-12-31, I-MIG-06)
 - La plata que entra o sale de una caja se anota en `pos.movimientos_caja` en la misma transacción que la operación
   (`lib/caja/movimientos.ts`). Al bloquear, la caja va antes que los artículos
 - Lo que suma stock, cobra o emite lleva una clave de reintento (`idempotencia` + `hash_pedido`, `lib/pos/idempotencia.ts`):

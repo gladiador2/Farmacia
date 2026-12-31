@@ -4,9 +4,10 @@ import { spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { readdirSync, readFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
-import { fileURLToPath } from 'node:url'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 import pg from 'pg'
 import { PERMISOS } from '../../auth/catalogo-permisos.ts'
+import type { ModuloMigrador } from '../../sifen/db/migraciones.ts'
 
 const RAIZ = resolve(dirname(fileURLToPath(import.meta.url)), '../../..')
 const CARPETA = join(RAIZ, 'db', 'pos')
@@ -43,6 +44,26 @@ test('las migraciones registradas coinciden con los archivos (sha256)', async ()
             assert.equal(r.sha256, m.sha256)
         }
     } finally {
+        await c.end()
+    }
+})
+
+test('I-MIG-06: verificar las migraciones no espera a nadie; aplicarlas espera su turno', async () => {
+    const otro = new pg.Client({ connectionString: process.env.DATABASE_URL })
+    const c = new pg.Client({ connectionString: process.env.DATABASE_URL })
+    await otro.connect()
+    await c.connect()
+    try {
+        // Un servidor que se detuvo con los dos bloqueos tomados: Amplify lo congela apenas termina de contestar.
+        await otro.query('SELECT pg_advisory_lock(727274101), pg_advisory_lock(727274102)')
+        await c.query("SET lock_timeout = '500ms'")
+        for (const guion of ['sifen-migrar.mjs', 'pos-migrar.mjs']) {
+            const { aplicarMigraciones } = (await import(pathToFileURL(join(RAIZ, 'scripts', guion)).href)) as ModuloMigrador
+            assert.deepEqual((await aplicarMigraciones(c, { soloVerificar: true })).pendientes, [], guion)
+            await assert.rejects(aplicarMigraciones(c, {}), { code: '55P03' }, `${guion}: dos migraciones a la vez`)
+        }
+    } finally {
+        await otro.end()
         await c.end()
     }
 })

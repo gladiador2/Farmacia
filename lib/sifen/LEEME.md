@@ -79,7 +79,8 @@ extensión `.ts`) y sus reglas de tipos, más estrictas que las del resto de far
   número; las propias de farmacia van de `1001` en adelante (`1001_farmacia_search_path.sql` fija el `search_path` de
   las funciones de los disparadores). `0003_asistente.sql` de BackendApp no se copió (es del asistente).
 - `scripts/sifen-migrar.mjs` (adaptado de BackendApp `scripts/migrar-base.mjs`) registra cada migración con su sha256
-  en `sifen.schema_migraciones`. **Una migración aplicada no se edita**: los cambios van en un archivo nuevo.
+  en `sifen.schema_migraciones`. **Una migración aplicada no se edita**: los cambios van en un archivo nuevo. Verificar
+  (`soloVerificar`) no toma el bloqueo que impide dos migraciones a la vez: el de BackendApp sí, y en Amplify quedaba tomado.
 - Acceder a las tablas SIFEN solo desde `lib/sifen` (o con `sifen.` delante); para cambiar datos, usar la API o los
   servicios: guardan historial y auditoría y respetan los disparadores (por ejemplo, la numeración nunca baja).
 
