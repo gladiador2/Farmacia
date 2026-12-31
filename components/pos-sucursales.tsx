@@ -118,18 +118,17 @@ export default function PosSucursales() {
   // El encabezado y las demás pantallas saben cuáles hay por la sesión.
   const cambio = async () => { await Promise.all([cargar(), actualizar()]) }
   const activas = lista?.sucursales.filter((s) => s.activa).length ?? 0
-  const deUna = lista !== null && !lista.puedeCrear && lista.sucursales.length === 1
 
   return <section className={styles.contentView} aria-labelledby="titulo-sucursales">
     <div className={styles.sectionTitle}><div>
       <span className={styles.eyebrow}>SISTEMA · SUCURSALES</span>
       <h1 id="titulo-sucursales">Sucursales</h1>
-      <p>{deUna ? 'La farmacia tiene una sola: su nombre se muestra recién cuando hay otra.' : 'Cada una tiene su stock, sus cajas, su libro de controlados y el establecimiento con el que factura. Los productos y sus precios son los mismos en todas.'}</p>
+      <p>{lista?.sucursales.length === 1 && 'La farmacia tiene una sola: su nombre se muestra recién cuando hay otra. '}Cada una tiene su stock, sus cajas, su libro de controlados y el establecimiento con el que factura. Los productos y sus precios son los mismos en todas.</p>
     </div></div>
     {error && <p className={styles.logoError} role="alert">{error}</p>}
     <div className={styles.tablePanel}>
       {lista === null ? !error && <p className={`${propio.nota} ${propio.sola}`}>Cargando…</p> : <>
-        {lista.puedeCrear && <SucursalNueva puntos={lista.puntosLibres} onCreada={cambio}/>}
+        <SucursalNueva puntos={lista.puntosLibres} onCreada={cambio}/>
         <ul className={propio.lista} aria-label="Sucursales">{lista.sucursales.map((s) => <Sucursal key={s.id} s={s} puedeCerrar={activas > 1} onCambio={cambio}/>)}</ul>
       </>}
     </div>

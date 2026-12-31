@@ -50,7 +50,7 @@ Neon**. El build lo define `amplify.yml` (pnpm con Node 22). No hay backend de A
 
 3. *Save and deploy*. Cada `git push` a `main` vuelve a publicar. Si la versión trae migraciones nuevas (`db/pos` o
    `db/sifen`), aplicarlas en Neon **antes** del push, con los comandos del paso 1.3 (`sifen:migrar` y `pos:migrar`): el
-   build no las corre, y el código nuevo falla con la base vieja.
+   build no las corre, y el código nuevo falla con la base vieja. La de varias sucursales pide más cuidado (§5).
 4. `SIFEN_HOSTS_PERMITIDOS` se conoce después de crear la app: cargarlo y hacer *Redeploy this version*. Sin él, toda
    la API `/api` responde «solo acepta pedidos locales».
 
@@ -76,3 +76,37 @@ Amplify las variables de la consola no llegan solas al servidor en ejecución. T
   `SIFEN_PROXIES_CONFIABLES`, en la consola, y volver a publicar.
 - Configurar la empresa en «Factura electrónica» (simulado) y hacer una venta de prueba: al cobrar, pide abrir la caja.
 - Logs del servidor: consola de Amplify → *Hosting* → *Monitoring* → *Logs* (CloudWatch).
+
+## 4. El servidor de una farmacia con varias sucursales
+
+Para operar, Amplify no sirve (ver «Limitaciones»): hace falta **un** servidor para todas las sucursales, siempre encendido, con
+`next start` como servicio. Puede ser la PC del local principal o uno alquilado. Si está en un local y ahí se corta internet, las
+demás no venden.
+
+1. **Conexión segura.** Por ella van las claves y la sesión: no abrir el puerto del POS a internet sin cifrar. Hay dos formas:
+   - una **VPN** entre los locales, y cada PC entra por la dirección que el servidor tiene en ella;
+   - un **dominio con HTTPS**, con un proxy (Caddy, nginx) delante de `next start`. El proxy tiene que pasar la cabecera `Host` como
+     llegó y `X-Forwarded-Proto`. Caddy lo hace solo; en nginx van `proxy_set_header Host $host;` y
+     `proxy_set_header X-Forwarded-Proto $scheme;`.
+2. **`SIFEN_HOSTS_PERMITIDOS`** en `.env`, con esa dirección, sin `https://` ni puerto. Sin eso, la API les contesta a las otras
+   sucursales «solo acepta pedidos locales». `SIFEN_PROXIES_CONFIABLES` hace falta solo si el proxy está en otra máquina.
+3. **Respaldo diario** con `pg_dump`, guardado en otro lugar junto con `SIFEN_CLAVE_CIFRADO`. Perder ese servidor es perder los datos de
+   todas las sucursales.
+4. Desde la otra sucursal, entrar y ver en «Bitácora» que la IP del ingreso sea la suya y no la del proxy.
+
+Cómo se abre cada una está en [docs/FARMACIA.md](./docs/FARMACIA.md) §13.
+
+## 5. Pasar una base que ya se usa a la versión con sucursales
+
+Las migraciones `0012` y `0013` de `db/pos` no borran ningún dato: lo cargado queda en la primera sucursal. Con `0013` aplicada, la
+versión anterior del programa no puede vender, así que se hace con la farmacia cerrada y la cadena de la base en `$env:DATABASE_URL`, como
+en el paso 1.3:
+
+1. Respaldo: `pg_dump -Fc -f farmacia.dump $env:DATABASE_URL`, con un `pg_dump` de la versión del servidor o más nuevo.
+2. Si la base tiene años de movimientos, medir antes la migración en una copia restaurada de ese respaldo: lee las tablas enteras.
+3. Con el código nuevo ya en la PC y `corepack pnpm install` hecho, `corepack pnpm sifen:migrar` y `corepack pnpm pos:migrar`.
+4. `corepack pnpm build` y reiniciar el servidor. En Amplify, el push.
+5. Comprobar una venta con su factura, **antes** de crear la segunda sucursal.
+
+Mientras haya una sola se puede volver atrás: `psql -1 -v ON_ERROR_STOP=1 -f db/pos/pendientes/deshacer_0013.sql $env:DATABASE_URL` y la
+versión anterior del programa, que trabaja con `0012`. Con dos, el guion se niega: hace falta el respaldo.

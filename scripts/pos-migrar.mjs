@@ -14,16 +14,13 @@
 // lib/sifen/db/migraciones.ts importa aplicarMigraciones() de este mismo archivo.
 
 import { createHash } from 'node:crypto';
-import { copyFileSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import pg from 'pg';
 
 export const RAIZ = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 export const CARPETA_MIGRACIONES = join(RAIZ, 'db', 'pos');
-/** Las que todavía no se publican: pos:migrar no las lee. */
-export const CARPETA_PENDIENTES = join(CARPETA_MIGRACIONES, 'pendientes');
 export const ESQUEMA = 'pos';
 
 const PATRON_ARCHIVO = /^(\d{4})_([a-z0-9_]+)\.sql$/;
@@ -147,24 +144,6 @@ export async function aplicarMigraciones(cliente, { carpeta = CARPETA_MIGRACIONE
         return resultado;
     } finally {
         if (!soloVerificar) await cliente.query('SELECT pg_advisory_unlock($1)', [CLAVE_BLOQUEO]).catch(() => {});
-    }
-}
-
-/**
- * Solo para bases *_test: las de db/pos y además las de db/pos/pendientes, para probar lo que todavía no se publica. Las junta
- * en una carpeta temporal porque el migrador compara la base con una sola carpeta.
- */
-export async function aplicarConPendientes(cliente, { log = () => {} } = {}) {
-    const { rows: [{ base }] } = await cliente.query('SELECT current_database() AS base');
-    if (!/_test$/.test(base)) throw new ErrorMigracion(`Las migraciones pendientes se prueban solo en una base *_test, no en "${base}"`);
-    const carpeta = mkdtempSync(join(tmpdir(), 'farmacia-migraciones-'));
-    try {
-        for (const origen of [CARPETA_MIGRACIONES, CARPETA_PENDIENTES]) {
-            for (const nombre of readdirSync(origen).filter((n) => PATRON_ARCHIVO.test(n))) copyFileSync(join(origen, nombre), join(carpeta, nombre));
-        }
-        return await aplicarMigraciones(cliente, { carpeta, log });
-    } finally {
-        rmSync(carpeta, { recursive: true, force: true });
     }
 }
 

@@ -85,6 +85,15 @@ test('E2E-SUC-01: con una sola sucursal nada dice que puede haber otras', async 
     }
 })
 
+test('E2E-SUC-01: a quien las administra, «Sucursales» le dice que hay una sola y qué hace falta para abrir otra', async ({ page }) => {
+    await entrar(page, 'administrador')
+    await menu(page, 'Sucursales').click()
+    await expect(page.getByRole('list', { name: 'Sucursales' }).getByText('Casa central', { exact: true })).toBeVisible()
+    await expect(page.getByText('La farmacia tiene una sola: su nombre se muestra recién cuando hay otra.')).toBeVisible()
+    await expect(page.getByText('Para agregar otra hace falta un establecimiento, con su punto de expedición, con el que no facture ninguna')).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Cerrar', exact: true })).toHaveCount(0)
+})
+
 test.describe('con Centro y Norte', () => {
     test.beforeAll(() => {
         const salida = execFileSync(process.execPath, ['--disable-warning=MODULE_TYPELESS_PACKAGE_JSON', 'tests/e2e/segunda-sucursal.ts', String(usuario('administrador').id)], { encoding: 'utf8' })

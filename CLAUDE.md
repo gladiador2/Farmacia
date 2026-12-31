@@ -7,7 +7,8 @@ Next.js, React y Tailwind CSS; hoy tiene PostgreSQL, usuarios y permisos, catál
 factura electrónica SIFEN, arqueo de caja, medicamentos controlados, comprobantes y pruebas E2E.
 
 **Estado:** `SPEC_TECNICO.md` (T01–T56) reemplazó las fases 8–11 de `PLAN.md`; están hechas todas (detalle al final
-de este archivo). Lo que sigue es la fase 12 de `PLAN.md` (certificado real y SIFEN de producción).
+de este archivo). Varias sucursales (`PLAN_MULTISUCURSAL.md`) está hecho en la rama `multisucursal`, sin publicar. Lo que sigue es la
+fase 12 de `PLAN.md` (certificado real y SIFEN de producción).
 Contexto en `CONTEXT.md`; operación de la farmacia en `docs/FARMACIA.md`; facturación en `docs/SIFEN.md`; base de
 datos en `DB-CONNECTION.md`; reglas de código en `PROGRAMMING-RULES.md`.
 
@@ -45,7 +46,7 @@ farmacia/
 │   ├── api-cliente.ts, sifen-api.ts  # clientes del navegador
 │   └── pos-types.ts               # Tipos del dominio del POS
 ├── db/
-│   ├── pos/                       # Migraciones del esquema pos (0001–0012), pendientes/ (todavía no se publican) y semillas/demo.sql
+│   ├── pos/                       # Migraciones del esquema pos (0001–0013), pendientes/deshacer_0013.sql y semillas/demo.sql
 │   └── sifen/                     # Migraciones del esquema sifen
 ├── docs/                          # FARMACIA.md (operación), SIFEN.md (facturación)
 ├── tests/e2e/                     # Specs de Playwright (playwright.config.ts en la raíz)
@@ -69,6 +70,7 @@ farmacia/
 ✅ Pantallas de configuración SIFEN, de ticket/KuDE y de ajustes del POS; descuentos por línea con tope  
 ✅ Facturación por período (hoy, 7 o 30 días, mes, año) con todos los comprobantes  
 ✅ Apariencia configurable por terminal (6 temas, claro/oscuro/automático, densidad, tamaño, bordes, contraste)  
+✅ Varias sucursales con un mismo RUC: cada una con su stock, sus cajas, su libro y su factura, y cada usuario con las suyas (sin publicar)  
 ❌ Certificado real y SIFEN de producción (`PLAN.md` fase 12)  
 
 ## 🚀 Comandos Disponibles
@@ -179,7 +181,7 @@ corepack pnpm sifen:generar-clave     # Nueva SIFEN_CLAVE_CIFRADO
 
 ---
 
-**Última actualización:** 2026-12-30  
+**Última actualización:** 2026-12-31  
 **Versión del Stack:** Next.js 16.4.6, React 19, TypeScript 5.7.3
 
 ## Progreso de SPEC_TECNICO (T01–T56 hechos)
@@ -530,16 +532,17 @@ Migración `0011_cajas.sql` (solo agrega). El uso está en `docs/FARMACIA.md` §
   `preparar-base.ts` dejan «Caja 1» abierta. Verificado: `tsc`, `test` 373/373, `build` y `test:e2e` 85/85. Sin probar: el
   arqueo impreso en papel de 80 mm.
 
-## Varias sucursales (en curso, 2026-12-31)
+## Varias sucursales (2026-12-31)
 
 Pedido del usuario: «hacer esta aplicacion multisucursal sin romper nada, permisos por roles para que los usuarios no puedan ver
 cosas de otra sucursal a no ser tengan el permiso». Decidió: mismo RUC para todas y un solo servidor (se vende con internet). Las
-reglas, el modelo y las tareas (M01–M20) están en `PLAN_MULTISUCURSAL.md`; se trabaja en la rama `multisucursal`.
+reglas, el modelo y las tareas (M01–M20, hechas) están en `PLAN_MULTISUCURSAL.md`; el código, en la rama `multisucursal`. Sin publicar:
+aplicar 0012 y 0013 a una base que se usa pide el visto bueno del usuario y un respaldo antes (`DEPLOYMENT.md` §5).
 
 - **Con una sola sucursal nada cambia**: ni un texto, ni un dato, ni un permiso. Es la regla que no se negocia.
-- **Base** (0012): `sucursal_id` en lo que es de un local, y claves foráneas de dos columnas que impiden mezclar dos sucursales en
-  una operación. `db/pos/pendientes/` no lo lee `pos:migrar`: 0013 saca lo que impide la segunda sucursal y, con ella, el código que
-  no escribe la sucursal no puede vender.
+- **Base** (0012 y 0013): `sucursal_id` en lo que es de un local, sin valor por defecto, y claves foráneas de dos columnas que impiden
+  mezclar dos sucursales en una operación. Con 0013, el código que no escribe la sucursal no puede vender: van juntos. Mientras haya una
+  sola se deshace con `db/pos/pendientes/deshacer_0013.sql`, que `pos:migrar` no lee (I-SUC-06).
 - **El alcance de un pedido** (`lib/sucursales/alcance.ts`, puro): qué sucursales ve quien lo hace y en cuál está. Ver no es trabajar:
   `sucursalVista` para mirar, `sucursalDe` para operar, y `exigirVisible` / `exigirActual` para algo que se pide por su id. `conPermiso`
   lo deja en la sesión con la cabecera `X-Sucursal` (la pone cada pestaña) o la cookie `farmacia_sucursal`, y no corta: salir tiene
@@ -597,6 +600,8 @@ reglas, el modelo y las tareas (M01–M20) están en `PLAN_MULTISUCURSAL.md`; se
   puede hacer de todo pero solo en Norte recorre todas las rutas del POS y del motor: la marca no puede salir en ninguna respuesta y nada
   de Centro puede cambiar. Si dos comprobaciones cuidan lo mismo (`obtenerVenta` y `exigirVentaVisible`, `cerrarArqueo` y `trabarCaja`),
   la prueba falla recién cuando faltan las dos.
-- **Pruebas:** los `*.sucursales.test.ts` corren en `farmacia_pos_sucursales_test`, con 0013 y dos sucursales (`dosSucursales()` en
+- **Pruebas:** los `*.sucursales.test.ts` corren en `farmacia_pos_sucursales_test`, con dos sucursales (`dosSucursales()` en
   `lib/pos/pruebas/fixtures.ts`: Centro, 001, y Norte, 002). Lo que se prueba con una sola no puede compartir la base con ellos. En el
   E2E, `sucursales.spec.ts` corre después de todas las demás y abre la segunda; sola, `corepack pnpm test:e2e -- sucursales --no-deps`.
+  Verificado: `tsc`, `test` 476/476, `build`, `test:e2e` 104/104, `sifen:tipos`, `sifen:verificar-parches`, `sifen:prueba` y
+  `sifen:prueba:next` 17/17. Sin probar: SIFEN real, una base con años de movimientos y el ticket en papel de 80 mm.

@@ -36,7 +36,8 @@ corepack pnpm start            # dejarlo corriendo como servicio: la cola de fac
 7. **Caja:** antes de la primera venta hay que abrirla, con el efectivo que ya tenga (sección 6). Viene una, «Caja 1»; si en
    el mostrador hay más, se agregan en «Caja» > «Cajas».
 
-Al instalar una versión nueva, repetir `corepack pnpm install`, `sifen:migrar`, `pos:migrar` y `build`, y reiniciar.
+Al instalar una versión nueva: con el POS cerrado, respaldar la base (sección 12), repetir `corepack pnpm install`, `sifen:migrar`,
+`pos:migrar` y `build`, reiniciar y comprobar una venta antes de volver a atender.
 
 ## 2. Usuarios, roles y permisos
 
@@ -343,7 +344,7 @@ sistema dice cuánto resta en efectivo: si esa plata ya había salido de la caja
 **Más de una caja.** Se agregan en «Caja» > «Cajas» (`ajustes.editar`). Cada una tiene su fondo y su arqueo. Cada terminal
 elige la suya la primera vez que cobra, y la recuerda; se cambia con el botón que lleva el nombre de la caja, en el punto de
 venta. Una caja no se borra: se desactiva, y para eso tiene que estar cerrada. Todas facturan con el mismo punto de
-expedición, el que está por defecto en «Factura electrónica».
+expedición, el que está por defecto en «Factura electrónica»; con varias sucursales, las de cada una, con el suyo (sección 13).
 
 Las ventas de antes de que hubiera cajas (diciembre de 2026) no entran en ningún arqueo. Si una se anula o se devuelve, eso
 sí resta en el arqueo de ese momento.
@@ -449,7 +450,8 @@ ingreso y en los comprobantes nuevos. El logo es el del ticket y el KuDE (`compr
 
 ## 12. Respaldo
 
-- Respaldo diario de la base `farmacia` (incluye ventas, stock, libro y facturas).
+- Respaldo diario de la base `farmacia` (incluye ventas, stock, libro y facturas, de todas las sucursales), guardado en otro equipo.
+  Cada tanto, restaurarlo en una base de prueba: un respaldo que nunca se restauró no se sabe si sirve.
 - Guardar aparte, en lugar seguro, el valor de `SIFEN_CLAVE_CIFRADO` del `.env`: sin él hay que volver a cargar el
   certificado y el CSC.
 
@@ -466,6 +468,22 @@ en ninguna pantalla: solo quien administra las sucursales ve la sección «Sucur
 | Emisor, timbrado y certificado | Establecimiento y punto con los que factura, y su numeración |
 | | Libro de controlados, con sus folios y su saldo |
 
+### Antes de abrir otra
+
+Lo que no depende del sistema, conviene empezarlo con tiempo:
+
+1. **DNIT.** El local nuevo tiene que estar habilitado como establecimiento, con su punto de expedición. Un mismo timbrado admite
+   varios; cómo se da de alta el nuevo lo confirma el contador.
+2. **Controlados.** Cada sucursal lleva su propio libro. Que corresponda así, y si el local necesita su propio regente, lo confirma
+   el regente con DINAVISA.
+3. **Servidor.** Es uno solo para todas y tiene que estar siempre encendido ([DEPLOYMENT.md](../DEPLOYMENT.md) §4). Una sucursal sin
+   internet no vende hasta que vuelva: conviene una segunda conexión.
+4. **Respaldo** (sección 12). Con una sola sucursal todavía se puede volver a la versión anterior del sistema; creada la segunda, solo
+   con el respaldo.
+5. **Quién puede qué.** Un administrador ve todas las sucursales y trabaja en cualquiera. Con una sola, quien tiene el permiso
+   `usuarios.administrar` puede dar cualquier rol, también el de administrador: revisar en «Usuarios» quiénes lo son y quiénes lo
+   tienen antes de crear la segunda.
+
 ### Abrir una sucursal
 
 1. En «Factura electrónica», cargar su establecimiento (con su dirección, que es la que sale en el ticket), su punto de expedición
@@ -475,6 +493,9 @@ en ninguna pantalla: solo quien administra las sucursales ve la sección «Sucur
    caja. Con qué establecimiento factura no se puede cambiar después.
 3. En «Usuarios», elegir quién trabaja ahí.
 4. En «Sucursales», «Activar». Mientras falte algo, la lista «Para activarla» dice qué es.
+5. Con la nueva elegida en el encabezado, cargar su stock en «Compras».
+6. Abrir su caja, hacer una venta de prueba y mirar la factura: el número empieza con su establecimiento y la dirección es la suya.
+   Después, anularla.
 
 Al agregar la segunda, la primera queda facturando con el establecimiento y el punto que tenía en «Emisión por defecto». Desde ese
 momento cambiar «Emisión por defecto» solo vale para lo que se emite a mano.
@@ -485,6 +506,12 @@ momento cambiar «Emisión por defecto» solo vale para lo que se emite a mano.
 vende, no se ingresa ni se ajusta stock y no se abre ninguna caja. Para cerrarla no puede quedar nada a medias: sus cajas van
 cerradas con su arqueo y sus anulaciones y devoluciones, confirmadas. Si todavía tiene stock, el sistema avisa y pide confirmar.
 Siempre queda una activa por lo menos, y el establecimiento de una cerrada no se puede usar en otra.
+
+### Pasar mercadería de una a otra
+
+El sistema todavía no hace traspasos. Se saca de una con «Ajustar stock», motivo «Otra salida», diciendo a dónde va, y se ingresa en la
+otra por «Compras», con la primera como proveedor. Si es un controlado, la salida y la entrada quedan en el libro de cada una.
+Trasladar mercadería puede necesitar una nota de remisión, que el sistema no emite: preguntarle al contador antes de moverla.
 
 ### En qué sucursal se está
 

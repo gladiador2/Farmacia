@@ -1,6 +1,6 @@
--- 0013 · Desde acá puede haber más de una sucursal. Saca lo que lo impedía; no borra ningún dato. El código que todavía no
--- escribe la sucursal en cada venta deja de poder vender: por eso espera en pendientes/, que pos:migrar no lee, hasta que
--- todo lo demás esté publicado. Para deshacerla: deshacer_0013.sql.
+-- 0013 · Desde acá puede haber más de una sucursal. Saca lo que lo impedía; no borra ningún dato. El código que no escribe la
+-- sucursal en cada operación deja de poder vender: se aplica con el servidor parado y junto con el código que la escribe
+-- (DEPLOYMENT.md). Mientras haya una sola se deshace con pendientes/deshacer_0013.sql.
 
 DROP INDEX pos.sucursales_una_sola;
 

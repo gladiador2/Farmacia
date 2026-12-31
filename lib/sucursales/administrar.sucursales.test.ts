@@ -74,7 +74,6 @@ const FALTA = {
 test('I-SUC-52: la segunda se abre con un establecimiento libre, y lo que está mal no deja nada a medias', async () => {
     // Como queda la que nació con la base: factura con «Emisión por defecto».
     await consultar('UPDATE pos.sucursales SET establecimiento = NULL, punto = NULL WHERE id = $1', [centro.id])
-    assert.equal((await listarSucursales()).puedeCrear, true)
     assert.deepEqual(await libres(), [{ establecimiento: '003', punto: '001', nombre: 'Sucursal Sur' }])
     const foto = () => consultar('SELECT (SELECT json_agg(s ORDER BY s.id) FROM pos.sucursales s) AS sucursales, (SELECT count(*) FROM pos.cajas) AS cajas, (SELECT count(*) FROM pos.lotes) AS lotes')
     const antes = await foto()

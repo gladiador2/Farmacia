@@ -9,6 +9,9 @@ Plan de desarrollo a partir del estado actual del proyecto (versión preparada p
 > **Estado (2026-12-22):** las fases 8 a 11 se detallaron y reemplazaron por [SPEC_TECNICO.md](./SPEC_TECNICO.md)
 > (tareas T01–T56) y están hechas. Lo que sigue de este plan es la fase 12 (SIFEN de pruebas y producción) y la 13
 > (opcional). La operación diaria está en [docs/FARMACIA.md](./docs/FARMACIA.md).
+>
+> **Varias sucursales (2026-12-31):** tiene su propio plan, [PLAN_MULTISUCURSAL.md](./PLAN_MULTISUCURSAL.md), hecho en la rama
+> `multisucursal` y sin publicar.
 
 ---
 
@@ -283,6 +286,18 @@ con copia histórica. El avance tarea por tarea está en la sección «Progreso 
 Verificación: `corepack pnpm test` (pruebas de la capa de datos, rutas y controles estáticos), `corepack pnpm
 sifen:prueba` y `corepack pnpm test:e2e` (Playwright: venta FEFO, cambio de lote, controlados, anulación, devolución,
 comprobantes, concurrencia y permisos).
+
+---
+
+## Varias sucursales — HECHA (2026-12-31), sin publicar: ver [PLAN_MULTISUCURSAL.md](./PLAN_MULTISUCURSAL.md)
+
+Va aparte de las fases porque no depende de la 12. Una empresa con un solo RUC, una base y un servidor; cada sucursal con su stock,
+sus cajas, su libro de controlados y su establecimiento, y cada usuario con las suyas. Está en la rama `multisucursal`, con las
+migraciones `0012` y `0013` de `db/pos`.
+
+Falta publicarla (respaldo, migraciones y código: [DEPLOYMENT.md](./DEPLOYMENT.md) §5) y, para abrir la segunda, los trámites de
+[docs/FARMACIA.md](./docs/FARMACIA.md) §13. Lo que quedó para después está en la sección 16 de ese plan: traspasos con nota de remisión,
+precios por sucursal y ver el stock de las otras.
 
 ---
 

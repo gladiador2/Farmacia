@@ -9,7 +9,7 @@ import { escribirAjuste } from '../pos/ajustes.ts'
 import { consultar } from '../pos/db.ts'
 import { ErrorPos } from '../pos/errores.ts'
 import { hoyParaguay } from '../pos/fechas.ts'
-import { abrirCajaDePrueba, articuloConLote, crearUsuarioConRol } from '../pos/pruebas/fixtures.ts'
+import { abrirCajaDePrueba, articuloConLote, CASA_CENTRAL, crearUsuarioConRol } from '../pos/pruebas/fixtures.ts'
 import type { UsuarioDePrueba } from '../pos/pruebas/fixtures.ts'
 import type { ArticuloCatalogo } from '../pos-types.ts'
 import { arrancarSifen } from '../sifen/arranque.ts'
@@ -61,7 +61,7 @@ function presentacion(a: ArticuloCatalogo, factor: number): number {
 }
 
 async function agregarLote(articuloId: number, vencimiento: string | null, cantidad: number, numero = `L${randomUUID().slice(0, 6).toUpperCase()}`): Promise<number> {
-    const [l] = await consultar<{ id: number }>('INSERT INTO pos.lotes (articulo_id, numero, vencimiento) VALUES ($1, $2, $3) RETURNING id', [articuloId, numero, vencimiento])
+    const [l] = await consultar<{ id: number }>('INSERT INTO pos.lotes (sucursal_id, articulo_id, numero, vencimiento) VALUES ($1, $2, $3, $4) RETURNING id', [CASA_CENTRAL, articuloId, numero, vencimiento])
     if (cantidad > 0) await abrirStock(l.id, cantidad, admin.actor)
     return l.id
 }

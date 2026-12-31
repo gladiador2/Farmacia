@@ -3,7 +3,8 @@
 > **Para quien lo programe (agente o persona):** SUB-SKILL OBLIGATORIA: `superpowers:subagent-driven-development` o
 > `superpowers:executing-plans`, tarea por tarea. Los pasos llevan casillas (`- [ ]`) para ir marcando.
 
-**Fecha:** 2026-12-31 · **Estado:** propuesta. No se cambió ningún archivo del programa ni ninguna base de datos.
+**Fecha:** 2026-12-31 · **Estado:** hechas las 20 tareas, en la rama `multisucursal`. Sin publicar: ninguna base de la farmacia tiene
+todavía las migraciones 0012 y 0013. Desde la sección 1 se lee como se escribió, antes de empezar.
 
 **Objetivo:** que la farmacia trabaje con varias sucursales en un solo sistema, y que cada usuario vea y opere solo las
 suyas, salvo que su rol tenga el permiso de ver todas.
@@ -43,6 +44,9 @@ pantalla y 373 de las 374 de datos. La que falta compara la lista de permisos, y
 ## 2. Decisiones para confirmar
 
 Las dos primeras cambian el plan de raíz: hay que tenerlas antes de empezar. Las demás se pueden cambiar sobre la marcha.
+
+**Respondidas el 2026-12-31:** la 1 (mismo RUC) y la 2 (se vende con internet, con un solo servidor). Las demás se hicieron como dice la
+propuesta. La 9 espera el visto bueno: es para aplicar 0013 en la base de la farmacia.
 
 | # | Pregunta | Propuesta | Si la respuesta es otra |
 |---|---|---|---|
@@ -839,16 +843,16 @@ sucursal: `lib/inventario/movimientos.test.ts`, `lib/pos/pruebas/migraciones.tes
 `lib/ventas/{anular-venta,crear-venta,devoluciones}.test.ts`, `lib/caja/arqueos.test.ts`; `docs/{FARMACIA,SIFEN}.md`,
 `DB-CONNECTION.md`, `DEPLOYMENT.md`, `CONTEXT.md` §9, `PLAN.md`, `CLAUDE.md`.
 
-- [ ] Mover la migración y decir la sucursal en esos `INSERT`. `I-SUC-01` y `I-SUC-02` se dan vuelta (sin sucursal, `23502`; la
+- [x] Mover la migración y decir la sucursal en esos `INSERT`. `I-SUC-01` y `I-SUC-02` se dan vuelta (sin sucursal, `23502`; la
   segunda se crea, en una transacción que se descarta). `I-SUC-06` también: deshacer 0013 y volver a aplicarla deja todo igual, que
   es la red para publicar. `I-SUC-51`, que era del candado, se retira.
-- [ ] En `docs/FARMACIA.md`, la lista para abrir una sucursal: trámite de la DNIT, respaldo, revisar quién es administrador o tiene
+- [x] En `docs/FARMACIA.md`, la lista para abrir una sucursal: trámite de la DNIT, respaldo, revisar quién es administrador o tiene
   `usuarios.administrar` (con una sola podía dar cualquier rol), establecimiento y numeración, crearla, usuarios, activarla, primer
   ingreso, factura de prueba. Corregir ahí mismo §6 («Todas facturan con el mismo punto de expedición»).
-- [ ] En `DEPLOYMENT.md`, el servidor para varias: VPN o dominio con HTTPS, su dirección en `SIFEN_HOSTS_PERMITIDOS` (si no, la API
+- [x] En `DEPLOYMENT.md`, el servidor para varias: VPN o dominio con HTTPS, su dirección en `SIFEN_HOSTS_PERMITIDOS` (si no, la API
   rechaza a las otras sucursales) y el respaldo diario.
-- [ ] Verificación completa: estándar, `test:e2e`, `sifen:tipos`, `sifen:prueba`, `sifen:prueba:next`, `sifen:verificar-parches`, `build`.
-- [ ] Commit: «Permitir más de una sucursal».
+- [x] Verificación completa: estándar, `test:e2e`, `sifen:tipos`, `sifen:prueba`, `sifen:prueba:next`, `sifen:verificar-parches`, `build`.
+- [x] Commit: «Permitir más de una sucursal».
 - [ ] Publicar, con el visto bueno del usuario: respaldo con `pg_dump`, `pos:migrar`, código, y comprobar una venta **antes** de crear la
   segunda. Hasta ahí se deshace con `deshacer_0013.sql`.
 

@@ -28,12 +28,6 @@ function lanzar(e: unknown): never {
     throw traducirErrorPg(e)
 }
 
-/** La base admite más de una desde 0013, que saca este índice. */
-async function admiteVarias(c: Ejecutor): Promise<boolean> {
-    const [fila] = await consultar<{ varias: boolean }>("SELECT to_regclass('pos.sucursales_una_sola') IS NULL AS varias", [], c)
-    return fila.varias
-}
-
 /** Lo que le falta para abrir o, si ya está abierta, para seguir vendiendo. La que factura con «Emisión por defecto» es la que ya estaba. */
 async function faltantesDe(c: Ejecutor, s: Omit<SucursalDetalle, 'faltantes'>, conCaja: boolean): Promise<string[]> {
     if (s.establecimiento === null || s.punto === null) return []
@@ -60,11 +54,10 @@ async function detalles(c: Ejecutor, id: number | null = null): Promise<Sucursal
 
 export async function listarSucursales(): Promise<ListaSucursales> {
     const sucursales = await detalles(pool)
-    if (!(await admiteVarias(pool))) return { sucursales, puedeCrear: false, puntosLibres: [] }
     // El de una cerrada tampoco está libre: sigue siendo de ella.
     const porDefecto = await emisionPorDefecto(pool)
     const usados = new Set(sucursales.map((s) => s.establecimiento ?? porDefecto.establecimiento))
-    return { sucursales, puedeCrear: true, puntosLibres: (await puntosActivos(pool)).filter((p) => !usados.has(p.establecimiento)) }
+    return { sucursales, puntosLibres: (await puntosActivos(pool)).filter((p) => !usados.has(p.establecimiento)) }
 }
 
 /** Una por vez: traba todas en el mismo orden y recién después las lee. Las ventas no esperan, su clave foránea pide menos. */
@@ -96,7 +89,6 @@ async function fijarEmision(c: PoolClient, s: ActorPos, primera: FilaSucursal): 
 export async function crearSucursal(datos: unknown, s: ActorPos): Promise<SucursalDetalle> {
     const d = validar(esquemaSucursal, datos)
     return enTransaccion(async (c) => {
-        if (!(await admiteVarias(c))) throw new ErrorPos('ESTADO_NO_PERMITE', 'Este sistema todavía no admite más de una sucursal')
         const todas = await trabar(c)
         await exigirNombreLibre(c, d.nombre, null)
         const porDefecto = await emisionPorDefecto(c)

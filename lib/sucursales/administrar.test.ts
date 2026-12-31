@@ -1,27 +1,19 @@
-// Administrar las sucursales mientras la base admite una sola. Con dos, en administrar.sucursales.test.ts.
+// Administrar las sucursales cuando hay una sola. Con dos, en administrar.sucursales.test.ts.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { consultar } from '../pos/db.ts'
 import { ErrorPos } from '../pos/errores.ts'
 import { CASA_CENTRAL, crearUsuarioConRol } from '../pos/pruebas/fixtures.ts'
-import { crearSucursal, editarSucursal, listarSucursales } from './administrar.ts'
+import { editarSucursal, listarSucursales } from './administrar.ts'
 
-test('I-SUC-51: hasta 0013 no se abre la segunda, y el intento no deja nada a medias; la única cambia de nombre y no se cierra', async () => {
+test('I-SUC-54: la única cambia de nombre y no se cierra; factura con «Emisión por defecto» y no le falta nada', async () => {
     const { actor } = await crearUsuarioConRol('administrador')
-    const falla = (texto: RegExp) => (e: unknown) => e instanceof ErrorPos && e.codigo === 'ESTADO_NO_PERMITE' && texto.test(e.message)
-    const foto = () => consultar(
-        `SELECT (SELECT json_agg(s ORDER BY s.id) FROM pos.sucursales s) AS sucursales, (SELECT count(*) FROM pos.cajas) AS cajas,
-                (SELECT count(*) FROM pos.lotes) AS lotes, (SELECT count(*) FROM pos.bitacora) AS bitacora`
-    )
-    const antes = await foto()
-    const { sucursales, ...lista } = await listarSucursales()
-    assert.deepEqual(lista, { puedeCrear: false, puntosLibres: [] })
+    const { sucursales } = await listarSucursales()
     assert.deepEqual(sucursales.map(({ usuarios, ...s }) => ({ ...s, conUsuarios: usuarios > 0 })), [
         { id: CASA_CENTRAL, nombre: 'Casa central', activa: true, establecimiento: null, punto: null, faltantes: [], conUsuarios: true },
     ])
-    await assert.rejects(crearSucursal({ nombre: 'Norte', establecimiento: '002', punto: '001' }, actor), falla(/^Este sistema todavía no admite más de una sucursal/))
-    await assert.rejects(editarSucursal(CASA_CENTRAL, { activa: false }, actor), falla(/^Es la única sucursal activa/))
-    assert.deepEqual(await foto(), antes)
+    await assert.rejects(editarSucursal(CASA_CENTRAL, { activa: false }, actor), (e: unknown) => e instanceof ErrorPos && e.codigo === 'ESTADO_NO_PERMITE' && /^Es la única sucursal activa/.test(e.message))
+    assert.deepEqual((await listarSucursales()).sucursales, sucursales)
 
     try {
         assert.equal((await editarSucursal(CASA_CENTRAL, { nombre: ' Farmacia del Centro ' }, actor)).nombre, 'Farmacia del Centro')

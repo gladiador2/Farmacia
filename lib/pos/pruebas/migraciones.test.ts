@@ -96,17 +96,17 @@ test('I-MIG-03: saldo, kardex, libro y bitácora solo cambian por las funciones 
     await c.connect()
     try {
         const { rows: [lote] } = await c.query(
-            "INSERT INTO pos.lotes (articulo_id, numero, vencimiento) VALUES ($1, 'MIG03', current_date + 400) RETURNING id",
+            "INSERT INTO pos.lotes (sucursal_id, articulo_id, numero, vencimiento) VALUES (1, $1, 'MIG03', current_date + 400) RETURNING id",
             [articulo.id]
         )
         await c.query("SELECT pos.registrar_movimiento('apertura', $1, 10, $2)", [lote.id, usuario.id])
         const prohibidas = [
             ['UPDATE pos.lotes SET saldo = 99 WHERE id = $1', [lote.id]],
-            ["INSERT INTO pos.movimientos_stock (tipo, articulo_id, lote_id, cantidad, saldo_lote, saldo_articulo) VALUES ('apertura', $1, $2, 1, 1, 1)", [articulo.id, lote.id]],
+            ["INSERT INTO pos.movimientos_stock (sucursal_id, tipo, articulo_id, lote_id, cantidad, saldo_lote, saldo_articulo) VALUES (1, 'apertura', $1, $2, 1, 1, 1)", [articulo.id, lote.id]],
             ['UPDATE pos.movimientos_stock SET cantidad = 5 WHERE lote_id = $1', [lote.id]],
             ['DELETE FROM pos.movimientos_stock WHERE lote_id = $1', [lote.id]],
             ['TRUNCATE pos.movimientos_stock CASCADE', []],
-            ["INSERT INTO pos.libro_controlados (articulo_id, folio, fecha, tipo, lote_id, numero_lote, cantidad, saldo_lote, saldo_articulo, movimiento_id, usuario_id, hash) VALUES ($1, 99, now(), 'apertura', $2, 'X', 1, 1, 1, 1, 1, repeat('0', 64))", [articulo.id, lote.id]],
+            ["INSERT INTO pos.libro_controlados (sucursal_id, articulo_id, folio, fecha, tipo, lote_id, numero_lote, cantidad, saldo_lote, saldo_articulo, movimiento_id, usuario_id, hash) VALUES (1, $1, 99, now(), 'apertura', $2, 'X', 1, 1, 1, 1, 1, repeat('0', 64))", [articulo.id, lote.id]],
             ['UPDATE pos.libro_controlados SET cantidad = 5 WHERE articulo_id = $1', [articulo.id]],
             ['DELETE FROM pos.libro_controlados WHERE articulo_id = $1', [articulo.id]],
             ['TRUNCATE pos.libro_controlados', []],
@@ -152,9 +152,9 @@ test('I-MIG-04: un arqueo cerrado y los movimientos de caja no cambian (42501)',
     try {
         await c.query('BEGIN')
         const una = async (sql: string, params: unknown[]) => (await c.query(sql, params)).rows[0].id as number
-        const caja = await una("INSERT INTO pos.cajas (nombre, activa) VALUES ('Caja MIG04', false) RETURNING id", [])
+        const caja = await una("INSERT INTO pos.cajas (sucursal_id, nombre, activa) VALUES (1, 'Caja MIG04', false) RETURNING id", [])
         const cerrado = await una('INSERT INTO pos.arqueos (caja_id, fondo_inicial, abierto_por) VALUES ($1, 1000, $2) RETURNING id', [caja, usuario])
-        const MOVIMIENTO = "INSERT INTO pos.movimientos_caja (caja_id, arqueo_id, tipo, medio, monto, motivo, usuario_id) VALUES ($1, $2, $3, 'efectivo', $4, 'Cambio', $5) RETURNING id"
+        const MOVIMIENTO = "INSERT INTO pos.movimientos_caja (sucursal_id, caja_id, arqueo_id, tipo, medio, monto, motivo, usuario_id) VALUES (1, $1, $2, $3, 'efectivo', $4, 'Cambio', $5) RETURNING id"
         await una(MOVIMIENTO, [caja, cerrado, 'ingreso', 500, usuario])
         await c.query("INSERT INTO pos.arqueo_medios (arqueo_id, medio, esperado, contado) VALUES ($1, 'efectivo', 1500, 1500)", [cerrado])
         await c.query("UPDATE pos.arqueos SET cerrado_en = now(), cerrado_por = $2, observacion = 'Todo bien' WHERE id = $1", [cerrado, usuario])
@@ -182,14 +182,14 @@ test('I-MIG-04: un arqueo cerrado y los movimientos de caja no cambian (42501)',
         ])
         // Una sola abierta por caja, y el arqueo tiene que ser de la caja del movimiento.
         await rechazadas(c, '23505', [['INSERT INTO pos.arqueos (caja_id, fondo_inicial, abierto_por) VALUES ($1, 0, $2)', [caja, usuario]]])
-        await rechazadas(c, '23503', [["INSERT INTO pos.movimientos_caja (caja_id, arqueo_id, tipo, medio, monto, motivo, usuario_id) SELECT id, $1, 'ingreso', 'efectivo', 5, 'Cambio', $2 FROM pos.cajas WHERE nombre = 'Caja 1'", [abierto, usuario]]])
+        await rechazadas(c, '23503', [["INSERT INTO pos.movimientos_caja (sucursal_id, caja_id, arqueo_id, tipo, medio, monto, motivo, usuario_id) SELECT sucursal_id, id, $1, 'ingreso', 'efectivo', 5, 'Cambio', $2 FROM pos.cajas WHERE nombre = 'Caja 1'", [abierto, usuario]]])
         // Lo que entra suma, lo que sale resta, y un ingreso o retiro lleva motivo.
         await rechazadas(c, '23514', [
             [MOVIMIENTO, [caja, abierto, 'ingreso', -5, usuario]],
             [MOVIMIENTO, [caja, abierto, 'retiro', 5, usuario]],
             [MOVIMIENTO, [caja, abierto, 'venta', 5, usuario]],
-            ["INSERT INTO pos.movimientos_caja (caja_id, arqueo_id, tipo, medio, monto, usuario_id) VALUES ($1, $2, 'retiro', 'efectivo', -5, $3)", [caja, abierto, usuario]],
-            ["INSERT INTO pos.movimientos_caja (caja_id, arqueo_id, tipo, medio, monto, motivo, usuario_id) VALUES ($1, $2, 'retiro', 'transferencia', -5, 'Banco', $3)", [caja, abierto, usuario]],
+            ["INSERT INTO pos.movimientos_caja (sucursal_id, caja_id, arqueo_id, tipo, medio, monto, usuario_id) VALUES (1, $1, $2, 'retiro', 'efectivo', -5, $3)", [caja, abierto, usuario]],
+            ["INSERT INTO pos.movimientos_caja (sucursal_id, caja_id, arqueo_id, tipo, medio, monto, motivo, usuario_id) VALUES (1, $1, $2, 'retiro', 'transferencia', -5, 'Banco', $3)", [caja, abierto, usuario]],
         ])
         // No deja una caja abierta para las demás pruebas (desactivada, no cuenta como caja de venta).
         await c.query('UPDATE pos.arqueos SET cerrado_en = now(), cerrado_por = $2 WHERE id = $1', [abierto, usuario])
@@ -211,44 +211,68 @@ test('I-MIG-05: la caja arranca con «Caja 1», y la opera quien ya vendía, anu
     }
 })
 
-/** Un controlado con un lote que entró y salió, cargado como lo hace el programa publicado: sin decir la sucursal. */
-async function controladoConLibro(c: pg.Client): Promise<{ articuloId: number; loteId: number; sucursalId: number }> {
+/** Un controlado con un lote que entró y salió. */
+async function controladoConLibro(c: pg.Client): Promise<{ articuloId: number; usuarioId: number }> {
     const { crearUsuarioConRol, datosArticulo } = await import('./fixtures.ts')
     const { crearArticulo } = await import('../../catalogo/articulos.ts')
     const usuario = await crearUsuarioConRol('regente')
     const articulo = await crearArticulo(datosArticulo({ condicionVenta: 'controlado_psicotropico', controlaLote: true }), usuario.actor)
     const { rows: [lote] } = await c.query(
-        "INSERT INTO pos.lotes (articulo_id, numero, vencimiento) VALUES ($1, 'SUC01', current_date + 400) RETURNING id, sucursal_id",
+        "INSERT INTO pos.lotes (sucursal_id, articulo_id, numero, vencimiento) VALUES (1, $1, 'SUC01', current_date + 400) RETURNING id",
         [articulo.id]
     )
     await c.query("SELECT pos.registrar_movimiento('apertura', $1, 10, $2)", [lote.id, usuario.id])
     await c.query("SELECT pos.registrar_movimiento('ajuste_negativo', $1, -3, $2, '{\"motivo\":\"Rotura\"}')", [lote.id, usuario.id])
-    return { articuloId: articulo.id, loteId: lote.id, sucursalId: lote.sucursal_id }
+    return { articuloId: articulo.id, usuarioId: usuario.id }
 }
 
-test('I-SUC-01: lo que se inserta sin decir la sucursal queda en la primera', async () => {
+test('I-SUC-01: lo que es de una sucursal no se guarda sin decir de cuál', async () => {
+    const { crearUsuarioConRol, ventaCargada } = await import('./fixtures.ts')
+    const usuario = await crearUsuarioConRol('regente')
+    const venta = await ventaCargada({ sucursalId: 1, usuarioId: usuario.id, total: 1100 })
     const c = new pg.Client({ connectionString: process.env.DATABASE_URL })
     await c.connect()
     try {
         const { rows: sucursales } = await c.query('SELECT id, nombre, activa, establecimiento FROM pos.sucursales')
         assert.deepEqual(sucursales, [{ id: 1, nombre: 'Casa central', activa: true, establecimiento: null }])
-        const { articuloId, loteId, sucursalId } = await controladoConLibro(c)
-        assert.equal(sucursalId, 1)
-        const { rows: movimientos } = await c.query('SELECT DISTINCT sucursal_id FROM pos.movimientos_stock WHERE lote_id = $1', [loteId])
-        assert.deepEqual(movimientos, [{ sucursal_id: 1 }])
-        const { rows: folios } = await c.query('SELECT folio, sucursal_id, saldo_articulo FROM pos.libro_controlados WHERE articulo_id = $1 ORDER BY folio', [articuloId])
-        assert.deepEqual(folios, [{ folio: 1, sucursal_id: 1, saldo_articulo: 10 }, { folio: 2, sucursal_id: 1, saldo_articulo: 7 }])
+        const { articuloId } = await controladoConLibro(c)
+        await rechazadas(c, '23502', [
+            ["INSERT INTO pos.lotes (articulo_id, numero, vencimiento) VALUES ($1, 'SIN-DECIR', current_date + 400)", [articuloId]],
+            ["INSERT INTO pos.ingresos (proveedor, usuario_id) VALUES ('Droguería', $1)", [usuario.id]],
+            ["INSERT INTO pos.ventas (idempotencia, hash_pedido, usuario_id, total, exenta, plantilla_ticket_id, snapshot_emisor) SELECT gen_random_uuid(), repeat('0', 64), $1, 5, 5, min(id), '{}' FROM pos.plantillas_comprobante", [usuario.id]],
+            ["INSERT INTO pos.devoluciones (venta_id, motivo_sifen, motivo, total, usuario_id) VALUES ($1, 2, 'Sin decir', 5, $2)", [venta, usuario.id]],
+            ["INSERT INTO pos.cajas (nombre) VALUES ('Caja sin decir')", []],
+            ["INSERT INTO pos.movimientos_caja (caja_id, tipo, medio, monto, venta_id, usuario_id) SELECT min(id), 'anulacion', 'efectivo', -5, $1, $2 FROM pos.cajas", [venta, usuario.id]],
+            ["INSERT INTO pos.autorizaciones (permiso, autorizado_por, solicitado_por, contexto, creada_en, expira_en) VALUES ('ventas.anular', $1, $1, '{}', now(), now())", [usuario.id]],
+        ])
+        // En las demás tampoco hay un valor por defecto. En la bitácora puede faltar: es lo de toda la empresa.
+        const { rows: columnas } = await c.query(
+            `SELECT k.table_name AS tabla, k.is_nullable AS vacia, k.column_default AS "porDefecto" FROM information_schema.columns k
+             JOIN information_schema.tables t USING (table_schema, table_name)
+             WHERE k.table_schema = 'pos' AND k.column_name = 'sucursal_id' AND t.table_type = 'BASE TABLE' ORDER BY 1`
+        )
+        const tablas = ['autorizaciones', 'bitacora', 'cajas', 'devoluciones', 'ingresos', 'libro_controlados', 'lotes', 'movimientos_caja', 'movimientos_stock', 'usuario_sucursales', 'ventas']
+        assert.deepEqual(columnas, tablas.map((tabla) => ({ tabla, vacia: tabla === 'bitacora' ? 'YES' : 'NO', porDefecto: null })))
     } finally {
         await c.end()
     }
 })
 
-test('I-SUC-02: todavía no se puede crear la segunda sucursal', async () => {
+test('I-SUC-02: se puede crear la segunda sucursal, y repite el lote, el folio y la caja de la primera', async () => {
     const c = new pg.Client({ connectionString: process.env.DATABASE_URL })
     await c.connect()
     try {
-        await assert.rejects(c.query("INSERT INTO pos.sucursales (nombre) VALUES ('Norte')"), { code: '23505', constraint: 'sucursales_una_sola' })
+        const { articuloId, usuarioId } = await controladoConLibro(c)
+        await c.query('BEGIN')
+        const { rows: [norte] } = await c.query("INSERT INTO pos.sucursales (nombre) VALUES ('Norte') RETURNING id")
+        const { rows: [lote] } = await c.query("INSERT INTO pos.lotes (sucursal_id, articulo_id, numero, vencimiento) VALUES ($1, $2, 'SUC01', current_date + 30) RETURNING id", [norte.id, articuloId])
+        await c.query("SELECT pos.registrar_movimiento('apertura', $1, 4, $2)", [lote.id, usuarioId])
+        await c.query("INSERT INTO pos.cajas (sucursal_id, nombre) VALUES ($1, 'Caja 1')", [norte.id])
+        const { rows: folios } = await c.query('SELECT sucursal_id, folio, saldo_articulo FROM pos.libro_controlados WHERE articulo_id = $1 ORDER BY 1, 2', [articuloId])
+        assert.deepEqual(folios, [{ sucursal_id: 1, folio: 1, saldo_articulo: 10 }, { sucursal_id: 1, folio: 2, saldo_articulo: 7 }, { sucursal_id: norte.id, folio: 1, saldo_articulo: 4 }])
     } finally {
+        // Las demás pruebas de esta base son con una sola.
+        await c.query('ROLLBACK')
         await c.end()
     }
 })
@@ -267,25 +291,53 @@ test('I-SUC-03: con una sola sucursal, su libro y el de la empresa son el mismo'
     }
 })
 
-test('I-SUC-06: con una sola sucursal, 0013 se aplica y se deshace sin dejar rastro', async () => {
+test('I-SUC-06: con una sola sucursal, deshacer 0013 deja la base como la dejó 0012, y volver a aplicarla, como estaba', async () => {
+    const { articuloConLote, crearUsuarioConRol } = await import('./fixtures.ts')
+    const regente = await crearUsuarioConRol('regente')
+    const { articulo } = await articuloConLote({ usuarioId: regente.id })
     const c = new pg.Client({ connectionString: process.env.DATABASE_URL })
     await c.connect()
-    const archivo = (nombre: string) => readFileSync(join(CARPETA, 'pendientes', nombre), 'utf8')
+    const archivo = (nombre: string) => readFileSync(join(CARPETA, nombre), 'utf8')
+    const migracion = leerMigraciones().find((m) => m.version === '0013')
+    assert.ok(migracion)
+    /** Todo menos schema_migraciones, que es del migrador. */
     const esquema = async () => {
-        const { rows: indices } = await c.query("SELECT indexname, indexdef FROM pg_indexes WHERE schemaname = 'pos' ORDER BY 1")
-        const { rows: columnas } = await c.query("SELECT table_name, column_name, column_default, is_nullable FROM information_schema.columns WHERE table_schema = 'pos' ORDER BY 1, 2")
-        const { rows: reglas } = await c.query("SELECT conrelid::regclass::text AS tabla, conname, pg_get_constraintdef(oid) AS regla FROM pg_constraint WHERE connamespace = 'pos'::regnamespace ORDER BY 1, 2")
+        const { rows: indices } = await c.query("SELECT indexname, indexdef FROM pg_indexes WHERE schemaname = 'pos' AND tablename <> 'schema_migraciones' ORDER BY 1")
+        const { rows: columnas } = await c.query("SELECT table_name, column_name, column_default, is_nullable FROM information_schema.columns WHERE table_schema = 'pos' AND table_name <> 'schema_migraciones' ORDER BY 1, 2")
+        const { rows: reglas } = await c.query("SELECT conrelid::regclass::text AS tabla, conname, pg_get_constraintdef(oid) AS regla FROM pg_constraint WHERE connamespace = 'pos'::regnamespace AND conrelid <> 'pos.schema_migraciones'::regclass ORDER BY 1, 2")
         return { indices, columnas, reglas }
+    }
+    const datos = async () => {
+        const { rows: versiones } = await c.query('SELECT version, sha256 FROM pos.schema_migraciones ORDER BY 1')
+        const { rows: asignadas } = await c.query('SELECT usuario_id, sucursal_id FROM pos.usuario_sucursales ORDER BY 1, 2')
+        return { versiones, asignadas }
     }
     try {
         await c.query('BEGIN')
-        const antes = await esquema()
-        await c.query(archivo('0013_varias_sucursales.sql'))
-        const abierta = await esquema()
-        assert.ok(!abierta.indices.some((i) => i.indexname === 'sucursales_una_sola'))
-        assert.deepEqual(abierta.columnas.filter((k) => k.column_name === 'sucursal_id' && k.column_default !== null), [], 'la sucursal deja de tener un valor por defecto')
-        await c.query(archivo('deshacer_0013.sql'))
-        assert.deepEqual(await esquema(), antes)
+        const antes = { ...(await esquema()), ...(await datos()) }
+        await c.query(archivo('pendientes/deshacer_0013.sql'))
+        const deshecha = await esquema()
+        assert.ok(!(await datos()).versiones.some((m) => m.version === '0013'), 'el migrador la vuelve a ver pendiente')
+        // El código anterior no dice la sucursal: vuelve a poder trabajar. A quien da de alta no le asigna ninguna.
+        await c.query('SAVEPOINT anterior')
+        const { rows: [lote] } = await c.query("INSERT INTO pos.lotes (articulo_id, numero, vencimiento) VALUES ($1, 'ANTERIOR', current_date + 400) RETURNING sucursal_id", [articulo.id])
+        assert.equal(lote.sucursal_id, 1)
+        await c.query('ROLLBACK TO SAVEPOINT anterior')
+        await c.query('DELETE FROM pos.usuario_sucursales WHERE usuario_id = $1', [regente.id])
+
+        await c.query(archivo(migracion.nombre))
+        await c.query('INSERT INTO pos.schema_migraciones (version, nombre, sha256) VALUES ($1, $2, $3)', [migracion.version, migracion.nombre, migracion.sha256])
+        assert.deepEqual({ ...(await esquema()), ...(await datos()) }, antes)
+
+        // Y la deshecha es la de 0012, desde cero.
+        await c.query('SET LOCAL search_path TO pos, sifen, public')
+        await c.query('DROP SCHEMA pos CASCADE')
+        await c.query('CREATE SCHEMA pos')
+        await c.query('CREATE TABLE pos.schema_migraciones (version text)')
+        for (const m of leerMigraciones().filter((x) => x.version < '0013')) await c.query(archivo(m.nombre))
+        // Con otro camino de búsqueda los nombres se escriben distinto.
+        await c.query('SET LOCAL search_path TO DEFAULT')
+        assert.deepEqual(deshecha, await esquema())
     } finally {
         await c.query('ROLLBACK')
         await c.end()

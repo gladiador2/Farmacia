@@ -50,7 +50,8 @@ corepack pnpm pos:semilla-demo             # opcional: 6 artículos y 11 lotes d
 | `0009_reintentos.sql` | `idempotencia` y `hash_pedido` en `ingresos` y `devoluciones`: repetir el mismo pedido no lo registra dos veces |
 | `0010_recetas_usadas.sql` | Función `pos.digitos()` (los números de un texto, sin ceros adelante) e índices para buscar en qué ventas se usó una receta; no cambia datos |
 | `0011_cajas.sql` | `cajas` (con «Caja 1»), `arqueos`, `arqueo_medios`, `movimientos_caja`; de qué caja sale la plata que se devuelve, y cómo (`ventas.anulacion_caja_id` y `anulacion_reintegro`, `devoluciones.caja_id` y `reintegro`); permisos `caja.operar` y `caja.ver`. No cambia las ventas anteriores: quedan sin caja |
-| `0012_sucursales.sql` | `sucursales` (con «Casa central»), `usuario_sucursales` y `sucursal_id` en lo que es de un local: lotes, ingresos, kardex, libro, ventas, devoluciones, cajas, movimientos de caja, autorizaciones y bitácora; vista `v_stock_sucursales`, `pos.verificar_libro(<sucursal>, <artículo>)`; permisos `sucursales.ver_todas` y `sucursales.administrar`. Lo que ya existía queda en la 1, y todavía no deja crear la segunda |
+| `0012_sucursales.sql` | `sucursales` (con «Casa central»), `usuario_sucursales` y `sucursal_id` en lo que es de un local: lotes, ingresos, kardex, libro, ventas, devoluciones, cajas, movimientos de caja, autorizaciones y bitácora; vista `v_stock_sucursales`, `pos.verificar_libro(<sucursal>, <artículo>)`; permisos `sucursales.ver_todas` y `sucursales.administrar`. Lo que ya existía queda en la 1; por sí sola no deja crear la segunda |
+| `0013_varias_sucursales.sql` | Deja crear más sucursales: el número de lote, el folio y el nombre de la caja se repiten en cada una, y guardar algo sin decir la sucursal pasa a ser un error. No borra datos. Con ella, una versión del programa anterior a las sucursales no puede vender ([DEPLOYMENT.md](./DEPLOYMENT.md) §5). Mientras haya una sola se deshace con `pendientes/deshacer_0013.sql` |
 
 Los usuarios viven en `sifen.usuarios` (lo comparten el POS y el motor); sus roles y permisos, en el esquema `pos`.
 
@@ -88,7 +89,7 @@ Ninguna prueba toca la base `farmacia`: cada corredor crea su base `_test` desde
 
 | Comando | Base temporal |
 |---|---|
-| `corepack pnpm test` | `farmacia_pos_test` |
+| `corepack pnpm test` | `farmacia_pos_test` y, con dos sucursales, `farmacia_pos_sucursales_test` |
 | `corepack pnpm test:e2e` | `farmacia_e2e_test` |
 | `corepack pnpm sifen:prueba` / `sifen:prueba:next` | `farmacia_sifen_test` |
 

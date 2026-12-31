@@ -182,7 +182,7 @@ test('I-CAJ-05: lo que SIFEN confirma con la caja cerrada espera, y entra en el 
     const cancelada = await vender(cajaId, 4, undefined, { factura: true, extra: { cliente: CLIENTE } })
     const conDevolucion = await vender(cajaId, 2)
     // Una devolución que quedó a medias, pedida con la caja abierta (se arma a mano en la base de prueba).
-    const [b] = await consultar<{ id: number }>("INSERT INTO pos.devoluciones (venta_id, motivo_sifen, motivo, total, usuario_id, caja_id) VALUES ($1, 2, 'Borrador colgado', 1100, $2, $3) RETURNING id", [conDevolucion.ventaId, regente.usuarioId, cajaId])
+    const [b] = await consultar<{ id: number }>("INSERT INTO pos.devoluciones (sucursal_id, venta_id, motivo_sifen, motivo, total, usuario_id, caja_id) VALUES ($1, $2, 2, 'Borrador colgado', 1100, $3, $4) RETURNING id", [CASA_CENTRAL, conDevolucion.ventaId, regente.usuarioId, cajaId])
     await consultar('INSERT INTO pos.devolucion_items (devolucion_id, venta_item_id, cantidad, cantidad_base) VALUES ($1, $2, 1, 1)', [b.id, conDevolucion.item])
     assert.deepEqual((await ver(arqueoId)).porConfirmar, { anulaciones: 0, devoluciones: 1 })
     await cerrarJusto(arqueoId)
@@ -348,7 +348,7 @@ test('I-CAJ-10: con más de una caja hay que decir cuál, y una no se desactiva 
     await assert.rejects(editarCaja(cajaId, { activa: false }, regente), esCodigo('ESTADO_NO_PERMITE', /cerrala/))
     await cerrarJusto(arqueoId)
     // Una operación que espera el próximo arqueo se perdería de vista.
-    await consultar("INSERT INTO pos.movimientos_caja (caja_id, tipo, medio, monto, venta_id, usuario_id) SELECT $1, 'anulacion', 'efectivo', -100, max(id), $2 FROM pos.ventas", [cajaId, regente.usuarioId])
+    await consultar("INSERT INTO pos.movimientos_caja (sucursal_id, caja_id, tipo, medio, monto, venta_id, usuario_id) SELECT $1, $2, 'anulacion', 'efectivo', -100, max(id), $3 FROM pos.ventas", [CASA_CENTRAL, cajaId, regente.usuarioId])
     await assert.rejects(editarCaja(cajaId, { activa: false }, regente), esCodigo('ESTADO_NO_PERMITE', /próximo arqueo/))
     await cerrarJusto((await abrirCaja(cajaId, { fondoInicial: 100 }, cajero)).id)
     assert.equal((await editarCaja(cajaId, { activa: false }, regente)).activa, false)

@@ -6,7 +6,7 @@ import { abrirStock } from '../inventario/movimientos.ts'
 import { escribirAjuste } from '../pos/ajustes.ts'
 import { consultar } from '../pos/db.ts'
 import { hoyParaguay } from '../pos/fechas.ts'
-import { abrirCajaDePrueba, articuloConLote, crearUsuarioConRol } from '../pos/pruebas/fixtures.ts'
+import { abrirCajaDePrueba, articuloConLote, CASA_CENTRAL, crearUsuarioConRol } from '../pos/pruebas/fixtures.ts'
 import type { UsuarioDePrueba } from '../pos/pruebas/fixtures.ts'
 import type { ArticuloCatalogo } from '../pos-types.ts'
 import { arrancarSifen } from '../sifen/arranque.ts'
@@ -64,7 +64,7 @@ async function ventaSimple(conFactura: boolean, cantidad = 3) {
 test('I-ANU-01: venta sin factura con 2 lotes de un controlado → cada lote vuelve a su saldo exacto; segunda anulación sin cambios', async () => {
     await escribirAjuste('ventas.emitirFactura', false, admin.id)
     const { articulo, loteId: loteA } = await articuloConLote({ usuarioId: admin.id, vencimiento: '2028-01-31', cantidad: 3, extra: { condicionVenta: 'controlado_psicotropico' } })
-    const [b] = await consultar<{ id: number }>("INSERT INTO pos.lotes (articulo_id, numero, vencimiento) VALUES ($1, 'ANU-B', '2029-01-31') RETURNING id", [articulo.id])
+    const [b] = await consultar<{ id: number }>("INSERT INTO pos.lotes (sucursal_id, articulo_id, numero, vencimiento) VALUES ($1, $2, 'ANU-B', '2029-01-31') RETURNING id", [CASA_CENTRAL, articulo.id])
     await abrirStock(b.id, 10, admin.actor)
     const receta = {
         ref: 'r', tipo: 'oficial' as const, numero: 'RX-ANU', fechaEmision: hoyParaguay(), prescriptor: { nombre: 'Dr. Anula', registro: 'MP 7' },

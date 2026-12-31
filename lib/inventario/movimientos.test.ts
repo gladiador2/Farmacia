@@ -51,7 +51,7 @@ test('I-KAR-01: el kardex se busca por nombre, principio activo, código interno
     d.presentaciones[1].codigosBarra = [barras]
     const a = await crearArticulo(d, u.actor)
     const lote = async (numero: string) => {
-        const [l] = await consultar<{ id: number }>("INSERT INTO pos.lotes (articulo_id, numero, vencimiento) VALUES ($1, $2, '2099-12-31') RETURNING id", [a.id, numero])
+        const [l] = await consultar<{ id: number }>("INSERT INTO pos.lotes (sucursal_id, articulo_id, numero, vencimiento) VALUES ($1, $2, $3, '2099-12-31') RETURNING id", [CASA_CENTRAL, a.id, numero])
         await mover('apertura', l.id, 10, u.id)
         return l.id
     }
@@ -339,7 +339,7 @@ test('I-AJU-04: para ajustar están todos los lotes, también los agotados, con 
     const u = await crearUsuarioConRol('regente')
     const { articulo, loteId: lejos } = await articuloConLote({ usuarioId: u.id, vencimiento: '2099-06-30', cantidad: 5, numero: 'LEJOS' })
     const lote = async (numero: string, vencimiento: string, saldo: number, vendido = 0) => {
-        const [l] = await consultar<{ id: number }>('INSERT INTO pos.lotes (articulo_id, numero, vencimiento) VALUES ($1, $2, $3) RETURNING id', [articulo.id, numero, vencimiento])
+        const [l] = await consultar<{ id: number }>('INSERT INTO pos.lotes (sucursal_id, articulo_id, numero, vencimiento) VALUES ($1, $2, $3, $4) RETURNING id', [CASA_CENTRAL, articulo.id, numero, vencimiento])
         let ultimo = saldo > 0 ? await mover('apertura', l.id, saldo, u.id) : 0
         if (vendido > 0) ultimo = await mover('venta', l.id, -vendido, u.id)
         return [numero, saldo - vendido, ultimo]
@@ -429,9 +429,9 @@ test('I-INV-03: la baja «por vencimiento» es de un lote vencido o que ya no se
 test('cambiarEstadoLote y lotesDeArticulos (FEFO, motivo y nivel)', async () => {
     const u = await crearUsuarioConRol('regente')
     const { articulo, loteId: lejano } = await articuloConLote({ usuarioId: u.id, vencimiento: '2099-01-01', cantidad: 5 })
-    const [cercano] = await consultar<{ id: number }>("INSERT INTO pos.lotes (articulo_id, numero, vencimiento) VALUES ($1, 'CERCA', '2026-06-30') RETURNING id", [articulo.id])
+    const [cercano] = await consultar<{ id: number }>("INSERT INTO pos.lotes (sucursal_id, articulo_id, numero, vencimiento) VALUES ($1, $2, 'CERCA', '2026-06-30') RETURNING id", [CASA_CENTRAL, articulo.id])
     await mover('apertura', cercano.id, 5, u.id)
-    const [vencido] = await consultar<{ id: number }>("INSERT INTO pos.lotes (articulo_id, numero, vencimiento) VALUES ($1, 'VIEJO', '2026-01-31') RETURNING id", [articulo.id])
+    const [vencido] = await consultar<{ id: number }>("INSERT INTO pos.lotes (sucursal_id, articulo_id, numero, vencimiento) VALUES ($1, $2, 'VIEJO', '2026-01-31') RETURNING id", [CASA_CENTRAL, articulo.id])
     await mover('apertura', vencido.id, 5, u.id)
     await cambiarEstadoLote(cercano.id, { estado: 'cuarentena', motivo: 'Envase dañado' }, u.actor)
     await assert.rejects(() => cambiarEstadoLote(cercano.id, { estado: 'bloqueado' }, u.actor), esCodigo('VALIDACION'))

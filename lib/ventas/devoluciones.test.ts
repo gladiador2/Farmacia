@@ -6,7 +6,7 @@ import { cambiarEstadoLote } from '../inventario/lotes.ts'
 import { abrirStock } from '../inventario/movimientos.ts'
 import { escribirAjuste } from '../pos/ajustes.ts'
 import { consultar } from '../pos/db.ts'
-import { abrirCajaDePrueba, articuloConLote, crearUsuarioConRol } from '../pos/pruebas/fixtures.ts'
+import { abrirCajaDePrueba, articuloConLote, CASA_CENTRAL, crearUsuarioConRol } from '../pos/pruebas/fixtures.ts'
 import type { UsuarioDePrueba } from '../pos/pruebas/fixtures.ts'
 import type { ArticuloCatalogo } from '../pos-types.ts'
 import { arrancarSifen } from '../sifen/arranque.ts'
@@ -90,7 +90,7 @@ test('I-DEV-02: devolver más de lo vendido (sumando devoluciones previas) → V
     assert.equal(await saldo(v.loteId), 19)
     await assert.rejects(crearDevolucion(v.ventaId, { items: [{ ventaItemId: v.item, cantidad: 2 }], motivoSifen: 2, motivo: 'Devuelve dos más' }, regente.actor), esCodigo('VALIDACION'))
     // Un borrador que quedó a medias (se arma a mano en la base de prueba) se confirma una sola vez.
-    const [b] = await consultar<{ id: number }>("INSERT INTO pos.devoluciones (venta_id, motivo_sifen, motivo, total, usuario_id) VALUES ($1, 2, 'Borrador colgado', 1100, $2) RETURNING id", [v.ventaId, regente.id])
+    const [b] = await consultar<{ id: number }>("INSERT INTO pos.devoluciones (sucursal_id, venta_id, motivo_sifen, motivo, total, usuario_id) VALUES ($1, $2, 2, 'Borrador colgado', 1100, $3) RETURNING id", [CASA_CENTRAL, v.ventaId, regente.id])
     await consultar('INSERT INTO pos.devolucion_items (devolucion_id, venta_item_id, cantidad, cantidad_base) VALUES ($1, $2, 1, 1)', [b.id, v.item])
     const d = await obtenerVenta(v.ventaId, regente.actor)
     assert.equal(d.acciones.devolver.permitido, false)
@@ -102,7 +102,7 @@ test('I-DEV-02: devolver más de lo vendido (sumando devoluciones previas) → V
 
 /** Segundo lote del mismo artículo, con stock: el carrito parte la cantidad en dos líneas cuando un lote no alcanza. */
 async function otroLote(articuloId: number, vencimiento: string, cantidad: number): Promise<number> {
-    const [l] = await consultar<{ id: number }>('INSERT INTO pos.lotes (articulo_id, numero, vencimiento) VALUES ($1, $2, $3) RETURNING id', [articuloId, `B${articuloId}`, vencimiento])
+    const [l] = await consultar<{ id: number }>('INSERT INTO pos.lotes (sucursal_id, articulo_id, numero, vencimiento) VALUES ($1, $2, $3, $4) RETURNING id', [CASA_CENTRAL, articuloId, `B${articuloId}`, vencimiento])
     await abrirStock(l.id, cantidad, admin.actor)
     return l.id
 }
@@ -193,9 +193,9 @@ test('I-DEV-06: si la nota de crédito no salió, repetir con la misma clave com
     // Una devolución fallida no bloquea su clave: sus unidades quedaron libres y se puede volver a intentar.
     const clave = randomUUID()
     const [fallida] = await consultar<{ id: number }>(
-        `INSERT INTO pos.devoluciones (venta_id, motivo_sifen, motivo, total, usuario_id, estado, idempotencia, hash_pedido)
-         VALUES ($1, 2, 'Falló en SIFEN', 1100, $2, 'fallida', $3, repeat('0', 64)) RETURNING id`,
-        [v.ventaId, regente.id, clave]
+        `INSERT INTO pos.devoluciones (sucursal_id, venta_id, motivo_sifen, motivo, total, usuario_id, estado, idempotencia, hash_pedido)
+         VALUES ($1, $2, 2, 'Falló en SIFEN', 1100, $3, 'fallida', $4, repeat('0', 64)) RETURNING id`,
+        [CASA_CENTRAL, v.ventaId, regente.id, clave]
     )
     const nueva = await crearDevolucion(v.ventaId, { ...datos, idempotencia: clave }, regente.actor)
     assert.notEqual(nueva.id, fallida.id)

@@ -221,8 +221,6 @@ export interface PuntoLibre {
 
 export interface ListaSucursales {
   sucursales: SucursalDetalle[]
-  /** Falso mientras la base admite una sola. */
-  puedeCrear: boolean
   puntosLibres: PuntoLibre[]
 }
 

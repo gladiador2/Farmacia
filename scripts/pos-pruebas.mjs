@@ -6,8 +6,8 @@
 // 3. Corre `node --test` sobre los *.test.ts de lib/ (dejando fuera lib/sifen/pruebas, que corre `sifen:prueba`).
 // 4. Borra la base y el directorio de datos temporales al terminar.
 //
-// Los *.sucursales.test.ts corren aparte, en farmacia_pos_sucursales_test: ahí se aplican también las migraciones de
-// db/pos/pendientes y hay dos sucursales, y lo que se prueba con una sola no puede compartir la base con ellos.
+// Los *.sucursales.test.ts corren aparte, en farmacia_pos_sucursales_test: ahí hay dos sucursales, y lo que se prueba con una
+// sola no puede compartir la base con ellos.
 //
 // Uso: corepack pnpm test [palabra…]   (sin palabras corre todo; con palabras, solo los archivos que las contienen)
 
@@ -18,7 +18,6 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import pg from 'pg';
-import { aplicarConPendientes } from './pos-migrar.mjs';
 
 const RAIZ = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const BASE_PRUEBA = 'farmacia_pos_test';
@@ -79,8 +78,7 @@ async function correr(base, pruebas) {
     let dirDatos = null;
     try {
         migrar('sifen-migrar.mjs', base);
-        if (base === BASE_SUCURSALES) await conCliente(base, (c) => aplicarConPendientes(c, { log: console.log }));
-        else migrar('pos-migrar.mjs', base);
+        migrar('pos-migrar.mjs', base);
         dirDatos = mkdtempSync(join(tmpdir(), 'farmacia-pos-'));
         const env = {
             ...process.env,
