@@ -49,6 +49,7 @@ corepack pnpm pos:semilla-demo             # opcional: 6 artículos y 11 lotes d
 | `0008_precio_lista.sql` | `presentaciones.precio_lista` (precio de la caja) y `venta_items.descuento_lista` (parte predeterminada del descuento) |
 | `0009_reintentos.sql` | `idempotencia` y `hash_pedido` en `ingresos` y `devoluciones`: repetir el mismo pedido no lo registra dos veces |
 | `0010_recetas_usadas.sql` | Función `pos.digitos()` (los números de un texto, sin ceros adelante) e índices para buscar en qué ventas se usó una receta; no cambia datos |
+| `0011_cajas.sql` | `cajas` (con «Caja 1»), `arqueos`, `arqueo_medios`, `movimientos_caja`; de qué caja sale la plata que se devuelve, y cómo (`ventas.anulacion_caja_id` y `anulacion_reintegro`, `devoluciones.caja_id` y `reintegro`); permisos `caja.operar` y `caja.ver`. No cambia las ventas anteriores: quedan sin caja |
 
 Los usuarios viven en `sifen.usuarios` (lo comparten el POS y el motor); sus roles y permisos, en el esquema `pos`.
 
@@ -63,6 +64,9 @@ Los usuarios viven en `sifen.usuarios` (lo comparten el POS y el motor); sus rol
 - **Libro de controlados:** `registrar_movimiento` escribe un folio por cada movimiento de un artículo controlado, con
   un hash encadenado. `SELECT * FROM pos.verificar_libro(<articulo_id>)` no devuelve filas si el libro de ese artículo
   está íntegro; «Verificar todo» en la pantalla del libro (`GET /api/farmacia/libro/verificar`) recorre todos.
+- **Arqueos:** un arqueo abierto solo se puede cerrar, y a uno cerrado no le entra nada. Un movimiento de caja no se edita ni
+  se borra; lo único que cambia, una sola vez, es el arqueo de uno que se confirmó con la caja cerrada (`arqueo_id` NULL),
+  cuando se vuelve a abrir. Lo que tiene que haber es `arqueos.fondo_inicial` más la suma de `movimientos_caja.monto`.
 - **Controlados coherentes:** `condicion_venta` y `es_controlado` van juntos, un controlado siempre controla lote, y
   `es_controlado` o `controla_lote` no cambian con stock.
 

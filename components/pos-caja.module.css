@@ -1,0 +1,508 @@
+/* Caja: abrirla, anotar ingresos y retiros, cerrarla y las cuentas del arqueo. */
+
+.nota {
+  margin: 0;
+  color: var(--texto-suave);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+/* --- Diálogos ------------------------------------------------------------- */
+.campos {
+  display: grid;
+  gap: 12px;
+}
+
+.campos label {
+  display: grid;
+  gap: 5px;
+  margin: 0;
+  font-size: 11px;
+  letter-spacing: normal;
+}
+
+.bloque {
+  display: grid;
+  gap: 14px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.bloque > label {
+  margin: 0;
+  font-size: 11px;
+  letter-spacing: normal;
+}
+
+.bloque > label input {
+  margin-top: 5px;
+}
+
+/* Un renglón por medio de pago: el nombre, lo que se contó y, si se puede ver, lo que tiene que haber. Los renglones comparten las
+   columnas, y la de los nombres nunca queda más angosta que la palabra más larga: el campo la taparía. */
+.contar {
+  display: grid;
+  grid-template-columns: minmax(min-content, 1fr) minmax(0, 170px);
+  column-gap: 12px;
+  border: 1px solid var(--borde);
+  border-radius: var(--radio);
+}
+
+.medio,
+.totalContado {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
+  align-items: center;
+  row-gap: 4px;
+  padding: 9px 12px;
+}
+
+.medio {
+  border-bottom: 1px solid var(--borde);
+}
+
+.medio label {
+  color: var(--texto);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.medio input {
+  width: 100%;
+  height: max(var(--alto-control), 36px);
+  padding: 0 10px;
+  border: 1px solid var(--borde-fuerte);
+  border-radius: var(--radio-chico);
+  background: var(--superficie);
+  color: var(--texto);
+  font-size: 15px;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.medio input::placeholder {
+  color: var(--texto-tenue);
+}
+
+.medioNota {
+  display: flex;
+  flex-wrap: wrap;
+  grid-column: 1 / -1;
+  justify-content: space-between;
+  gap: 2px 12px;
+  color: var(--texto-suave);
+  font-size: 12px;
+}
+
+.medioNota:empty {
+  display: none;
+}
+
+.totalContado {
+  color: var(--texto);
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.totalContado b {
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+/* Con algo del color del texto: solos, sobre un fondo claro, no llegan al contraste de una letra chica (4,5). */
+.coincide {
+  color: color-mix(in oklab, var(--exito) 85%, var(--texto));
+}
+
+.difiere {
+  color: color-mix(in oklab, var(--peligro) 85%, var(--texto));
+}
+
+.porConfirmar {
+  display: flex;
+  gap: 9px;
+  margin: 0;
+  padding: 11px 13px;
+  border: 1px solid var(--aviso-borde);
+  border-radius: var(--radio);
+  background: var(--aviso-suave);
+  color: var(--texto);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.porConfirmar svg {
+  flex: 0 0 auto;
+  margin-top: 1px;
+  color: var(--aviso);
+}
+
+.opcionImpresion {
+  margin-bottom: 14px;
+}
+
+/* --- Un arqueo cerrado ---------------------------------------------------- */
+section.ancho {
+  width: min(100%, 900px);
+}
+
+.resumen {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 7px 18px;
+  margin-bottom: 14px;
+  color: var(--texto-suave);
+  font-size: 12px;
+}
+
+.resumen b {
+  color: var(--texto);
+}
+
+.resultado {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+/* --- Las cuentas ---------------------------------------------------------- */
+.cuentasCaja {
+  overflow: auto;
+  container-type: inline-size;
+}
+
+.cuentas {
+  width: 100%;
+  border-collapse: collapse;
+  color: var(--texto);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+
+.cuentas th,
+.cuentas td {
+  padding: 9px 14px;
+  border-bottom: 1px solid var(--borde);
+  text-align: right;
+}
+
+.cuentas td {
+  white-space: nowrap;
+}
+
+/* El nombre de cada renglón queda a la vista si la tabla se desplaza. */
+.cuentas th:first-child {
+  position: sticky;
+  left: 0;
+  background: var(--superficie);
+  font-weight: 500;
+  text-align: left;
+}
+
+.cuentas thead th {
+  color: var(--texto-suave);
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1.3;
+  vertical-align: bottom;
+}
+
+.cuentas :is(th, td):last-child {
+  font-weight: 700;
+}
+
+.cuentas tfoot :is(th, td) {
+  font-weight: 700;
+}
+
+.cuentas tfoot tr:first-child :is(th, td) {
+  border-top: 2px solid var(--borde-fuerte);
+}
+
+.cuentas tfoot tr:last-child :is(th, td) {
+  border-bottom: 0;
+}
+
+@container (max-width: 620px) {
+  .cuentas .sinUso {
+    display: none;
+  }
+
+  .cuentas th,
+  .cuentas td {
+    padding-inline: 7px;
+  }
+
+  /* «Faltan 5.000» en dos renglones: en uno solo ensancha toda la columna. */
+  .cuentas td > span {
+    white-space: normal;
+  }
+
+  /* El total también queda a la vista. */
+  .cuentas :is(th, td):last-child {
+    position: sticky;
+    right: 0;
+    background: var(--superficie);
+    box-shadow: -1px 0 0 var(--borde);
+  }
+}
+
+/* Los filtros son varios: en una pantalla angosta bajan de renglón, en lugar de quedar escondidos al costado, y la barra crece. */
+.filtros {
+  flex-wrap: wrap;
+}
+
+div.barra {
+  height: auto;
+  min-height: 62px;
+  padding-block: 10px;
+}
+
+/* De dónde sale cada operación: el cliente y el motivo se leen enteros. */
+.detalle {
+  display: block;
+  min-width: 140px;
+  max-width: 330px;
+  margin-top: 3px;
+  overflow-wrap: anywhere;
+  line-height: 1.4;
+  white-space: normal;
+}
+
+/* --- Las listas ----------------------------------------------------------- */
+.lista {
+  container-type: inline-size;
+}
+
+.enAngosta {
+  display: none;
+}
+
+/* En una pantalla angosta queda a la vista lo que importa (cuánto entró o salió, si coincidió): la fecha y lo demás van abajo del nombre. */
+@container (max-width: 620px) {
+  table.compacta {
+    min-width: 0;
+  }
+
+  .compacta .enAncha {
+    display: none;
+  }
+
+  .compacta .enAngosta {
+    display: block;
+  }
+
+  .compacta .detalle {
+    min-width: 90px;
+  }
+
+  .compacta td > b {
+    white-space: normal;
+  }
+
+  .compacta .importe > * {
+    font-size: 12px;
+  }
+
+  .compacta .resultado > * {
+    white-space: normal;
+  }
+
+  .compacta tr > :is(th, td) {
+    padding-inline: 6px;
+  }
+
+  .compacta tr > :first-child {
+    padding-left: 10px;
+  }
+
+  .compacta tr > :last-child {
+    padding-right: 10px;
+  }
+}
+
+.filtrosArqueo {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 14px;
+}
+
+/* --- La caja como está ahora ---------------------------------------------- */
+.titulo {
+  margin-bottom: 0;
+}
+
+.cajas {
+  margin-bottom: 14px;
+}
+
+.aviso {
+  margin: 0 0 14px;
+  font-size: 12px;
+}
+
+.estado {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 14px var(--pad-tarjeta);
+}
+
+.estadoTexto {
+  display: grid;
+  gap: 4px;
+  color: var(--texto-suave);
+  font-size: 12px;
+}
+
+.estadoTexto > div {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+
+.estadoTexto b {
+  color: var(--texto);
+}
+
+.estadoTexto > div b {
+  font-size: 17px;
+}
+
+.acciones {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.estado + .porConfirmar,
+.estado + .nota,
+.porConfirmar + .nota {
+  margin-bottom: 14px;
+}
+
+.cerrada {
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+  padding: 42px var(--pad-tarjeta);
+  color: var(--texto-suave);
+  font-size: 12px;
+  text-align: center;
+}
+
+.cerrada b {
+  color: var(--texto);
+  font-size: 16px;
+}
+
+.cerrada button {
+  margin-top: 8px;
+}
+
+/* --- Las cajas de la farmacia --------------------------------------------- */
+.nuevaCaja {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 10px;
+  padding: 14px var(--pad-tarjeta);
+  border-bottom: 1px solid var(--borde);
+}
+
+.nuevaCaja label {
+  display: grid;
+  flex: 0 1 240px;
+  gap: 5px;
+  margin: 0;
+  font-size: 11px;
+  letter-spacing: normal;
+}
+
+.nuevaCaja .nota {
+  flex: 1 1 100%;
+}
+
+.accionesCaja {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 5px;
+}
+
+.compacta td input.nombreCaja {
+  width: min(240px, 40cqi);
+  padding: 0 8px;
+  font-size: 12px;
+  text-align: left;
+}
+
+/* --- En la venta ---------------------------------------------------------- */
+.avisoVenta {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 9px;
+  padding: 9px 13px;
+  border: 1px solid var(--aviso-borde);
+  border-radius: var(--radio);
+  background: var(--aviso-suave);
+  color: var(--texto);
+  font-size: 12px;
+}
+
+.avisoVenta > svg {
+  flex: 0 0 auto;
+  color: var(--aviso);
+}
+
+.avisoVenta > span {
+  flex: 1 1 180px;
+}
+
+button.terminal {
+  flex: none;
+  max-width: 100%;
+}
+
+/* --- Con qué se devuelve la plata ------------------------------------------ */
+.reintegro {
+  margin: 12px 0 0;
+  padding: 11px 13px;
+  border: 1px solid var(--borde);
+  border-radius: var(--radio);
+  background: var(--superficie-2);
+  color: var(--texto);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.reintegro legend {
+  padding: 0 5px;
+  color: var(--texto-suave);
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.reintegro label {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 4px 0;
+  cursor: pointer;
+}
+
+.reintegro input {
+  flex: 0 0 auto;
+  width: 16px;
+  height: 16px;
+  margin-top: 1px;
+  accent-color: var(--acento);
+}

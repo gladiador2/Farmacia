@@ -63,6 +63,18 @@ section.cobro {
     overflow-y: auto;
 }
 
+.avisoCaja {
+    margin-bottom: 16px;
+}
+
+/* El modo de la venta y, si hay más de una caja, en cuál se cobra. */
+.modo {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 8px;
+}
+
 /* En el celular el carrito queda debajo del catálogo: cuánto va la venta se ve siempre y un toque lleva al carrito. */
 .resumen {
     display: none;

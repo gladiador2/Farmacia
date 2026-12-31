@@ -4,7 +4,7 @@ import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { permisosDeUsuario } from '../auth/usuarios.ts'
 import { escribirAjuste } from '../pos/ajustes.ts'
-import { articuloConLote, crearUsuarioConRol } from '../pos/pruebas/fixtures.ts'
+import { abrirCajaDePrueba, articuloConLote, crearUsuarioConRol } from '../pos/pruebas/fixtures.ts'
 import type { UsuarioDePrueba } from '../pos/pruebas/fixtures.ts'
 import type { ArticuloCatalogo } from '../pos-types.ts'
 import { arrancarSifen } from '../sifen/arranque.ts'
@@ -29,6 +29,7 @@ before(async () => {
     regente = await crearUsuarioConRol('regente')
     await configurarSifenPrueba(admin.id)
     assert.equal(await arrancarSifen(), true)
+    await abrirCajaDePrueba(admin.id)
     ;({ articulo, loteId } = await articuloConLote({ usuarioId: admin.id, vencimiento: '2029-01-31', cantidad: 50 }))
 })
 

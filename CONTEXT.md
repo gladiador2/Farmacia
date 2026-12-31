@@ -82,6 +82,8 @@ Código que lo declara explícitamente: "No hay persistencia ni base de datos", 
   11 lotes). Lo que se registra ahí no se borra: para la operación real hay que recrear la base.
 - `0009_reintentos.sql` y `0010_recetas_usadas.sql` (2026-12-29) hay que aplicarlas con `corepack pnpm pos:migrar` en
   cada base antes de usar el código nuevo. En la de Neon (la demo) ya están, desde el 2026-12-30.
+- `0011_cajas.sql` (2026-12-30), igual: sin ella la pantalla principal no abre. En la de Neon todavía falta, y hay que
+  aplicarla antes de publicar el arqueo de caja.
 - En la base de la demo (Neon) están además los 45 medicamentos de `corepack pnpm pos:catalogo-paraguay`, sin stock, desde
   el 2026-12-30. En la `farmacia` local hay que correr el comando.
 - **Regla:** solo tocar la base principal `farmacia` y, para pruebas, bases temporales `*_test`. Los corredores de
@@ -111,15 +113,16 @@ T56 (retiro de lo viejo, 2026-12-23).
 
 | Área | Código | Notas |
 |---|---|---|
-| Seguridad | `lib/auth/`, `proxy.ts`, `app/login/`, `components/pos-{login-form,sesion-provider,requiere-permiso,usuarios}.tsx` | 23 permisos, 5 roles (administrador, regente, cajero, auxiliar, auditor) y excepciones por usuario; sesión en cookie con expiración por inactividad; cada ruta envuelta en `conPermiso`; autorizaciones del regente en el mostrador |
+| Seguridad | `lib/auth/`, `proxy.ts`, `app/login/`, `components/pos-{login-form,sesion-provider,requiere-permiso,usuarios}.tsx` | 25 permisos, 5 roles (administrador, regente, cajero, auxiliar, auditor) y excepciones por usuario; sesión en cookie con expiración por inactividad; cada ruta envuelta en `conPermiso`; autorizaciones del regente en el mostrador |
 | Catálogo | `lib/catalogo/`, `components/pos-articulo-form.tsx` | Artículos con principios activos, presentaciones con factor, códigos de barra, condición de venta, controlados, cadena de frío, IVA por ítem; búsqueda rápida |
 | Inventario | `lib/inventario/`, `components/pos-{ingreso-mercaderia,kardex,ajuste-stock,alertas-vencimiento}.tsx` | Stock por lote solo por `pos.registrar_movimiento`; estados de lote; alertas 90/60/30 |
 | Venta | `lib/ventas/`, `lib/farmacia/{fefo,recetas}.ts`, `components/pos-{venta,lote-combobox,receta-dialog,autorizacion-dialog}.tsx` | FEFO con selector de lote, cambio de lote con motivo y autorización, recetas, idempotencia, concurrencia entre cajas |
 | Anulación y devolución | `lib/ventas/{anular-venta,devoluciones,conciliar}.ts`, `components/pos-{ventas-historial,devolucion-dialog}.tsx` | Reversión exacta al mismo lote; saga de nota de crédito; conciliador cada 60 s |
+| Caja | `lib/caja/`, `components/pos-{caja,caja-provider,caja-abrir,caja-cerrar,arqueo,arqueos-anteriores,cajas-admin}.tsx` | Arqueo por totales de cada medio de pago: ventas, anulaciones, notas de crédito, ingresos y retiros; una o más cajas; el cajero cuenta sin ver las cuentas |
 | Controlados | `lib/farmacia/libro.ts`, `components/pos-libro-controlados.tsx` | Libro con hash encadenado, exportar CSV, verificar |
 | Comprobantes | `lib/comprobantes/`, `components/pos-{comprobantes-config,ticket-preview}.tsx` | Plantillas versionadas; reimpresión fiel; KuDE histórico |
 | Auditoría | `lib/pos/bitacora.ts`, `components/pos-bitacora.tsx` | Bitácora que no se borra |
-| Pruebas | `lib/**/*.test.ts`, `tests/e2e/` | `corepack pnpm test` (301) y `corepack pnpm test:e2e` (59, Playwright con el Chrome del sistema) |
+| Pruebas | `lib/**/*.test.ts`, `tests/e2e/` | `corepack pnpm test` (373) y `corepack pnpm test:e2e` (85, Playwright con el Chrome del sistema) |
 
 Entre el 2026-12-29 y el 2026-12-30 se corrigieron las 39 fallas que encontró la revisión QA de la demo y se retiraron las
 pantallas de la maqueta que no hacían nada: «Módulos» y «Consultas IA» (SQLCoder). El sistema es solo para farmacias: no se

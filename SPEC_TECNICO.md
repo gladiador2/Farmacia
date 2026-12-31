@@ -2488,7 +2488,8 @@ Formato: **Depende de** · **Archivos** · **Hacer** · **Verificar**. «Verific
 ## 14. Fuera de alcance (anotado para después)
 
 - Impresión ESC/POS directa (`print-api` y agente de karu, logo de 1 bit) y cajón de dinero.
-- Turnos y arqueo de caja (karu FASE 17), propinas, reservas.
+- Propinas y reservas (karu FASE 17). El arqueo de caja ya está: 2026-12-30, por totales y sin billetes
+  (`docs/FARMACIA.md` §6).
 - Registro de temperaturas de la heladera y alarmas de cadena de frío.
 - Unidades sueltas por lote (cajas abiertas), lotes por ubicación o depósito, transferencias entre sucursales.
 - Compras completas (proveedores, órdenes, costo promedio ponderado contable) e informes a la DNVS.

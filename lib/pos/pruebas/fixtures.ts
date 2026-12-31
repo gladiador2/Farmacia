@@ -24,6 +24,15 @@ export async function usuarioConSesion(roles: string | string[], ahora: Date = n
     return { ...u, token }
 }
 
+/** Deja abierta la caja activa: sin una caja abierta no se vende, no se anula ni se devuelve. */
+export async function abrirCajaDePrueba(usuarioId: number): Promise<void> {
+    const { abrirCaja } = await import('../../caja/arqueos.ts')
+    const { listarCajas } = await import('../../caja/cajas.ts')
+    const { permisosDeUsuario } = await import('../../auth/usuarios.ts')
+    const caja = (await listarCajas()).find((c) => c.activa)
+    if (caja?.arqueo === null) await abrirCaja(caja.id, { fondoInicial: 0 }, { usuarioId, permisos: await permisosDeUsuario(usuarioId) })
+}
+
 let secuencia = 0
 /** Datos de un artículo único (para crearArticulo); se pueden pisar campos. */
 export function datosArticulo(extra: Record<string, unknown> = {}): import('../../catalogo/esquemas.ts').ArticuloEntrada {

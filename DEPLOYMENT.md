@@ -74,5 +74,5 @@ Amplify las variables de la consola no llegan solas al servidor en ejecución. T
 - En «Bitácora», la columna IP de tu ingreso tiene que ser la dirección pública de tu conexión. Si es la de un servidor de
   Amazon, hay más proxies que CloudFront (por ejemplo, un dominio propio detrás de otro servicio): cargar cuántos son en
   `SIFEN_PROXIES_CONFIABLES`, en la consola, y volver a publicar.
-- Configurar la empresa en «Factura electrónica» (simulado) y hacer una venta de prueba.
+- Configurar la empresa en «Factura electrónica» (simulado) y hacer una venta de prueba: al cobrar, pide abrir la caja.
 - Logs del servidor: consola de Amplify → *Hosting* → *Monitoring* → *Logs* (CloudWatch).

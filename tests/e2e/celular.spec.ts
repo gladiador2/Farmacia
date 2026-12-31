@@ -1,7 +1,6 @@
 // En un celular (390 px): todas las secciones, Configuración y Salir están en el menú; el total de la venta queda a la
 // vista mientras se busca y el ticket no se corta. En los diálogos de una venta, todos los botones y campos se alcanzan.
-import type { Locator } from '@playwright/test'
-import { abrirVenta, agregar, apiComo, cerrarResultado, cobrar, crearArticulo, entrar, esperarFacturaAprobada, expect, menu, test } from './utils.ts'
+import { abrirVenta, agregar, apiComo, cerrarResultado, cobrar, cortados, crearArticulo, entrar, esperarFacturaAprobada, expect, menu, test } from './utils.ts'
 
 test.use({ viewport: { width: 390, height: 844 }, hasTouch: true })
 
@@ -39,14 +38,6 @@ test('E2E-CEL-01: menú con Configuración y Salir, resumen de la venta a la vis
     await page.getByRole('button', { name: 'Salir' }).click()
     await expect(page).toHaveURL(/\/login/)
 })
-
-/** Botones y campos del diálogo que el borde de la pantalla corta o deja afuera. */
-function cortados(dialogo: Locator): Promise<string[]> {
-    return dialogo.evaluate((d) => [...d.querySelectorAll('button, input, select')].flatMap((e) => {
-        const { left, right } = e.getBoundingClientRect()
-        return left < 0 || right > innerWidth ? [`${e.getAttribute('aria-label') ?? (e.textContent || e.tagName)}: de ${Math.round(left)} a ${Math.round(right)}`] : []
-    }))
-}
 
 test('E2E-CEL-03: si no se pudo recuperar la venta, el aviso se ve sin bajar hasta el carrito', async ({ page }) => {
     const nombre = 'E2E Celular Recarga'

@@ -1,6 +1,8 @@
 // Anulación de ventas (SPEC 5.5): reversión exacta de cada lote y, si hay factura, cancelación o inutilización en SIFEN.
 import type { PoolClient } from 'pg'
 import { z } from 'zod'
+import { anotarAnulacion, exigirCajaAbierta } from '../caja/movimientos.ts'
+import { MODOS_REINTEGRO } from '../caja/reintegro.ts'
 import { bloquearArticulosYLotes, registrarMovimiento } from '../inventario/movimientos.ts'
 import { registrarBitacora } from '../pos/bitacora.ts'
 import { consultar, enTransaccion } from '../pos/db.ts'
@@ -9,7 +11,24 @@ import type { EstadoVenta } from '../pos-types.ts'
 import { ErrorApi } from '../sifen/domain/errores.ts'
 import { cancelarFactura, estadoDocumento, inutilizarFactura } from '../sifen/pos-puente.ts'
 
-export const esquemaAnulacion = z.object({ motivo: z.string().trim().min(5, 'Motivo: de 5 a 500 caracteres').max(500, 'Motivo: de 5 a 500 caracteres') }).strict()
+export const esquemaAnulacion = z
+    .object({
+        motivo: z.string().trim().min(5, 'Motivo: de 5 a 500 caracteres').max(500, 'Motivo: de 5 a 500 caracteres'),
+        /** De qué caja sale la plata. Hace falta solo si hay más de una activa. */
+        cajaId: z.number().int().positive().optional(),
+        /** Cómo se devuelve: como se pagó (por defecto) o todo en efectivo. */
+        reintegro: z.enum(MODOS_REINTEGRO).default('mismo'),
+    })
+    .strict()
+
+/** La venta vuelve a estar confirmada: SIFEN no aceptó anularla. */
+export async function deshacerAnulacionPedida(ventaId: number, error: string): Promise<void> {
+    await consultar(
+        `UPDATE pos.ventas SET estado = 'confirmada', motivo_anulacion = NULL, anulada_por = NULL, anulacion_caja_id = NULL, anulacion_reintegro = NULL, anulacion_error = $2
+         WHERE id = $1 AND estado = 'anulacion_pendiente'`,
+        [ventaId, error.slice(0, 500)]
+    )
+}
 
 interface ItemReversion {
     id: number
@@ -28,8 +47,8 @@ interface ItemReversion {
 }
 
 /**
- * Devuelve a cada lote lo que salió (menos lo ya devuelto con nota de crédito) y deja la venta anulada. Idempotente:
- * si la venta ya está anulada no hace nada y devuelve false. `usuarioId` null = la anuló el conciliador.
+ * Devuelve a cada lote lo que salió (menos lo ya devuelto con nota de crédito), saca la plata de la caja y deja la venta
+ * anulada. Idempotente: si la venta ya está anulada no hace nada y devuelve false. `usuarioId` null = la anuló el conciliador.
  */
 export async function revertirVenta(c: PoolClient, ventaId: number, motivo: string, usuarioId: number | null): Promise<boolean> {
     const [v] = await consultar<{ estado: EstadoVenta; usuario_id: number; anulada_por: number | null }>(
@@ -79,6 +98,7 @@ export async function revertirVenta(c: PoolClient, ventaId: number, motivo: stri
         [ventaId, motivo, usuarioId],
         c
     )
+    await anotarAnulacion(c, ventaId, responsable)
     await registrarBitacora(c, { accion: 'venta.anular', exito: true, usuarioId: usuarioId ?? undefined, entidad: 'venta', entidadId: String(ventaId), detalle: { motivo } })
     return true
 }
@@ -94,7 +114,7 @@ function lanzar(e: unknown): never {
 export async function anularVenta(ventaId: number, datos: unknown, usuarioId: number): Promise<EstadoVenta> {
     const r = esquemaAnulacion.safeParse(datos)
     if (!r.success) throw new ErrorPos('VALIDACION', r.error.issues.map((i) => i.message).join('; '), r.error.issues.map((i) => ({ ruta: i.path.join('.'), mensaje: i.message })))
-    const { motivo } = r.data
+    const { motivo, cajaId, reintegro } = r.data
     const actor = { usuarioId, tokenId: null }
 
     let paso: Paso
@@ -115,11 +135,17 @@ export async function anularVenta(ventaId: number, datos: unknown, usuarioId: nu
                 c
             )
             const v = { ...bloqueada, ...cuenta }
+            // De qué caja y cómo se devuelve queda en la venta: la confirmación puede llegar más tarde, con la respuesta de SIFEN.
+            const elegirCaja = async () => {
+                const caja = await exigirCajaAbierta(c, cajaId)
+                await consultar('UPDATE pos.ventas SET anulacion_caja_id = $2, anulacion_reintegro = $3 WHERE id = $1', [ventaId, caja.cajaId, reintegro], c)
+            }
             if (v.estado === 'anulada') return { tipo: 'listo' }
             if (v.estado === 'anulacion_pendiente') throw new ErrorPos('ESTADO_NO_PERMITE', 'La anulación ya está pedida: espera la respuesta de SIFEN')
             if (v.borradores > 0) throw new ErrorPos('ESTADO_NO_PERMITE', 'Hay una devolución en curso: reintentala antes de anular')
             if (v.documento_id === null) {
                 if (v.confirmadas > 0) throw new ErrorPos('ESTADO_NO_PERMITE', 'La venta tiene devoluciones: devolvé lo que queda en lugar de anular')
+                await elegirCaja()
                 await revertirVenta(c, ventaId, motivo, usuarioId)
                 return { tipo: 'listo' }
             }
@@ -127,6 +153,7 @@ export async function anularVenta(ventaId: number, datos: unknown, usuarioId: nu
             if (estado === 'pendiente' || estado === 'enviando' || estado === 'en_lote') {
                 throw new ErrorPos('ESTADO_NO_PERMITE', 'Esperá la respuesta de SIFEN antes de anular')
             }
+            await elegirCaja()
             if (estado === 'cancelado' || estado === 'inutilizado') {
                 await revertirVenta(c, ventaId, motivo, usuarioId)
                 return { tipo: 'listo' }
@@ -149,8 +176,7 @@ export async function anularVenta(ventaId: number, datos: unknown, usuarioId: nu
     try {
         estadoFinal = paso.accion === 'cancelar' ? await cancelarFactura(paso.documentoId, motivo, actor) : await inutilizarFactura(paso.documentoId, motivo, actor)
     } catch (e) {
-        const mensaje = e instanceof Error ? e.message : String(e)
-        await consultar("UPDATE pos.ventas SET estado = 'confirmada', motivo_anulacion = NULL, anulada_por = NULL, anulacion_error = $2 WHERE id = $1 AND estado = 'anulacion_pendiente'", [ventaId, mensaje.slice(0, 500)])
+        await deshacerAnulacionPedida(ventaId, e instanceof Error ? e.message : String(e))
         return lanzar(e)
     }
     if (estadoFinal === 'cancelado' || estadoFinal === 'inutilizado') {

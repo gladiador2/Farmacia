@@ -1,4 +1,5 @@
 // Consultas de ventas (SPEC 9): lista, detalle con acciones, ticket y KuDE históricos (solo con la copia guardada).
+import { porDevolverDeVenta } from '../caja/movimientos.ts'
 import { marcaDeAnulacion, renglonesTicket } from '../comprobantes/ticket.ts'
 import type { DatosTicket, Renglon } from '../comprobantes/ticket.ts'
 import { validarConfigTicket } from '../comprobantes/plantillas.ts'
@@ -193,6 +194,16 @@ async function devolucionesDeVenta(ventaId: number, c: Ejecutor = pool): Promise
     return filas.map((d) => ({ id: d.id, estado: d.estado, motivo: d.motivo, total: d.total, creadaEn: d.creada_en.toISOString(), documentoNcId: d.documento_nc_id, error: d.error }))
 }
 
+/** La caja y el arqueo en que se cobró; null en las ventas de antes de las cajas. */
+async function cajaDeVenta(ventaId: number): Promise<VentaDetalle['caja']> {
+    const [caja] = await consultar<{ nombre: string; arqueoId: number }>(
+        `SELECT k.nombre, m.arqueo_id AS "arqueoId" FROM pos.movimientos_caja m JOIN pos.cajas k ON k.id = m.caja_id
+         WHERE m.venta_id = $1 AND m.tipo = 'venta' ORDER BY m.id LIMIT 1`,
+        [ventaId]
+    )
+    return caja ?? null
+}
+
 const si: AccionVenta = { permitido: true, motivo: null }
 const no = (motivo: string): AccionVenta => ({ permitido: false, motivo })
 
@@ -252,6 +263,8 @@ export async function obtenerVenta(id: number): Promise<VentaDetalle> {
         descuentoTotal: d.descuento_total, gravada10: d.gravada10, iva10: d.iva10, gravada5: d.gravada5, iva5: d.iva5, exenta: d.exenta, totalIva: d.total_iva,
         items,
         pagos: await pagosDeVenta(id),
+        caja: await cajaDeVenta(id),
+        porDevolver: await porDevolverDeVenta(id),
         devoluciones,
         anuladaEn: d.anulada_en?.toISOString() ?? null,
         motivoAnulacion: d.motivo_anulacion,

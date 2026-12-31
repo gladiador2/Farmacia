@@ -7,6 +7,7 @@ import { atenderPedidoSifen } from '../../sifen/rutas/index.ts'
 import { leerSesion } from '../../auth/sesiones.ts'
 import { crearAutorizacionRuta, crearRolRuta, crearUsuarioRuta, editarRolRuta, editarUsuarioRuta, listarRolesRuta, listarUsuariosRuta, logout, renovar, restablecerClaveRuta } from '../../auth/rutas.ts'
 import { usuarioConSesion } from './fixtures.ts'
+import * as caja from '../../caja/rutas.ts'
 import * as catalogo from '../../catalogo/rutas.ts'
 import * as inventario from '../../inventario/rutas.ts'
 import * as farmacia from '../../farmacia/rutas.ts'
@@ -79,6 +80,16 @@ const CASOS: Caso[] = [
     { nombre: 'anular venta', metodo: 'POST', ruta: '/api/ventas/999999/anular', sinPermiso: 'cajero', conPermiso: 'regente', atender: deManejador(ventas.anular, 999999) },
     { nombre: 'devolución', metodo: 'POST', ruta: '/api/ventas/999999/devoluciones', sinPermiso: 'cajero', conPermiso: 'regente', atender: deManejador(ventas.devolver, 999999) },
     { nombre: 'reintentar devolución', metodo: 'POST', ruta: '/api/devoluciones/999999/reintentar', sinPermiso: 'auxiliar', conPermiso: 'regente', atender: deManejador(ventas.reintentar, 999999) },
+    { nombre: 'cajas', metodo: 'GET', ruta: '/api/cajas', sinPermiso: null, conPermiso: 'auxiliar', atender: deManejador(caja.cajas) },
+    { nombre: 'crear caja', metodo: 'POST', ruta: '/api/cajas', sinPermiso: 'regente', conPermiso: 'administrador', atender: deManejador(caja.nuevaCaja) },
+    { nombre: 'editar caja', metodo: 'PUT', ruta: '/api/cajas/999999', sinPermiso: 'regente', conPermiso: 'administrador', atender: deManejador(caja.cambiarCaja, 999999) },
+    { nombre: 'abrir caja', metodo: 'POST', ruta: '/api/cajas/999999/abrir', sinPermiso: 'auditor', conPermiso: 'cajero', atender: deManejador(caja.abrir, 999999) },
+    { nombre: 'ingreso o retiro', metodo: 'POST', ruta: '/api/cajas/999999/movimientos', sinPermiso: 'auditor', conPermiso: 'cajero', atender: deManejador(caja.anotar, 999999) },
+    { nombre: 'arqueos', metodo: 'GET', ruta: '/api/arqueos', sinPermiso: 'auxiliar', conPermiso: 'auditor', atender: deManejador(caja.arqueos) },
+    { nombre: 'arqueo', metodo: 'GET', ruta: '/api/arqueos/999999', sinPermiso: 'auxiliar', conPermiso: 'cajero', atender: deManejador(caja.arqueo, 999999) },
+    { nombre: 'cerrar arqueo', metodo: 'POST', ruta: '/api/arqueos/999999/cerrar', sinPermiso: 'auditor', conPermiso: 'cajero', atender: deManejador(caja.cerrar, 999999) },
+    { nombre: 'operaciones del arqueo', metodo: 'GET', ruta: '/api/arqueos/999999/movimientos', sinPermiso: 'auxiliar', conPermiso: 'auditor', atender: deManejador(caja.operaciones, 999999) },
+    { nombre: 'arqueo impreso', metodo: 'GET', ruta: '/api/arqueos/999999/ticket', sinPermiso: 'auxiliar', conPermiso: 'cajero', atender: deManejador(caja.ticket, 999999) },
     { nombre: 'sifen documentos', metodo: 'GET', ruta: '/api/sifen/documentos', sinPermiso: 'auxiliar', conPermiso: 'cajero', atender: sifen },
     { nombre: 'sifen resumen', metodo: 'GET', ruta: '/api/sifen/documentos/resumen?desde=2026-02-10&hasta=2026-02-11', sinPermiso: 'auxiliar', conPermiso: 'cajero', atender: sifen },
     { nombre: 'sifen configuración', metodo: 'GET', ruta: '/api/sifen/configuracion', sinPermiso: 'auxiliar', conPermiso: 'auditor', atender: sifen },

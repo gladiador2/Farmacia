@@ -3,6 +3,7 @@ import { liquidar } from '../comprobantes/impuestos.ts'
 import type { Liquidacion } from '../comprobantes/impuestos.ts'
 import { disponiblePara, esCambioDeLote, loteSugerido, motivoNoVendible, ordenarFefo } from '../farmacia/fefo.ts'
 import type { ContextoFefo, LoteFefo, MotivoNoVendible } from '../farmacia/fefo.ts'
+import { money } from '../format.ts'
 import type { ArticuloCatalogo, PresentacionCatalogo } from '../pos-types.ts'
 
 export interface LineaCarrito {
@@ -44,9 +45,16 @@ export function presentacionDe(a: ArticuloCatalogo, presentacionId: number): Pre
     return a.presentaciones.find((p) => p.id === presentacionId)
 }
 
+/** Las que se pueden vender, en su orden. */
+export function presentacionesEnVenta(a: ArticuloCatalogo): PresentacionCatalogo[] {
+    return a.presentaciones.filter((p) => p.activo && p.vendible).sort((x, y) => x.orden - y.orden)
+}
+
 export function factorDe(l: LineaCarrito): number {
     return presentacionDe(l.articulo, l.presentacionId)?.factor ?? 1
 }
+
+const numeroLote = (l: LineaCarrito): string => l.articulo.lotes.find((x) => x.id === l.loteId)?.numero ?? ''
 
 /** Lotes del artículo para FEFO (sin el genérico si el artículo controla lote). */
 export function lotesFefo(a: ArticuloCatalogo): LoteFefo[] {
@@ -94,23 +102,58 @@ export function agregarPresentacion(lineas: readonly LineaCarrito[], a: Articulo
     return { lineas: sumar(lineas, a, presentacionId, lote, 1) }
 }
 
+/** Cuántas puede llevar la línea en su lote (nada, si ese lote ya no se vende). */
+function capacidad(lineas: readonly LineaCarrito[], linea: LineaCarrito, ctx: ContextoFefo): number {
+    const lote = lotesFefo(linea.articulo).find((l) => l.id === linea.loteId)
+    return lote && motivoNoVendible(lote, ctx) === null ? disponiblePara(lote, factorDe(linea), reservado(lineas, linea.idLinea)) : 0
+}
+
+/** Deja la línea con esa cantidad: primero su lote y, si es el sugerido, lo que falte de los que vencen después; uno elegido a
+ *  mano no se completa con otro. Si no alcanza, solo dice hasta cuánto puede llevar. */
+function repartir(lineas: readonly LineaCarrito[], linea: LineaCarrito, cantidad: number, ctx: ContextoFefo): ResultadoCarrito | { maximo: number } {
+    const factor = factorDe(linea)
+    const lotes = lotesFefo(linea.articulo)
+    const enSuLote = Math.min(cantidad, capacidad(lineas, linea, ctx))
+    let r = lineas.flatMap((l) => (l !== linea ? [l] : enSuLote > 0 ? [{ ...l, cantidad: enSuLote, revisar: undefined }] : []))
+    let falta = cantidad - enSuLote
+    const otros: string[] = []
+    while (falta > 0 && linea.loteSugeridoId === null) {
+        const id = loteSugerido(lotes, factor, reservado(r), ctx)
+        const siguiente = lotes.find((l) => l.id === id)
+        if (!siguiente) break
+        const unidades = Math.min(falta, disponiblePara(siguiente, factor, reservado(r)))
+        r = sumar(r, linea.articulo, linea.presentacionId, siguiente.id, unidades)
+        falta -= unidades
+        otros.push(siguiente.numero)
+    }
+    if (falta > 0) return { maximo: cantidad - falta }
+    return otros.length > 0 ? { lineas: r, aviso: `Se completó con ${otros.length === 1 ? 'el lote' : 'los lotes'} ${new Intl.ListFormat('es').format(otros)}` } : { lineas: r }
+}
+
 /** +1 / −1. Si el lote sugerido no alcanza, completa con el siguiente FEFO; si fue elegido a mano, avisa. */
 export function cambiarCantidad(lineas: readonly LineaCarrito[], idLinea: string, delta: number, ctx: ContextoFefo): ResultadoCarrito {
     const linea = lineas.find((l) => l.idLinea === idLinea)
     if (!linea) return { lineas: [...lineas] }
+    const cantidad = linea.cantidad + delta
     if (delta < 0) {
-        return { lineas: lineas.map((l) => (l.idLinea === idLinea ? { ...l, cantidad: l.cantidad + delta } : l)).filter((l) => l.cantidad > 0) }
+        // Con menos puede que el lote ya alcance: ahí no queda nada que revisar.
+        const revisar = capacidad(lineas, linea, ctx) >= cantidad ? undefined : linea.revisar
+        return { lineas: lineas.map((l) => (l === linea ? { ...l, cantidad, revisar } : l)).filter((l) => l.cantidad > 0) }
     }
-    const factor = factorDe(linea)
-    const lotes = lotesFefo(linea.articulo)
-    const lote = lotes.find((l) => l.id === linea.loteId)
-    const libre = lote ? disponiblePara(lote, factor, reservado(lineas)) : 0
-    if (libre >= delta) return { lineas: lineas.map((l) => (l.idLinea === idLinea ? { ...l, cantidad: l.cantidad + delta, revisar: undefined } : l)) }
-    if (linea.loteSugeridoId !== null) return { lineas: [...lineas], aviso: `El lote ${lote?.numero ?? ''} no tiene más saldo` }
-    const siguiente = loteSugerido(lotes, factor, reservado(lineas), ctx)
-    if (siguiente === null) return { lineas: [...lineas], aviso: `No hay más stock vendible de ${linea.articulo.nombreComercial}` }
-    const numero = lotes.find((l) => l.id === siguiente)?.numero ?? ''
-    return { lineas: sumar(lineas, linea.articulo, linea.presentacionId, siguiente, delta), aviso: `Se completó con el lote ${numero}` }
+    const r = repartir(lineas, linea, cantidad, ctx)
+    if ('lineas' in r) return r
+    return { lineas: [...lineas], aviso: linea.loteSugeridoId !== null ? `El lote ${numeroLote(linea)} no tiene más saldo` : `No hay más stock vendible de ${linea.articulo.nombreComercial}` }
+}
+
+/** Una cantidad escrita a mano; 0 quita la línea. Si no alcanza queda la que había, con la línea marcada: hasta corregirla no
+ *  se cobra, así nadie cobra otra cantidad que la que escribió. */
+export function ponerCantidad(lineas: readonly LineaCarrito[], idLinea: string, cantidad: number, ctx: ContextoFefo): ResultadoCarrito {
+    const linea = lineas.find((l) => l.idLinea === idLinea)
+    if (!linea || cantidad <= 0) return { lineas: lineas.filter((l) => l !== linea) }
+    const r = repartir(lineas, linea, cantidad, ctx)
+    if ('lineas' in r) return r
+    const revisar = linea.loteSugeridoId !== null ? `El lote ${numeroLote(linea)} alcanza para ${money(r.maximo)}` : `No alcanza el stock: esta línea puede llevar hasta ${money(r.maximo)}`
+    return { lineas: lineas.map((l) => (l === linea ? { ...l, revisar } : l)) }
 }
 
 export type EleccionLote =
@@ -160,7 +203,7 @@ export function aplicarLote(
 export function refrescarArticulos(lineas: readonly LineaCarrito[], articulos: readonly ArticuloCatalogo[], ctx: ContextoFefo): LineaCarrito[] {
     const porId = new Map(articulos.map((a) => [a.id, a]))
     // Un lote que se quedó sin saldo ya no viene en el artículo recargado: el número sale del artículo anterior.
-    const numeroPrevio = new Map(lineas.map((l) => [l.idLinea, l.articulo.lotes.find((x) => x.id === l.loteId)?.numero ?? '']))
+    const numeroPrevio = new Map(lineas.map((l) => [l.idLinea, numeroLote(l)]))
     let r = lineas.map((l) => ({ ...l, articulo: porId.get(l.articulo.id) ?? l.articulo, revisar: undefined as string | undefined }))
     for (const l of r) {
         const lote = lotesFefo(l.articulo).find((x) => x.id === l.loteId)

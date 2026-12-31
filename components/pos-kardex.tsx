@@ -9,7 +9,7 @@ import { NOMBRE_MOVIMIENTO, origenDeMovimiento, sentidoDe } from '@/lib/inventar
 import type { MovimientoKardex, SentidoMovimiento } from '@/lib/inventario/movimientos'
 import PosAjusteStock from './pos-ajuste-stock'
 import PosPaginas from './pos-paginas'
-import PosSentido, { claseSentido, ICONO_SENTIDO } from './pos-sentido'
+import PosSentido, { claseSentido, ConSentido, ICONO_SENTIDO, TituloSentido } from './pos-sentido'
 import { useSesion } from './pos-sesion-provider'
 import { useBuscador } from './usar-buscador'
 import propio from './pos-kardex.module.css'
@@ -17,16 +17,11 @@ import styles from './pos-workspace.module.css'
 
 const COLUMNAS = 8
 
-function TituloSentido({ sentido, texto }: { sentido: SentidoMovimiento; texto: string }) {
-  const Icono = ICONO_SENTIDO[sentido]
-  return <th className={`${styles.numeric} ${claseSentido(sentido)} ${propio.titulo}`}><Icono size={11} aria-hidden/>{texto}</th>
-}
-
 function Fila({ m }: { m: MovimientoKardex }) {
   const sentido = sentidoDe(m.cantidad)
   const unidades = Math.abs(m.cantidad)
   const origen = origenDeMovimiento(m)
-  const cantidad = <><span className={propio.cantidad}>{sentido === 'entrada' ? '+' : '−'}{money(unidades)}</span><small>{unidades === 1 ? m.unidadBase : plural(m.unidadBase)}</small></>
+  const cantidad = <><ConSentido valor={m.cantidad}/><small>{unidades === 1 ? m.unidadBase : plural(m.unidadBase)}</small></>
   return <tr className={`${propio.fila} ${claseSentido(sentido)}`}>
     <td><div className={propio.movimiento}><PosSentido sentido={sentido}/><div><b>{NOMBRE_MOVIMIENTO[m.tipo]}</b>{origen && <span className={propio.origen}>{origen}</span>}</div></div></td>
     <td><b>{m.articulo}</b><small>Lote {m.lote}{m.vencimiento ? ` · vence ${fechaDia(m.vencimiento)}` : ''}</small></td>

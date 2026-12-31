@@ -1,0 +1,70 @@
+// Handlers de /api/cajas y /api/arqueos. app/api/{cajas,arqueos}/**/route.ts solo los reexporta.
+import { conPermiso } from '../auth/guardas.ts'
+import type { SesionActiva } from '../auth/guardas.ts'
+import { ErrorPos } from '../pos/errores.ts'
+import { cuerpo, enteroDeFiltro, idDeRuta, marcaDeFiltro, opcionDeFiltro, parametro, usuarioDe } from '../pos/http.ts'
+import type { ConId } from '../pos/http.ts'
+import { ok } from '../pos/respuesta.ts'
+import { abrirCaja, anotarManual, cerrarArqueo, listarArqueos, operacionesDelArqueo, ticketDeArqueo, verArqueo } from './arqueos.ts'
+import { cajasPara, crearCaja, editarCaja } from './cajas.ts'
+import { TIPOS_MOVIMIENTO_CAJA } from './cuentas.ts'
+
+function sesionDe(s: SesionActiva | null): SesionActiva {
+    if (!s) throw new ErrorPos('NO_AUTENTICADO', 'Inicie sesión')
+    return s
+}
+
+/** Los arqueos los ve quien opera la caja (los suyos) y quien tiene `caja.ver` (todos): alcanza con uno de los dos. */
+function conCaja(s: SesionActiva | null): SesionActiva {
+    const sesion = sesionDe(s)
+    if (!sesion.permisos.has('caja.operar') && !sesion.permisos.has('caja.ver')) throw new ErrorPos('SIN_PERMISO', 'No tiene permiso para esta acción')
+    return sesion
+}
+
+/** GET /api/cajas (con sesión): las cajas y si están abiertas. */
+export const cajas = conPermiso('sesion', async (_req, _ctx, s) => Response.json(ok(await cajasPara(sesionDe(s).permisos))))
+
+/** POST /api/cajas { nombre } → 201 */
+export const nuevaCaja = conPermiso('ajustes.editar', async (req, _ctx, s) => Response.json(ok(await crearCaja(await cuerpo(req), usuarioDe(s))), { status: 201 }))
+
+/** PUT /api/cajas/{id} { nombre?, activa? } */
+export const cambiarCaja = conPermiso<ConId>('ajustes.editar', async (req, ctx, s) => Response.json(ok(await editarCaja(await idDeRuta(ctx), await cuerpo(req), usuarioDe(s)))))
+
+/** POST /api/cajas/{id}/abrir { fondoInicial } → 201 ArqueoDetalle */
+export const abrir = conPermiso<ConId>('caja.operar', async (req, ctx, s) => Response.json(ok(await abrirCaja(await idDeRuta(ctx), await cuerpo(req), sesionDe(s))), { status: 201 }))
+
+/** POST /api/cajas/{id}/movimientos { idempotencia, tipo: ingreso|retiro, monto, motivo } → 201 (200 si era un reintento) */
+export const anotar = conPermiso<ConId>('caja.operar', async (req, ctx, s) => {
+    const r = await anotarManual(await idDeRuta(ctx), await cuerpo(req), sesionDe(s))
+    return Response.json(ok(r), { status: r.yaExistia ? 200 : 201 })
+})
+
+/** GET /api/arqueos?cajaId&desde&hasta&diferencia=1&pagina → Listado<ArqueoResumen>, los cerrados */
+export const arqueos = conPermiso('sesion', async (req, _ctx, s) =>
+    Response.json(ok(await listarArqueos({
+        cajaId: enteroDeFiltro(req, 'cajaId'),
+        desde: parametro(req, 'desde'),
+        hasta: parametro(req, 'hasta'),
+        conDiferencia: marcaDeFiltro(req, 'diferencia'),
+        pagina: enteroDeFiltro(req, 'pagina') ?? 1,
+    }, conCaja(s))))
+)
+
+/** GET /api/arqueos/{id} → ArqueoDetalle */
+export const arqueo = conPermiso<ConId>('sesion', async (_req, ctx, s) => Response.json(ok(await verArqueo(await idDeRuta(ctx), conCaja(s)))))
+
+/** POST /api/arqueos/{id}/cerrar { contado, ultimoMovimientoId, observacion?, confirmar? } → ArqueoDetalle */
+export const cerrar = conPermiso<ConId>('caja.operar', async (req, ctx, s) => Response.json(ok(await cerrarArqueo(await idDeRuta(ctx), await cuerpo(req), sesionDe(s)))))
+
+/** GET /api/arqueos/{id}/movimientos?tipo&pagina → Listado<OperacionCaja> */
+export const operaciones = conPermiso<ConId>('sesion', async (req, ctx, s) => {
+    const sesion = conCaja(s)
+    const filtro = { tipo: opcionDeFiltro(req, 'tipo', TIPOS_MOVIMIENTO_CAJA), pagina: enteroDeFiltro(req, 'pagina') ?? 1 }
+    return Response.json(ok(await operacionesDelArqueo(await idDeRuta(ctx), filtro, sesion)))
+})
+
+/** GET /api/arqueos/{id}/ticket?detalle=1 → { renglones, config } */
+export const ticket = conPermiso<ConId>('sesion', async (req, ctx, s) => {
+    const sesion = conCaja(s)
+    return Response.json(ok(await ticketDeArqueo(await idDeRuta(ctx), marcaDeFiltro(req, 'detalle'), sesion)))
+})

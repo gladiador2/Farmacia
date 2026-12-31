@@ -1,0 +1,657 @@
+/* Punto de venta en Clásico: productos y venta en dos grillas, una arriba de la otra, con el total siempre a la vista.
+   Cada grilla se desplaza adentro de su caja; la página, no (.pantallaFija en pos-workspace.module.css). */
+.raiz {
+    display: flex;
+    flex: 1;
+    min-width: 0;
+    min-height: 0;
+}
+
+.contenido {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    gap: 9px;
+    min-width: 0;
+    padding: 12px 16px 7px;
+    overflow: auto;
+    container-type: size;
+}
+
+/* --- Buscador ------------------------------------------------------------ */
+.barra {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: 14px;
+}
+
+.barra .buscador {
+    flex: 3 1 280px;
+    min-width: 0;
+    max-width: 600px;
+}
+
+.barra .buscador:focus-within {
+    border-color: var(--acento);
+    box-shadow: 0 0 0 3px var(--acento-suave-2);
+}
+
+.barra .buscador input {
+    outline: none;
+}
+
+.conteo {
+    flex: 1 1 130px;
+    min-width: 90px;
+    color: var(--texto-suave);
+    font-size: 11px;
+}
+
+/* --- Las grillas --------------------------------------------------------- */
+.caja {
+    position: relative;
+    flex: 1;
+    min-height: 0;
+    overflow: auto;
+    background: var(--superficie);
+    container-type: inline-size;
+}
+
+.cajaProductos,
+.panelVenta {
+    border: 1px solid var(--borde-fuerte);
+    border-radius: var(--radio-chico);
+}
+
+.cajaProductos {
+    flex: 1 1 0;
+    min-height: 118px;
+}
+
+.panelVenta {
+    display: flex;
+    flex: 1 1 0;
+    flex-direction: column;
+    min-height: 168px;
+    overflow: hidden;
+}
+
+.titulo {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: 9px;
+    padding: 4px 5px 4px 10px;
+    border-bottom: 1px solid var(--borde-fuerte);
+    background: var(--superficie);
+}
+
+.titulo button {
+    padding: 2px 10px;
+    font-size: 11.5px;
+}
+
+.titulo h2 {
+    margin: 0;
+    font-size: 13px;
+    font-weight: 700;
+}
+
+.titulo span {
+    margin-right: auto;
+    color: var(--texto-suave);
+    font-size: 11px;
+}
+
+.grilla {
+    --fila: max(calc(var(--alto-fila) - 10px), 26px);
+    width: 100%;
+    border-spacing: 0;
+    border-collapse: separate;
+    table-layout: fixed;
+    font-size: 12px;
+    font-variant-numeric: tabular-nums;
+}
+
+.grilla th,
+.grilla td {
+    padding: 2px 8px;
+    border-right: 1px solid var(--borde);
+    border-bottom: 1px solid var(--borde);
+    text-align: left;
+}
+
+.grilla th:last-child,
+.grilla td:last-child {
+    border-right: 0;
+}
+
+.grilla th {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    height: 27px;
+    overflow: hidden;
+    border-right-color: var(--borde-fuerte);
+    border-bottom-color: var(--borde-fuerte);
+    background: var(--superficie-3);
+    color: var(--texto-suave);
+    font-size: 11px;
+    font-weight: 650;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.grilla td {
+    height: var(--fila);
+    overflow-wrap: anywhere;
+    line-height: 1.25;
+}
+
+.grilla td small {
+    color: var(--texto-suave);
+    font-size: 11px;
+}
+
+.grilla .numero {
+    text-align: right;
+}
+
+.grilla b {
+    font-weight: 650;
+}
+
+/* Las de texto crecen con la pantalla; las que no dicen nada (el producto, y el lote en la venta) se reparten lo que queda. */
+.grilla .orden { width: 36px }
+.grilla .agregar { width: 34px }
+.grilla .codigo { width: max(112px, 10cqi) }
+.grilla .principio { width: max(156px, 14cqi) }
+.grilla .laboratorio { width: max(130px, 11.7cqi) }
+.grilla .presentacion { width: max(126px, 11.4cqi) }
+.grilla .iva { width: 54px }
+.grilla .stock { width: 118px }
+.grilla .precio { width: 104px }
+.grilla .descuento { width: 78px }
+.grilla .cantidad { width: 116px }
+.grilla .importe { width: 92px }
+.grilla .quitar { width: 34px }
+.venta .precio { width: 80px }
+
+.grilla th.cantidad {
+    text-align: center;
+}
+
+.grilla td.codigo,
+.grilla td.principio,
+.grilla td.laboratorio,
+.grilla td.iva {
+    color: var(--texto-suave);
+    font-size: 11.5px;
+}
+
+.nombre {
+    font-weight: 600;
+}
+
+/* En una grilla angosta la presentación va debajo del nombre, y sin encabezados cada número dice qué es. */
+.grilla :is(.presentacionAbajo, .rotulo) {
+    display: none;
+}
+
+.etiqueta {
+    display: inline-block;
+    padding: 0 5px;
+    border: 1px solid var(--info-borde);
+    border-radius: var(--radio-chico);
+    background: var(--info-suave);
+    color: var(--info);
+    font-size: 10px;
+    line-height: 15px;
+    vertical-align: 1px;
+    white-space: nowrap;
+}
+
+.controlado {
+    border-color: var(--aviso-borde);
+    background: var(--aviso-suave);
+    color: var(--aviso);
+}
+
+.frio svg {
+    display: inline-block;
+    color: var(--info);
+    vertical-align: -2px;
+}
+
+/* --- Productos ----------------------------------------------------------- */
+.productos tbody tr {
+    cursor: default;
+    user-select: none;
+}
+
+.productos tbody tr:hover td {
+    background: var(--superficie-2);
+}
+
+.productos tbody tr[aria-selected='true'] td {
+    background: var(--acento-suave-2);
+    color: var(--texto);
+}
+
+.productos tbody tr[aria-selected='true'] td:first-child {
+    box-shadow: inset 3px 0 0 var(--acento);
+}
+
+.productos td.agregar {
+    padding: 0;
+    background: var(--superficie-2);
+}
+
+.productos .mas {
+    display: grid;
+    width: 100%;
+    height: var(--fila);
+    place-items: center;
+    border: 0;
+    background: none;
+    color: var(--acento);
+}
+
+.productos .mas:hover:not(:disabled) {
+    background: var(--acento);
+    color: var(--acento-texto);
+}
+
+.productos .sinStock td {
+    color: var(--texto-suave);
+}
+
+.productos .mas:disabled {
+    color: var(--texto-tenue);
+    cursor: not-allowed;
+    opacity: 0.5;
+}
+
+.productos td.poco,
+.productos td.poco small {
+    color: var(--aviso);
+}
+
+.poco svg {
+    display: inline-block;
+    margin-right: 4px;
+    vertical-align: -1px;
+}
+
+.precio s {
+    color: var(--texto-suave);
+    font-size: 11px;
+}
+
+.mensaje {
+    margin: 0;
+    padding: 24px;
+    color: var(--texto-suave);
+    font-size: 12px;
+    text-align: center;
+}
+
+/* --- Venta --------------------------------------------------------------- */
+.panelVenta .caja {
+    display: flex;
+    flex-direction: column;
+}
+
+.venta {
+    flex: none;
+}
+
+/* Sin líneas, el mensaje ocupa lo que deja el encabezado y va en un renglón: sus botones se ven aunque haya poco alto. */
+.panelVenta .caja > div {
+    flex: 1 0 auto;
+    flex-flow: row wrap;
+    align-content: center;
+    gap: 5px 9px;
+    height: auto;
+    min-height: 0;
+    padding: 8px 14px;
+}
+
+.panelVenta .caja > div > div {
+    width: 32px;
+    height: 32px;
+    margin: 0;
+}
+
+.panelVenta .caja > div > :is(b, span) {
+    max-width: none;
+    font-size: 12px;
+}
+
+.panelVenta .caja > div > p {
+    margin: 0;
+}
+
+.venta .ultima {
+    --marca: var(--acento);
+    background: var(--acento-suave);
+}
+
+.venta .revisar {
+    --marca: var(--peligro);
+    background: var(--peligro-suave);
+}
+
+.venta td.orden {
+    box-shadow: inset 3px 0 0 var(--marca, transparent);
+}
+
+.venta td.orden {
+    color: var(--texto-suave);
+    font-size: 11px;
+}
+
+.grilla td .motivo {
+    display: block;
+    color: var(--peligro);
+    font-weight: 600;
+}
+
+.motivo svg {
+    display: inline-block;
+    vertical-align: -2px;
+}
+
+/* Las celdas que se cambian: sin marco parecen texto suelto. */
+.venta td.lote,
+.venta td.cantidad,
+.venta td.descuento,
+.venta td.quitar {
+    padding: 2px 4px;
+}
+
+.venta td.lote label {
+    display: block;
+    margin: 0;
+}
+
+/* «Lote» ya lo dice el encabezado; el nombre completo lo lleva el campo. */
+.venta td.lote label > span {
+    display: none;
+}
+
+.venta td.lote select,
+.venta td.cantidad input,
+.venta td.descuento button {
+    width: 100%;
+    height: calc(var(--fila) - 6px);
+    border: 1px solid var(--borde);
+    border-radius: var(--radio-chico);
+    background: var(--superficie);
+    color: var(--texto);
+    font-size: 11.5px;
+}
+
+.venta td.lote select {
+    padding: 0 3px;
+    text-overflow: ellipsis;
+}
+
+.venta td.lote > small {
+    display: block;
+    padding: 1px 4px;
+}
+
+.venta td.cantidad > div {
+    display: grid;
+    grid-template-columns: 26px minmax(0, 1fr) 26px;
+    gap: 3px;
+}
+
+.venta td.cantidad input {
+    padding: 0 3px;
+    font-size: 13px;
+    font-weight: 650;
+    text-align: center;
+}
+
+.venta td.cantidad button {
+    display: grid;
+    height: calc(var(--fila) - 6px);
+    place-items: center;
+    border: 1px solid var(--borde);
+    border-radius: var(--radio-chico);
+    background: var(--superficie-2);
+    color: var(--texto-suave);
+}
+
+.venta td.descuento button {
+    padding: 0 5px;
+    text-align: right;
+}
+
+.venta td.lote select:hover,
+.venta td.cantidad input:hover,
+.venta td.cantidad button:hover,
+.venta td.descuento button:hover {
+    border-color: var(--acento);
+}
+
+.venta td.quitar button {
+    width: 100%;
+}
+
+.grilla :is(button, input, select):focus-visible {
+    outline: 2px solid var(--anillo);
+    outline-offset: -1px;
+}
+
+/* --- Receta, total y teclas ---------------------------------------------- */
+.contenido > :is(.receta, .pie, .ayuda) {
+    flex: none;
+}
+
+.receta > div {
+    margin: 0;
+    padding: 5px 10px;
+    border-color: var(--borde-fuerte);
+    border-radius: var(--radio-chico);
+}
+
+.pie {
+    display: flex;
+    align-items: center;
+    gap: 22px;
+    padding: 8px 8px 8px 14px;
+    border: 1px solid var(--borde-fuerte);
+    border-radius: var(--radio-chico);
+    background: var(--superficie);
+}
+
+.desglose {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 22px;
+    margin-right: auto;
+}
+
+.desglose > div {
+    display: grid;
+}
+
+.desglose span,
+.desglose small {
+    color: var(--texto-suave);
+    font-size: 10.5px;
+}
+
+.desglose b {
+    font-size: 12.5px;
+    font-variant-numeric: tabular-nums;
+}
+
+.total {
+    display: flex;
+    align-items: baseline;
+    gap: 12px;
+}
+
+.total span {
+    font-size: 12px;
+    font-weight: 700;
+    white-space: nowrap;
+}
+
+.total b {
+    color: var(--acento);
+    font-size: 28px;
+    font-variant-numeric: tabular-nums;
+    letter-spacing: -0.6px;
+    line-height: 1.15;
+    white-space: nowrap;
+}
+
+.total small {
+    font-size: 14px;
+}
+
+.pie > button {
+    width: auto;
+    min-width: 164px;
+    height: 44px;
+    justify-content: center;
+}
+
+.ayuda {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 3px 18px;
+    color: var(--texto-suave);
+    font-size: 11px;
+}
+
+.ayuda kbd {
+    padding: 1px 5px;
+    border: 1px solid var(--borde-fuerte);
+    border-radius: 3px;
+    background: var(--superficie);
+    font-family: inherit;
+    font-size: 10px;
+}
+
+/* El aviso sale arriba: abajo taparía el total y «Cobrar». */
+div.aviso {
+    top: calc(var(--alto-barra) + 10px);
+    bottom: auto;
+}
+
+@container (min-width: 1300px) {
+    .venta .lote { width: 300px }
+}
+
+/* --- Menos ancho, menos columnas: primero las que ayudan a elegir, nunca el precio ni el importe ----------- */
+@container (max-width: 1150px) {
+    .venta .codigo { display: none }
+}
+
+@container (max-width: 1040px) {
+    .productos .laboratorio { display: none }
+}
+
+@container (max-width: 960px) {
+    .productos .iva { display: none }
+}
+
+@container (max-width: 860px) {
+    .productos .codigo,
+    .venta .iva,
+    .venta .presentacion { display: none }
+
+    .venta .nombre { display: block }
+    .venta .presentacionAbajo { display: inline }
+    .desglose small { display: none }
+}
+
+@container (max-width: 700px) {
+    .productos .principio { display: none }
+
+    /* Cada línea en dos renglones: arriba qué es y cuánto suma; abajo, lo que se cambia. */
+    .venta thead { display: none }
+
+    .grilla.venta tr {
+        display: grid;
+        grid-template-columns: 30px minmax(0, 1fr) 112px 86px 34px;
+        align-items: stretch;
+    }
+
+    .grilla.venta tr > td {
+        display: grid;
+        width: auto;
+        height: auto;
+        min-height: var(--fila);
+        align-content: center;
+        border-right: 0;
+        border-bottom: 0;
+    }
+
+    .grilla.venta tr > :is(.codigo, .iva, .presentacion) { display: none }
+    .grilla.venta tr > :is(.lote, .cantidad, .descuento) { border-bottom: 1px solid var(--borde) }
+    .grilla.venta tr > .producto { display: block; padding-block: 5px }
+    .grilla.venta tr > :is(.precio, .descuento) { display: flex; align-items: center; justify-content: flex-end; gap: 5px }
+    .grilla.venta tr > .precio { grid-column: 3 }
+    .grilla.venta tr > .importe { grid-column: 4 }
+    .grilla.venta tr > .quitar { grid-column: 5 }
+    .grilla.venta tr > .lote { grid-column: 1 / 3; grid-row: 2; box-shadow: inset 3px 0 0 var(--marca, transparent) }
+    .grilla.venta tr > .cantidad { grid-column: 3; grid-row: 2 }
+    .grilla.venta tr > .descuento { grid-column: 4 / 6; grid-row: 2 }
+    .venta .rotulo { display: inline }
+    .venta td.descuento .rotulo { float: left }
+
+    /* El total en su renglón, con el botón; el detalle, arriba y en una línea. */
+    .pie { flex-wrap: wrap; gap: 4px 12px; padding: 7px 8px 7px 12px }
+    .desglose { flex: 1 0 100%; gap: 1px 14px }
+    .desglose > div { display: flex; align-items: baseline; gap: 5px }
+    .desglose b { font-size: 11.5px }
+    .total { margin-right: auto }
+}
+
+@container (max-width: 460px) {
+    .productos .presentacion,
+    .grilla.venta tr > .precio { display: none }
+
+    .productos .nombre { display: block }
+    .productos .presentacionAbajo { display: inline }
+    .productos .stock { width: 92px }
+    .productos .precio { width: 76px }
+    .productos :is(.stock small, .precio s) { display: block }
+    .grilla.venta tr > .producto { grid-column: 2 / 4 }
+    .total { display: grid; gap: 0 }
+    .total b { font-size: 21px }
+    .pie > button { min-width: 0 }
+}
+
+@container (max-width: 340px) {
+    .grilla.venta tr > .lote { grid-column: 1 / 6; border-bottom: 0 }
+    .grilla.venta tr > .cantidad { grid-column: 1 / 4; grid-row: 3; box-shadow: inset 3px 0 0 var(--marca, transparent) }
+    .grilla.venta tr > .descuento { grid-row: 3 }
+}
+
+/* Poco alto (una notebook con el tamaño 125 %): el total sigue a la vista; se van las ayudas y las grillas muestran menos filas. */
+@container (max-height: 500px) {
+    .ayuda { display: none }
+    .cajaProductos { min-height: 92px }
+    .panelVenta { min-height: 132px }
+}
+
+@media (max-width: 1120px) {
+    .contenido { padding: 10px 12px 7px }
+}
+
+/* En el celular la barra de secciones va abajo, encima de la página. */
+@media (max-width: 650px) {
+    .contenido { gap: 8px; padding: 10px 10px 64px }
+    .barra { flex-wrap: wrap; gap: 8px }
+    .barra .buscador { flex: 1 0 100%; max-width: none }
+    .ayuda { display: none }
+}

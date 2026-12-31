@@ -1,6 +1,8 @@
 // Crear la venta (SPEC 3 pasos 3–15 y 5.4): una sola transacción para venta, stock, libro, autorizaciones y factura.
 import type { PoolClient } from 'pg'
 import { consumirAutorizaciones } from '../auth/autorizaciones.ts'
+import { anotarVenta, exigirCajaAbierta } from '../caja/movimientos.ts'
+import type { CajaAbierta } from '../caja/movimientos.ts'
 import { archivarLogoActual, plantillaVigente } from '../comprobantes/plantillas.ts'
 import { registrarMovimiento } from '../inventario/movimientos.ts'
 import { registrarBitacora } from '../pos/bitacora.ts'
@@ -63,7 +65,7 @@ async function insertarItem(c: PoolClient, ventaId: number, l: LineaPlan, movimi
     )
 }
 
-async function escribirVenta(c: PoolClient, pedido: PedidoVenta, hash: string, plan: PlanVenta, usuarioId: number): Promise<{ ventaId: number; documentoId: number | null; advertencias: string[] }> {
+async function escribirVenta(c: PoolClient, pedido: PedidoVenta, hash: string, plan: PlanVenta, caja: CajaAbierta, usuarioId: number): Promise<{ ventaId: number; documentoId: number | null; advertencias: string[] }> {
     // 10. Recetas y venta (con plantilla vigente, logo archivado y copia del emisor).
     const recetas = await insertarRecetas(c, plan.recetas, usuarioId)
     const plantilla = await plantillaVigente(c)
@@ -113,6 +115,7 @@ async function escribirVenta(c: PoolClient, pedido: PedidoVenta, hash: string, p
             c
         )
     }
+    await anotarVenta(c, caja, ventaId, plan.pagos, usuarioId)
 
     // 12. Autorizaciones: una sola venta por autorización.
     await consumirAutorizaciones(c, plan.autorizacionesUsadas, ventaId)
@@ -161,8 +164,9 @@ export async function crearVenta(datos: unknown, sesion: SesionVenta, opciones: 
                 }
                 return { ventaId: existente.id, documentoId: existente.documento_id, yaExistia: true, advertencias: [], esperar: 0 }
             }
+            const caja = await exigirCajaAbierta(c, pedido.cajaId)
             const plan = await prepararVenta(c, pedido, sesion, { ahora: opciones.ahora })
-            const r = await escribirVenta(c, pedido, hash, plan, sesion.usuarioId)
+            const r = await escribirVenta(c, pedido, hash, plan, caja, sesion.usuarioId)
             return { ...r, yaExistia: false, esperar: opciones.esperarSegundos ?? plan.esperarSifenSegundos }
         })
     } catch (e) {

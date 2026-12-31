@@ -1,9 +1,12 @@
 // Prepara la base E2E (la llama scripts/pos-e2e.mjs, con DATABASE_URL apuntando a farmacia_e2e_test):
-// un usuario por rol (y uno para la prueba de bloqueo) con clave conocida y SIFEN configurado (simulado). El catálogo lo carga después la semilla demo.
+// un usuario por rol (y uno para la prueba de bloqueo) con clave conocida, SIFEN configurado (simulado) y «Caja 1» abierta. El catálogo lo
+// carga después la semilla demo.
 // Escribe los usuarios en el archivo E2E_DATOS, que leen las pruebas (tests/e2e/utils.ts).
 import { randomBytes } from 'node:crypto'
 import { writeFileSync } from 'node:fs'
-import { crearUsuario } from '../../lib/auth/usuarios.ts'
+import { crearUsuario, permisosDeUsuario } from '../../lib/auth/usuarios.ts'
+import { abrirCaja } from '../../lib/caja/arqueos.ts'
+import { listarCajas } from '../../lib/caja/cajas.ts'
 import { cerrarPool, consultar } from '../../lib/pos/db.ts'
 import { configurarSifenPrueba } from '../../lib/sifen/pruebas/configurar.ts'
 
@@ -35,8 +38,11 @@ async function main(): Promise<void> {
         usuarios[k] = { id, usuario, nombre, clave }
     }
     await configurarSifenPrueba(usuarios.administrador.id)
+    // Sin una caja abierta no se vende.
+    const [caja] = await listarCajas()
+    await abrirCaja(caja.id, { fondoInicial: 0 }, { usuarioId: usuarios.administrador.id, permisos: await permisosDeUsuario(usuarios.administrador.id) })
     writeFileSync(destino, JSON.stringify({ base, usuarios }, null, 2))
-    console.log(`Base ${base} preparada: ${USUARIOS.length} usuarios y SIFEN simulado configurado.`)
+    console.log(`Base ${base} preparada: ${USUARIOS.length} usuarios, SIFEN simulado configurado y ${caja.nombre} abierta.`)
 }
 
 main()

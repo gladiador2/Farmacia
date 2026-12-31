@@ -1,6 +1,6 @@
 'use client'
 
-import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent as EventoTeclado, type ReactNode } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent as EventoTeclado, type MouseEvent as EventoMouse, type ReactNode } from 'react'
 import { AlertTriangle, Barcode, Check, CreditCard, RefreshCw, FileText, Minus, Plus, Printer, Search, ShieldCheck, ShoppingBag, Snowflake, X } from 'lucide-react'
 import { contar, money } from '@/lib/format'
 import { ErrorApiPos, llamarApi, respondio } from '@/lib/api-cliente'
@@ -19,10 +19,10 @@ import { hoyParaguay } from '@/lib/pos/fechas'
 import { uuidNuevo } from '@/lib/pos/uuid'
 import type { ArticuloCatalogo, PosMode, ResultadoVenta } from '@/lib/pos-types'
 import {
-  agregarPresentacion, aplicarDescuento, aplicarLote, articulosConReceta, cambiarCantidad, elegirLote, factorDe, itemsPedido, liquidacionCarrito,
-  descuentoListaLinea, descuentoMaximo, descuentosCarrito, precioListaLinea, presentacionDe, refrescarArticulos, totalCarrito, totalLinea,
+  agregarPresentacion, aplicarDescuento, aplicarLote, articulosConReceta, cambiarCantidad, elegirLote, factorDe, itemsPedido, liquidacionCarrito, ponerCantidad,
+  descuentoListaLinea, descuentoMaximo, descuentosCarrito, precioListaLinea, presentacionDe, presentacionesEnVenta, refrescarArticulos, totalCarrito, totalLinea,
 } from '@/lib/ventas/carrito'
-import type { LineaCarrito } from '@/lib/ventas/carrito'
+import type { LineaCarrito, ResultadoCarrito } from '@/lib/ventas/carrito'
 import { reponerCarrito } from '@/lib/ventas/carrito-guardado'
 import type { AutorizacionVenta, CarritoGuardado } from '@/lib/ventas/carrito-guardado'
 import { clienteDelCobro } from '@/lib/ventas/cliente-cobro'
@@ -32,14 +32,19 @@ import { pagosDelCobro } from '@/lib/ventas/pagos-cobro'
 import type { MedioPago, OtroPago } from '@/lib/ventas/pagos-cobro'
 import { redondeoDe } from '@/lib/ventas/redondeo'
 import PosAutorizacionDialog from './pos-autorizacion-dialog'
+import { AvisoCaja, CajaDeLaTerminal } from './pos-caja-aviso'
+import { useCaja } from './pos-caja-provider'
 import PosLoteCombobox from './pos-lote-combobox'
+import PosModoVenta from './pos-modo-venta'
 import PosRecetaDialog from './pos-receta-dialog'
 import PosRevisar from './pos-revisar'
 import { useSesion } from './pos-sesion-provider'
 import PosTicketPreview from './pos-ticket-preview'
+import { GrillaProductos, GrillaVenta } from './pos-venta-clasica'
 import { useEscape } from './usar-escape'
 import { guardarVenta, leerVenta } from './venta-guardada'
 import estilos from './pos-venta.module.css'
+import estilosClasica from './pos-venta-clasica.module.css'
 import styles from './pos-workspace.module.css'
 
 interface AjustesVenta {
@@ -74,8 +79,14 @@ function aAjustes(a: Record<string, unknown>): AjustesVenta {
   }
 }
 
+/** Listo para escribir o para el lector: lo que venga reemplaza lo que había. */
+function esperarLector(buscador: HTMLInputElement | null) {
+  buscador?.focus()
+  buscador?.select()
+}
+
 function TarjetaArticulo({ articulo, onAgregar }: { articulo: ArticuloCatalogo; onAgregar: (presentacionId: number) => void }) {
-  const presentaciones = articulo.presentaciones.filter((p) => p.activo && p.vendible).sort((a, b) => a.orden - b.orden)
+  const presentaciones = presentacionesEnVenta(articulo)
   const principios = articulo.principios.map((p) => [p.nombre, p.concentracion].filter(Boolean).join(' ')).join(' + ')
   return <article className={`${styles.productCard} ${styles[articulo.color] ?? ''}`}>
     <div className={styles.productVisual}><span>{articulo.icono}</span><small>{articulo.categoria}</small></div>
@@ -129,9 +140,11 @@ function ResultadoModal({ resultado, impresion, onCerrar }: { resultado: Resulta
   </div>
 }
 
-/** Pantalla de venta (SPEC 5.3, T44–T45): catálogo del esquema pos, carrito con un lote por línea y cobro real. */
-export default function PosVenta({ mode }: { mode: PosMode }) {
+/** Pantalla de venta (SPEC 5.3, T44–T45): catálogo del esquema pos, carrito con un lote por línea y cobro real. Es la misma
+ *  venta en los dos modos: Táctil la dibuja con tarjetas y Clásico con grillas (pos-venta-clasica.tsx). */
+export default function PosVenta({ mode, onMode }: { mode: PosMode; onMode: (mode: PosMode) => void }) {
   const { usuario, tiene } = useSesion()
+  const { caja, varias: variasCajas, recargar: recargarCajas, conCaja, porLaCaja, pidiendo: pidiendoCaja } = useCaja()
   const [ajustes, setAjustes] = useState<AjustesVenta>(AJUSTES_POR_DEFECTO)
   const [ajustesLeidos, setAjustesLeidos] = useState(false)
   const [query, setQuery] = useState('')
@@ -168,6 +181,8 @@ export default function PosVenta({ mode }: { mode: PosMode }) {
   const entrada = useRef<HTMLInputElement>(null)
   const carrito = useRef<HTMLElement>(null)
   const [verCarrito, setVerCarrito] = useState(false)
+  const clasico = mode === 'keyboard'
+  const hayDialogo = cobroAbierto || recetaAbierta || pedidoAutorizacion !== null || resultado !== null || pidiendoCaja
 
   const ctx: ContextoFefo = useMemo(() => ({ hoy: hoyParaguay(), diasBloqueo: ajustes.diasBloqueo }), [ajustes.diasBloqueo])
   const suma = totalCarrito(lineas)
@@ -187,6 +202,7 @@ export default function PosVenta({ mode }: { mode: PosMode }) {
 
   const traerAjustes = useCallback(() => llamarApi<Record<string, unknown>>('GET', '/api/ajustes').then((a) => setAjustes(aAjustes(a))).catch(() => {}), [])
   useEffect(() => { void traerAjustes().finally(() => setAjustesLeidos(true)) }, [traerAjustes])
+  useEffect(() => { void recargarCajas() }, [recargarCajas])
 
   // Recargar la página (F5) no pierde la venta. Si había un cobro sin respuesta vuelve también su clave: el servidor
   // reconoce la venta en lugar de cobrarla otra vez.
@@ -240,7 +256,18 @@ export default function PosVenta({ mode }: { mode: PosMode }) {
     return () => { vivo = false; window.clearTimeout(t) }
   }, [query])
 
-  useEffect(() => { if (mode === 'keyboard') entrada.current?.focus() }, [mode])
+  // En Clásico el buscador espera siempre al lector: al entrar, al cerrarse cada diálogo y, si el foco quedó en algo que no es un
+  // campo (un botón de la barra, el lote), con la primera tecla. Si no, el Enter del lector volvería a apretar ese botón.
+  useEffect(() => {
+    if (!clasico || hayDialogo) return
+    esperarLector(entrada.current)
+    const tecla = (e: KeyboardEvent) => {
+      if ((e.target as Element).closest('input, textarea')) return
+      if (e.key.length === 1 && e.key !== ' ' && !e.ctrlKey && !e.altKey && !e.metaKey) esperarLector(entrada.current)
+    }
+    window.addEventListener('keydown', tecla)
+    return () => window.removeEventListener('keydown', tecla)
+  }, [clasico, hayDialogo])
 
   // En el celular la lista está arriba del carrito: si llega después de bajar hasta él, lo corre fuera de la pantalla.
   // Por eso, mientras carga, el pedido de verlo sigue en pie y se baja otra vez cuando está completa.
@@ -275,20 +302,20 @@ export default function PosVenta({ mode }: { mode: PosMode }) {
     } catch (err) { avisar(err instanceof ErrorApiPos ? err.message : 'No se pudo buscar el código.') }
   }
 
-  function cantidad(idLinea: string, delta: number) {
-    const r = cambiarCantidad(lineas, idLinea, delta, ctx)
+  function aplicar(r: ResultadoCarrito) {
     setLineas(r.lineas)
     if (r.aviso) avisar(r.aviso)
   }
+
+  const cantidad = (idLinea: string, delta: number) => aplicar(cambiarCantidad(lineas, idLinea, delta, ctx))
+  const quitar = (idLinea: string) => setLineas((actuales) => actuales.filter((l) => l.idLinea !== idLinea))
 
   function descuento(linea: LineaCarrito) {
     const maximo = descuentoMaximo(linea, ajustes.descuentoMaximo)
     const extra = descuentoListaLinea(linea) > 0 ? ' extra, además del de lista,' : ''
     const texto = window.prompt(`Descuento${extra} por unidad en Gs. para ${linea.articulo.nombreComercial} (máximo ${ajustes.descuentoMaximo} % del precio de venta: Gs. ${money(maximo)}). 0 para quitarlo:`, String(linea.descuento ?? 0))
     if (texto === null) return
-    const r = aplicarDescuento(lineas, linea.idLinea, Number(texto.replace(/\./g, '').trim()), ajustes.descuentoMaximo)
-    setLineas(r.lineas)
-    if (r.aviso) avisar(r.aviso)
+    aplicar(aplicarDescuento(lineas, linea.idLinea, Number(texto.replace(/\./g, '').trim()), ajustes.descuentoMaximo))
   }
 
   function cambiarLote(linea: LineaCarrito, loteId: number) {
@@ -316,20 +343,22 @@ export default function PosVenta({ mode }: { mode: PosMode }) {
   const abrirCobro = useCallback(() => {
     if (lineas.length === 0) return
     if (lineas.some((l) => l.revisar)) return avisar('Revisá las líneas marcadas antes de cobrar')
-    setEntregado(String(total))
-    setOtrosPagos([])
-    setErrorCobro(null)
-    setPorAceptar(null)
-    setCobroAbierto(true)
-  }, [lineas, total, avisar])
+    conCaja(() => {
+      setEntregado(String(total))
+      setOtrosPagos([])
+      setErrorCobro(null)
+      setPorAceptar(null)
+      setCobroAbierto(true)
+    })
+  }, [lineas, total, avisar, conCaja])
 
   useEffect(() => {
     const tecla = (e: KeyboardEvent) => {
-      if (e.key === 'F8' && lineas.length && !cobroAbierto) { e.preventDefault(); abrirCobro() }
+      if (e.key === 'F8' && lineas.length && !hayDialogo) { e.preventDefault(); abrirCobro() }
     }
     window.addEventListener('keydown', tecla)
     return () => window.removeEventListener('keydown', tecla)
-  }, [lineas.length, cobroAbierto, abrirCobro])
+  }, [lineas.length, hayDialogo, abrirCobro])
 
   useEscape(cobrando ? null : () => setCobroAbierto(false), cobroAbierto)
 
@@ -359,6 +388,7 @@ export default function PosVenta({ mode }: { mode: PosMode }) {
     const vigentes = autorizaciones.filter((a) => a.permiso !== 'farmacia.controlados.dispensar' || controlados.every((id) => a.articuloIds.includes(id)))
     return {
       idempotencia,
+      ...(caja ? { cajaId: caja.id } : {}),
       ...(receptor ? { cliente: receptor } : {}),
       items: itemsPedido(lineas, (articuloId) => (receta && conReceta.some((a) => a.id === articuloId) ? receta.ref : undefined)),
       ...(receta && conReceta.length > 0 ? { recetas: [receta] } : {}),
@@ -420,7 +450,9 @@ export default function PosVenta({ mode }: { mode: PosMode }) {
       if (!respondio(e)) { setErrorCobro('No llegó la respuesta del servidor: puede que la venta ya esté registrada. Volvé a apretar «Confirmar cobro»; si ya estaba, no se cobra otra vez.'); return }
       // Este intento no registró nada (con un 5xx no se sabe); si uno anterior quedó sin respuesta, sigue en duda.
       if (e.status < 500) setSinRespuesta(enDuda)
-      if (e.codigo === 'STOCK_INSUFICIENTE' || e.codigo === 'LOTE_NO_VENDIBLE') {
+      // Cerraron la caja mientras tanto: se abre ahí mismo y se confirma de nuevo.
+      if (porLaCaja(e, () => setErrorCobro(null))) setErrorCobro(e.message)
+      else if (e.codigo === 'STOCK_INSUFICIENTE' || e.codigo === 'LOTE_NO_VENDIBLE') {
         await refrescarCarrito()
         setCobroAbierto(false)
         avisar(`${e.message}. Se actualizaron los lotes: revisá el carrito.`)
@@ -454,19 +486,69 @@ export default function PosVenta({ mode }: { mode: PosMode }) {
   const cobro = pagosDelCobro(total, medio, entregado, otrosPagos)
   const fecha = new Intl.DateTimeFormat('es-PY', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'America/Asuncion' }).format(new Date()).toUpperCase()
 
-  return <div className={`${styles.workspace} ${mode === 'keyboard' ? styles.keyboardWorkspace : ''}`}>
+  // Lo que se muestra igual en los dos modos.
+  const elegirModo = <><CajaDeLaTerminal/><PosModoVenta modo={mode} onModo={onMode}/></>
+  const conteo = cargando ? 'Buscando…' : encontrados > articulos.length ? `${articulos.length} de ${contar(encontrados, 'producto')} · escribí para encontrar los demás` : contar(encontrados, 'producto')
+  const sinProductos = 'No se encontraron productos para esta búsqueda.'
+  const botonLimpiar = <button onClick={limpiar} disabled={!lineas.length} className={styles.clearButton}>Limpiar</button>
+  const sinLineas = porRecuperar ? <div className={styles.emptyCart}>
+    <div>{errorRecuperar ? <AlertTriangle size={22}/> : <RefreshCw size={22}/>}</div>
+    <b>{errorRecuperar ? 'No se pudo recuperar la venta' : 'Recuperando la venta…'}</b>
+    <span>{errorRecuperar ? `Quedó sin cobrar una venta de ${contar(porRecuperar.lineas.length, 'línea')}. Revisá la conexión.` : 'Estaba sin cobrar cuando se recargó la página'}</span>
+    {errorRecuperar && <p className={estilos.recuperar}>
+      <button type="button" className={styles.primarySmall} onClick={() => setErrorRecuperar(false)}>Reintentar</button>
+      <button type="button" className={styles.secondaryButton} onClick={() => { setPorRecuperar(null); setErrorRecuperar(false) }}>Descartar</button>
+    </p>}
+  </div>
+    : lineas.length === 0 ? <div className={styles.emptyCart}><div><ShoppingBag size={22}/></div><b>Tu venta comienza aquí</b><span>Buscá o escaneá un producto para agregarlo</span></div> : null
+  const lineaReceta = conReceta.length > 0 && <div className={styles.customerLine}><div className={styles.customerAvatar}><FileText size={15}/></div><div><b>{receta ? `Receta N° ${receta.numero}` : 'Falta la receta'}</b><small>{conReceta.map((a) => a.nombreComercial).join(', ')}</small></div><button className={styles.customerChange} onClick={() => setRecetaAbierta(true)}>{receta ? 'Editar' : 'Cargar'}</button></div>
+  const desglose = <>
+    {descuentos > 0 && <div><span>Subtotal <small>a precio de lista</small></span><b>Gs. {money(suma + descuentos)}</b></div>}
+    {descuentos > 0 && <div><span>Descuentos</span><b>− Gs. {money(descuentos)}</b></div>}
+    {liquidacion.gravada5 + liquidacion.iva5 > 0 && <div><span>IVA 5% <small>incluido</small></span><b>Gs. {money(liquidacion.iva5)}</b></div>}
+    {liquidacion.gravada10 + liquidacion.iva10 > 0 && <div><span>IVA 10% <small>incluido</small></span><b>Gs. {money(liquidacion.iva10)}</b></div>}
+    {liquidacion.exenta > 0 && <div><span>Exentas</span><b>Gs. {money(liquidacion.exenta)}</b></div>}
+    {redondeo > 0 && <div><span>Redondeo <small>a favor del cliente</small></span><b>− Gs. {money(redondeo)}</b></div>}
+  </>
+
+  /** En Clásico el mouse no le saca el foco al buscador, salvo para escribir en otro campo. Con un diálogo abierto está inerte. */
+  function alClic(e: EventoMouse) {
+    if (clasico && (e.nativeEvent as PointerEvent).pointerType === 'mouse' && !(e.target as Element).closest('input, select')) esperarLector(entrada.current)
+  }
+
+  const clasica = () => <div className={estilosClasica.contenido} inert={hayDialogo}>
+    <h1 className={styles.visuallyHidden}>Punto de venta</h1>
+    <AvisoCaja/>
+    <GrillaProductos entrada={entrada} query={query} onQuery={setQuery} onCodigo={(e) => void alEnter(e)} articulos={errorCatalogo ? [] : articulos} conteo={conteo}
+      mensaje={errorCatalogo ?? (cargando ? 'Buscando…' : sinProductos)} onAgregar={agregar}>{elegirModo}</GrillaProductos>
+    <section className={estilosClasica.panelVenta}>
+      <div className={estilosClasica.titulo}><h2>Venta actual</h2><span>{contar(lineas.length, 'línea')}</span>{botonLimpiar}</div>
+      <GrillaVenta lineas={lineas} ctx={ctx} umbrales={ajustes.umbrales} onCantidad={cantidad} onPoner={(id, n) => aplicar(ponerCantidad(lineas, id, n, ctx))} onLote={cambiarLote}
+        onDescuento={tiene('ventas.descuento') ? descuento : null} onQuitar={quitar} alTerminar={() => esperarLector(entrada.current)}>{sinLineas}</GrillaVenta>
+    </section>
+    {lineaReceta && <div className={estilosClasica.receta}>{lineaReceta}</div>}
+    <div className={estilosClasica.pie}>
+      <div className={estilosClasica.desglose}>{desglose}</div>
+      <div className={estilosClasica.total}><span>Total a pagar</span><b><small>Gs.</small> {money(total)}</b></div>
+      <button className={styles.payButton} onClick={abrirCobro} disabled={!lineas.length}><CreditCard size={18}/> Cobrar <kbd>F8</kbd></button>
+    </div>
+    <div className={estilosClasica.ayuda}><span><kbd>F2</kbd> Buscar</span><span><kbd>↑</kbd> <kbd>↓</kbd> Elegir producto</span><span><kbd>Enter</kbd> Agregar</span><span><kbd>F8</kbd> Cobrar</span><span><kbd>Esc</kbd> Cerrar</span></div>
+  </div>
+
+  const tactil = () => <>
     <section className={styles.catalogPane}>
-      <div className={styles.pageHeading}><div><span className={styles.eyebrow}>{fecha}</span><h1>Hola, {usuario.nombre.split(' ')[0]}</h1><p>Lista para una nueva venta.</p></div></div>
-      <div className={`${styles.searchBox} ${mode === 'keyboard' ? styles.searchFocused : ''}`}>
+      <AvisoCaja className={estilos.avisoCaja}/>
+      <div className={styles.pageHeading}><div><span className={styles.eyebrow}>{fecha}</span><h1>Hola, {usuario.nombre.split(' ')[0]}</h1><p>Lista para una nueva venta.</p></div><div className={estilos.modo}>{elegirModo}</div></div>
+      <div className={styles.searchBox}>
         <Search size={17}/>
         <input ref={entrada} value={query} onChange={(e) => setQuery(e.target.value)} onKeyDown={(e) => void alEnter(e)} placeholder="Escanear código de barras o buscar por nombre, principio activo o SKU" aria-label="Buscar producto"/>
         <Barcode size={18} className={styles.barcodeIcon}/>
       </div>
-      <div className={styles.catalogTitle}><div><h2>Productos</h2><span>{cargando ? 'Buscando…' : encontrados > articulos.length ? `${articulos.length} de ${contar(encontrados, 'producto')} · escribí para encontrar los demás` : contar(encontrados, 'producto')}</span></div></div>
+      <div className={styles.catalogTitle}><div><h2>Productos</h2><span>{conteo}</span></div></div>
       {errorCatalogo ? <div className={styles.emptyProducts}>{errorCatalogo}</div>
-        : <div className={`${styles.productGrid} ${mode === 'keyboard' ? styles.compactGrid : ''}`}>
+        : <div className={styles.productGrid}>
           {articulos.map((a) => <TarjetaArticulo key={a.id} articulo={a} onAgregar={(p) => agregar(a, p)}/>)}
-          {!cargando && articulos.length === 0 && <div className={styles.emptyProducts}>No se encontraron productos para esta búsqueda.</div>}
+          {!cargando && articulos.length === 0 && <div className={styles.emptyProducts}>{sinProductos}</div>}
         </div>}
     </section>
 
@@ -474,21 +556,11 @@ export default function PosVenta({ mode }: { mode: PosMode }) {
       <ShoppingBag size={17} aria-hidden="true"/> {errorRecuperar ? <span>Hay una venta sin recuperar</span> : <><span>Ver la venta ({lineas.length})</span> <b>Gs. {money(total)}</b></>}
     </button>}
 
-    <section ref={carrito} className={`${styles.cartPanel} ${estilos.carrito} ${mode === 'keyboard' ? styles.keyboardCart : ''}`}>
-      <div className={styles.cartHeader}><div><h2>Venta actual</h2><span>{contar(lineas.length, 'línea')}</span></div><button onClick={limpiar} disabled={!lineas.length} className={styles.clearButton}>Limpiar</button></div>
+    <section ref={carrito} className={`${styles.cartPanel} ${estilos.carrito}`}>
+      <div className={styles.cartHeader}><div><h2>Venta actual</h2><span>{contar(lineas.length, 'línea')}</span></div>{botonLimpiar}</div>
       <div className={styles.cartColumns}><span>PRODUCTO</span><span>CANT.</span><span>IMPORTE</span></div>
       <div className={styles.cartItems}>
-        {porRecuperar ? <div className={styles.emptyCart}>
-          <div>{errorRecuperar ? <AlertTriangle size={22}/> : <RefreshCw size={22}/>}</div>
-          <b>{errorRecuperar ? 'No se pudo recuperar la venta' : 'Recuperando la venta…'}</b>
-          <span>{errorRecuperar ? `Quedó sin cobrar una venta de ${contar(porRecuperar.lineas.length, 'línea')}. Revisá la conexión.` : 'Estaba sin cobrar cuando se recargó la página'}</span>
-          {errorRecuperar && <p className={estilos.recuperar}>
-            <button type="button" className={styles.primarySmall} onClick={() => setErrorRecuperar(false)}>Reintentar</button>
-            <button type="button" className={styles.secondaryButton} onClick={() => { setPorRecuperar(null); setErrorRecuperar(false) }}>Descartar</button>
-          </p>}
-        </div>
-          : lineas.length === 0 ? <div className={styles.emptyCart}><div><ShoppingBag size={22}/></div><b>Tu venta comienza aquí</b><span>Buscá o escaneá un producto para agregarlo</span></div>
-          : lineas.map((l) => {
+        {sinLineas ?? lineas.map((l) => {
             const p = presentacionDe(l.articulo, l.presentacionId)
             return <div className={styles.cartRow} key={l.idLinea}>
               <div className={styles.cartProduct}>
@@ -497,7 +569,7 @@ export default function PosVenta({ mode }: { mode: PosMode }) {
                   <b>{l.articulo.nombreComercial}</b>
                   <small>{p?.nombre ?? ''} · {textoIva(l.articulo)}{l.articulo.esControlado ? ' · controlado' : l.articulo.condicionVenta !== 'venta_libre' ? ' · con receta' : ''}{l.articulo.requiereCadenaFrio ? ' · ❄ frío' : ''}</small>
                 </div>
-                <button className={styles.removeItem} onClick={() => setLineas((x) => x.filter((y) => y.idLinea !== l.idLinea))} aria-label={`Quitar ${l.articulo.nombreComercial}`}><X size={14}/></button>
+                <button className={styles.removeItem} onClick={() => quitar(l.idLinea)} aria-label={`Quitar ${l.articulo.nombreComercial}`}><X size={14}/></button>
               </div>
               <div className={styles.qtyControl}><button aria-label="Reducir cantidad" onClick={() => cantidad(l.idLinea, -1)}><Minus size={13}/></button><span>{l.cantidad}</span><button aria-label="Aumentar cantidad" onClick={() => cantidad(l.idLinea, 1)}><Plus size={13}/></button></div>
               <b className={styles.lineTotal}>{money(totalLinea(l))}</b>
@@ -516,25 +588,23 @@ export default function PosVenta({ mode }: { mode: PosMode }) {
             </div>
           })}
       </div>
-      {conReceta.length > 0 && <div className={styles.customerLine}><div className={styles.customerAvatar}><FileText size={15}/></div><div><b>{receta ? `Receta N° ${receta.numero}` : 'Falta la receta'}</b><small>{conReceta.map((a) => a.nombreComercial).join(', ')}</small></div><button className={styles.customerChange} onClick={() => setRecetaAbierta(true)}>{receta ? 'Editar' : 'Cargar'}</button></div>}
+      {lineaReceta}
       <div className={styles.cartTotals}>
-        {descuentos > 0 && <div><span>Subtotal <small>a precio de lista</small></span><b>Gs. {money(suma + descuentos)}</b></div>}
-        {descuentos > 0 && <div><span>Descuentos</span><b>− Gs. {money(descuentos)}</b></div>}
-        {liquidacion.gravada5 + liquidacion.iva5 > 0 && <div><span>IVA 5% <small>incluido</small></span><b>Gs. {money(liquidacion.iva5)}</b></div>}
-        {liquidacion.gravada10 + liquidacion.iva10 > 0 && <div><span>IVA 10% <small>incluido</small></span><b>Gs. {money(liquidacion.iva10)}</b></div>}
-        {liquidacion.exenta > 0 && <div><span>Exentas</span><b>Gs. {money(liquidacion.exenta)}</b></div>}
-        {redondeo > 0 && <div><span>Redondeo <small>a favor del cliente</small></span><b>− Gs. {money(redondeo)}</b></div>}
+        {desglose}
         <div className={styles.grandTotal}><span>Total a pagar</span><b><small>Gs.</small> {money(total)}</b></div>
       </div>
       <div className={styles.cartActions}><button className={styles.payButton} onClick={abrirCobro} disabled={!lineas.length}><CreditCard size={18}/> Cobrar <kbd>F8</kbd><span>Gs. {money(total)}</span></button></div>
-      {mode === 'keyboard' && <div className={styles.keyboardHints}><kbd>Enter</kbd> Código de barras <kbd>F8</kbd> Cobrar <kbd>ESC</kbd> Cerrar</div>}
     </section>
+  </>
 
-    {aviso && <div role="status" className={`${styles.toast} ${aviso.bien ? '' : estilos.avisoAtencion}`}>{aviso.bien ? <Check size={17}/> : <AlertTriangle size={17}/>}{aviso.texto}<button onClick={() => setAviso(null)} aria-label="Cerrar aviso"><X size={15}/></button></div>}
+  return <div className={clasico ? estilosClasica.raiz : styles.workspace} onClick={alClic}>
+    {clasico ? clasica() : tactil()}
+
+    {aviso && <div role="status" className={`${styles.toast} ${aviso.bien ? '' : estilos.avisoAtencion} ${clasico ? estilosClasica.aviso : ''}`}>{aviso.bien ? <Check size={17}/> : <AlertTriangle size={17}/>}{aviso.texto}<button onClick={() => setAviso(null)} aria-label="Cerrar aviso"><X size={15}/></button></div>}
 
     {cobroAbierto && <div className={styles.modalBackdrop} role="presentation">
       <section className={`${styles.paymentModal} ${estilos.cobro}`} role="dialog" aria-modal="true" aria-labelledby="cobro-titulo">
-        <div className={estilos.cobroTitulo}><div className={styles.modalHeading}><div><span className={styles.eyebrow}>FINALIZAR VENTA</span><h2 id="cobro-titulo">Cobrar venta</h2></div><button onClick={() => setCobroAbierto(false)} disabled={cobrando} aria-label="Cerrar"><X size={19}/></button></div></div>
+        <div className={estilos.cobroTitulo}><div className={styles.modalHeading}><div><span className={styles.eyebrow}>FINALIZAR VENTA{variasCajas && caja ? ` · ${caja.nombre.toLocaleUpperCase('es')}` : ''}</span><h2 id="cobro-titulo">Cobrar venta</h2></div><button onClick={() => setCobroAbierto(false)} disabled={cobrando} aria-label="Cerrar"><X size={19}/></button></div></div>
         <div className={estilos.cobroCuerpo}>
           <div className={`${styles.paymentTotal} ${estilos.cobroTotal}`}><span>Total a pagar</span><b>Gs. {money(total)}</b></div>
           <div>

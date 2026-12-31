@@ -85,6 +85,8 @@ export const esquemaPedidoVenta = z
         recetasRepetidas: z.array(z.string().trim().min(1).max(40)).max(50).optional(),
         autorizaciones: z.array(z.uuid()).max(20).optional(),
         pagos: z.array(esquemaPagoPedido).min(1, 'Indique al menos un pago').max(10),
+        /** En qué caja se cobra. Hace falta solo si hay más de una activa. */
+        cajaId: id.optional(),
     })
     .strict()
     .superRefine((p, ctx) => {

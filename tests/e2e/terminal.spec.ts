@@ -1,22 +1,45 @@
-// La pantalla de la terminal: recuerda el modo, la campana avisa solo si hay algo pendiente, Esc cierra el diálogo de
+// La pantalla de la terminal: recuerda cómo se ve la venta, la campana avisa solo si hay algo pendiente, Esc cierra el diálogo de
 // arriba y no el de abajo, mientras carga no dice que no hay nada, y las páginas llevan las cabeceras de seguridad.
 import { abrirCobro, abrirVenta, agregar, crearArticulo, demorar, dialogoResultado, entrar, expect, menu, test, ventaRegistrada } from './utils.ts'
 
-test('E2E-TER-01: el modo Clásico se recuerda al recargar; no quedan secciones sin terminar ni la marca vieja', async ({ page }) => {
+test('E2E-TER-01: Táctil o Clásico se elige solo en el punto de venta y la terminal lo recuerda', async ({ page }) => {
     await entrar(page, 'administrador')
     const clasico = page.getByRole('button', { name: 'Clásico' })
     const tactil = page.getByRole('button', { name: 'Táctil' })
     await expect(tactil).toHaveAttribute('aria-pressed', 'true')
     await clasico.click()
+    await expect(page.getByLabel('Buscar producto'), 'listo para el lector').toBeFocused()
+
+    // Al recargar, el servidor ya manda la pantalla elegida: no se ve primero la otra.
+    const pagina = async () => (await page.request.get('/')).text()
+    expect(await pagina()).toContain('role="grid"')
     await page.reload()
     await expect(clasico).toHaveAttribute('aria-pressed', 'true')
-    // El buscador queda listo para el lector.
     await expect(page.getByLabel('Buscar producto')).toBeFocused()
-    await tactil.click()
-    await page.reload()
-    await expect(menu(page, 'Productos')).toBeVisible()
-    await expect(tactil).toHaveAttribute('aria-pressed', 'true')
 
+    const secciones = await page.getByRole('navigation', { name: 'Navegación principal' }).getByRole('button').allInnerTexts()
+    const otras = [...secciones.map((s) => s.split('\n')[0]).filter((s) => s !== 'Punto de venta'), 'Configuración']
+    expect(otras.length).toBeGreaterThan(10)
+    for (const seccion of otras) {
+        await page.getByRole('button', { name: seccion, exact: true }).click()
+        await expect(clasico.or(tactil), seccion).toHaveCount(0)
+    }
+
+    // F2 vuelve a buscar en la venta, tal como estaba elegida.
+    await page.keyboard.press('F2')
+    await expect(page.getByLabel('Buscar producto')).toBeFocused()
+    await expect(clasico).toHaveAttribute('aria-pressed', 'true')
+    await tactil.click()
+    await menu(page, 'Productos').click()
+    await page.keyboard.press('F2')
+    await expect(page.getByLabel('Buscar producto')).toBeFocused()
+    await expect(tactil).toHaveAttribute('aria-pressed', 'true')
+    expect(await pagina()).not.toContain('role="grid"')
+})
+
+test('E2E-TER-05: no quedan secciones sin terminar ni la marca vieja', async ({ page }) => {
+    await entrar(page, 'administrador')
+    await expect(menu(page, 'Productos')).toBeVisible()
     for (const nombre of ['Módulos', 'Consultas IA']) await expect(menu(page, nombre)).toHaveCount(0)
     await expect(page.getByText(/nexo/i)).toHaveCount(0)
     await menu(page, 'Facturación').click()
@@ -81,6 +104,7 @@ test('E2E-TER-04: mientras carga dice que está cargando; que no hay nada, solo 
         ['Ventas', /\/api\/ventas\?/, /No hay ventas|^0 ventas/],
         ['Kardex', /\/api\/inventario\/movimientos/, /Sin movimientos/],
         ['Alertas de stock', /\/api\/farmacia\/alertas/, /Sin lotes en esta franja/],
+        ['Caja', /\/api\/arqueos\/\d+$/, /está cerrada|Sin operaciones/],
         ['Bitácora', /\/api\/bitacora/, /No hay|Sin |^0 /],
         ['Facturación', /\/api\/sifen\/documentos/, /No hay|Sin comprobantes|^Gs\. 0$/],
     ]

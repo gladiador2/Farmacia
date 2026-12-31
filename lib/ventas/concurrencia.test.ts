@@ -8,7 +8,7 @@ import { permisosDeUsuario } from '../auth/usuarios.ts'
 import { escribirAjuste } from '../pos/ajustes.ts'
 import { consultar } from '../pos/db.ts'
 import { hoyParaguay } from '../pos/fechas.ts'
-import { articuloConLote, crearUsuarioConRol } from '../pos/pruebas/fixtures.ts'
+import { abrirCajaDePrueba, articuloConLote, crearUsuarioConRol } from '../pos/pruebas/fixtures.ts'
 import type { UsuarioDePrueba } from '../pos/pruebas/fixtures.ts'
 import type { ArticuloCatalogo } from '../pos-types.ts'
 import { crearVenta } from './crear-venta.ts'
@@ -23,6 +23,7 @@ before(async () => {
     cajero = await crearUsuarioConRol('cajero')
     regente = await crearUsuarioConRol('regente')
     await escribirAjuste('ventas.emitirFactura', false, admin.id)
+    await abrirCajaDePrueba(admin.id)
 })
 
 after(async () => {

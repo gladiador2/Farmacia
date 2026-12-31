@@ -10,7 +10,7 @@ import { escribirAjuste } from '../pos/ajustes.ts'
 import { consultar } from '../pos/db.ts'
 import { ErrorPos } from '../pos/errores.ts'
 import { hoyParaguay } from '../pos/fechas.ts'
-import { articuloConLote, crearUsuarioConRol } from '../pos/pruebas/fixtures.ts'
+import { abrirCajaDePrueba, articuloConLote, crearUsuarioConRol } from '../pos/pruebas/fixtures.ts'
 import type { UsuarioDePrueba } from '../pos/pruebas/fixtures.ts'
 import type { ArticuloCatalogo } from '../pos-types.ts'
 import { arrancarSifen } from '../sifen/arranque.ts'
@@ -42,6 +42,7 @@ before(async () => {
     regente = await crearUsuarioConRol('regente')
     await configurarSifenPrueba(admin.id)
     assert.equal(await arrancarSifen(), true)
+    await abrirCajaDePrueba(admin.id)
     await escribirAjuste('ventas.emitirFactura', true, admin.id)
 })
 

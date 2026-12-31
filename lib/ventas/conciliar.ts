@@ -4,7 +4,7 @@
 //  3. venta confirmada y documento cancelado o inutilizado por /api/sifen → revierte con «Cancelada en SIFEN».
 import { consultar, enTransaccion } from '../pos/db.ts'
 import { detalleDocumento } from '../sifen/pos-puente.ts'
-import { revertirVenta } from './anular-venta.ts'
+import { deshacerAnulacionPedida, revertirVenta } from './anular-venta.ts'
 
 export const MOTIVO_CANCELADA_EN_SIFEN = 'Cancelada en SIFEN'
 const INTERVALO_MS = 60_000
@@ -32,11 +32,7 @@ async function conciliarFila(f: Pendiente): Promise<boolean> {
         const d = await detalleDocumento(f.documento_id)
         const ultimo = d.eventos.filter((e) => e.tipo === 'cancelacion' || e.tipo === 'inutilizacion').sort((a, b) => b.id - a.id)[0]
         if (ultimo && ultimo.estado === 'rechazado') {
-            const error = `SIFEN rechazó la anulación: ${ultimo.mensajeRespuesta ?? ultimo.codigoRespuesta ?? 'sin detalle'}`
-            await consultar(
-                "UPDATE pos.ventas SET estado = 'confirmada', motivo_anulacion = NULL, anulada_por = NULL, anulacion_error = $2 WHERE id = $1 AND estado = 'anulacion_pendiente'",
-                [f.id, error.slice(0, 500)]
-            )
+            await deshacerAnulacionPedida(f.id, `SIFEN rechazó la anulación: ${ultimo.mensajeRespuesta ?? ultimo.codigoRespuesta ?? 'sin detalle'}`)
             return true
         }
     }

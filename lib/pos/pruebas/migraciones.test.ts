@@ -110,3 +110,82 @@ test('I-MIG-03: saldo, kardex, libro y bitácora solo cambian por las funciones 
         await c.end()
     }
 })
+
+/** Ejecuta cada sentencia en su transacción y espera que la base la rechace con ese código. */
+async function rechazadas(c: pg.Client, codigo: string, sentencias: readonly (readonly [string, readonly unknown[]])[]) {
+    for (const [sql, params] of sentencias) {
+        await c.query('BEGIN')
+        try {
+            await assert.rejects(() => c.query(sql, [...params]), (e: unknown) => (e as { code?: string }).code === codigo, `${codigo}: ${sql}`)
+        } finally {
+            await c.query('ROLLBACK')
+        }
+    }
+}
+
+test('I-MIG-04: un arqueo cerrado y los movimientos de caja no cambian (42501)', async () => {
+    const { crearUsuarioConRol } = await import('./fixtures.ts')
+    const { id: usuario } = await crearUsuarioConRol('regente')
+    const c = new pg.Client({ connectionString: process.env.DATABASE_URL })
+    await c.connect()
+    try {
+        await c.query('BEGIN')
+        const una = async (sql: string, params: unknown[]) => (await c.query(sql, params)).rows[0].id as number
+        const caja = await una("INSERT INTO pos.cajas (nombre, activa) VALUES ('Caja MIG04', false) RETURNING id", [])
+        const cerrado = await una('INSERT INTO pos.arqueos (caja_id, fondo_inicial, abierto_por) VALUES ($1, 1000, $2) RETURNING id', [caja, usuario])
+        const MOVIMIENTO = "INSERT INTO pos.movimientos_caja (caja_id, arqueo_id, tipo, medio, monto, motivo, usuario_id) VALUES ($1, $2, $3, 'efectivo', $4, 'Cambio', $5) RETURNING id"
+        await una(MOVIMIENTO, [caja, cerrado, 'ingreso', 500, usuario])
+        await c.query("INSERT INTO pos.arqueo_medios (arqueo_id, medio, esperado, contado) VALUES ($1, 'efectivo', 1500, 1500)", [cerrado])
+        await c.query("UPDATE pos.arqueos SET cerrado_en = now(), cerrado_por = $2, observacion = 'Todo bien' WHERE id = $1", [cerrado, usuario])
+        const abierto = await una('INSERT INTO pos.arqueos (caja_id, fondo_inicial, abierto_por) VALUES ($1, 0, $2) RETURNING id', [caja, usuario])
+        await c.query('COMMIT')
+
+        await rechazadas(c, '42501', [
+            [MOVIMIENTO, [caja, cerrado, 'ingreso', 500, usuario]],
+            ['UPDATE pos.movimientos_caja SET monto = 1 WHERE arqueo_id = $1', [cerrado]],
+            ['UPDATE pos.movimientos_caja SET arqueo_id = $2 WHERE arqueo_id = $1', [cerrado, abierto]],
+            ['DELETE FROM pos.movimientos_caja WHERE arqueo_id = $1', [cerrado]],
+            ['TRUNCATE pos.movimientos_caja', []],
+            ["INSERT INTO pos.arqueo_medios (arqueo_id, medio, esperado, contado) VALUES ($1, 'transferencia', 0, 0)", [cerrado]],
+            ['UPDATE pos.arqueo_medios SET contado = 0 WHERE arqueo_id = $1', [cerrado]],
+            ['DELETE FROM pos.arqueo_medios WHERE arqueo_id = $1', [cerrado]],
+            ['TRUNCATE pos.arqueo_medios', []],
+            ['UPDATE pos.arqueos SET fondo_inicial = 0 WHERE id = $1', [cerrado]],
+            ['UPDATE pos.arqueos SET cerrado_en = NULL, cerrado_por = NULL, observacion = NULL WHERE id = $1', [cerrado]],
+            ['UPDATE pos.arqueos SET observacion = NULL WHERE id = $1', [cerrado]],
+            // Uno abierto solo se cierra: no se le cambia el fondo.
+            ['UPDATE pos.arqueos SET fondo_inicial = 99 WHERE id = $1', [abierto]],
+            ['UPDATE pos.arqueos SET fondo_inicial = 99, cerrado_en = now(), cerrado_por = $2 WHERE id = $1', [abierto, usuario]],
+            ['DELETE FROM pos.arqueos WHERE id = $1', [abierto]],
+            ['TRUNCATE pos.arqueos CASCADE', []],
+        ])
+        // Una sola abierta por caja, y el arqueo tiene que ser de la caja del movimiento.
+        await rechazadas(c, '23505', [['INSERT INTO pos.arqueos (caja_id, fondo_inicial, abierto_por) VALUES ($1, 0, $2)', [caja, usuario]]])
+        await rechazadas(c, '23503', [["INSERT INTO pos.movimientos_caja (caja_id, arqueo_id, tipo, medio, monto, motivo, usuario_id) SELECT id, $1, 'ingreso', 'efectivo', 5, 'Cambio', $2 FROM pos.cajas WHERE nombre = 'Caja 1'", [abierto, usuario]]])
+        // Lo que entra suma, lo que sale resta, y un ingreso o retiro lleva motivo.
+        await rechazadas(c, '23514', [
+            [MOVIMIENTO, [caja, abierto, 'ingreso', -5, usuario]],
+            [MOVIMIENTO, [caja, abierto, 'retiro', 5, usuario]],
+            [MOVIMIENTO, [caja, abierto, 'venta', 5, usuario]],
+            ["INSERT INTO pos.movimientos_caja (caja_id, arqueo_id, tipo, medio, monto, usuario_id) VALUES ($1, $2, 'retiro', 'efectivo', -5, $3)", [caja, abierto, usuario]],
+            ["INSERT INTO pos.movimientos_caja (caja_id, arqueo_id, tipo, medio, monto, motivo, usuario_id) VALUES ($1, $2, 'retiro', 'transferencia', -5, 'Banco', $3)", [caja, abierto, usuario]],
+        ])
+        // No deja una caja abierta para las demás pruebas (desactivada, no cuenta como caja de venta).
+        await c.query('UPDATE pos.arqueos SET cerrado_en = now(), cerrado_por = $2 WHERE id = $1', [abierto, usuario])
+    } finally {
+        await c.end()
+    }
+})
+
+test('I-MIG-05: la caja arranca con «Caja 1», y la opera quien ya vendía, anulaba o devolvía', async () => {
+    const c = new pg.Client({ connectionString: process.env.DATABASE_URL })
+    await c.connect()
+    try {
+        const { rows: cajas } = await c.query("SELECT nombre, activa FROM pos.cajas WHERE nombre = 'Caja 1'")
+        assert.deepEqual(cajas, [{ nombre: 'Caja 1', activa: true }])
+        const { rows } = await c.query("SELECT p.permiso, array_agg(r.codigo ORDER BY r.codigo) AS roles FROM pos.rol_permisos p JOIN pos.roles r ON r.id = p.rol_id WHERE p.permiso LIKE 'caja.%' AND r.es_sistema GROUP BY 1 ORDER BY 1")
+        assert.deepEqual(rows, [{ permiso: 'caja.operar', roles: ['cajero', 'regente'] }, { permiso: 'caja.ver', roles: ['auditor', 'regente'] }])
+    } finally {
+        await c.end()
+    }
+})

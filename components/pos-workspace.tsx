@@ -1,9 +1,11 @@
 'use client'
 
 import { useEffect, useState } from 'react'
-import { Activity, AlertTriangle, Bell, BookOpen, FileText, Grid2X2, Layers3, Menu, Moon, Package, Settings2, ShieldCheck, ScrollText, ShoppingCart, Siren, SlidersHorizontal, Sun, Truck, X } from 'lucide-react'
-import type { PosMode, SifenState } from '@/lib/pos-types'
+import { flushSync } from 'react-dom'
+import { Activity, AlertTriangle, Bell, BookOpen, FileText, Grid2X2, Layers3, Menu, Moon, Package, Settings2, ShieldCheck, ScrollText, ShoppingCart, Siren, SlidersHorizontal, Sun, Truck, Wallet, X } from 'lucide-react'
+import type { CajaEstado, PosMode, SifenState } from '@/lib/pos-types'
 import { contar } from '@/lib/format'
+import { cookieDeModo } from '@/lib/modo-venta'
 import { ProductManager } from './pos-modules'
 import { PosPersonalization } from './pos-personalization'
 import BillingDashboard from './billing-dashboard'
@@ -12,6 +14,8 @@ import { llamarApi } from '@/lib/api-cliente'
 import type { Permiso } from '@/lib/auth/catalogo-permisos'
 import { useSesion } from './pos-sesion-provider'
 import { useApariencia } from './pos-apariencia-provider'
+import CajaProvider from './pos-caja-provider'
+import PosCaja from './pos-caja'
 import PosUsuarios from './pos-usuarios'
 import PosKardex from './pos-kardex'
 import PosComprobantesConfig from './pos-comprobantes-config'
@@ -45,10 +49,11 @@ function establecimientoDe(c: ConfiguracionCompleta): string {
   return `${e?.denominacion || `Establecimiento ${codigo}`} · punto ${punto}`
 }
 
-// Cada sección exige un permiso (SPEC 7.4).
-const navItems: { id: string; label: string; icon: typeof Activity; permiso: Permiso }[] = [
+// Cada sección exige un permiso (SPEC 7.4) o, si son varios, alguno de ellos.
+const navItems: { id: string; label: string; icon: typeof Activity; permiso: Permiso | readonly Permiso[] }[] = [
   { id: 'dashboard', label: 'Facturación', icon: Activity, permiso: 'facturacion_electronica.ver' },
   { id: 'pos', label: 'Punto de venta', icon: ShoppingCart, permiso: 'ventas.crear' },
+  { id: 'caja', label: 'Caja', icon: Wallet, permiso: ['caja.operar', 'caja.ver'] },
   { id: 'products', label: 'Productos', icon: Package, permiso: 'articulos.ver' },
   { id: 'documents', label: 'Ventas', icon: FileText, permiso: 'ventas.ver' },
   { id: 'purchases', label: 'Compras', icon: Truck, permiso: 'stock.recibir' },
@@ -63,35 +68,26 @@ const navItems: { id: string; label: string; icon: typeof Activity; permiso: Per
   { id: 'bitacora', label: 'Bitácora', icon: ScrollText, permiso: 'auditoria.ver' },
 ]
 const PERMISO_CONFIGURACION: Permiso = 'ajustes.editar'
-
-/** Cada terminal recuerda su modo: el del mostrador con lector y teclado es siempre el mismo. */
-const CLAVE_MODO = 'farmacia.modo'
+const puedeVer = (tiene: (p: Permiso) => boolean, { permiso }: (typeof navItems)[number]) => [permiso].flat().some(tiene)
 
 /** En el celular la barra de abajo lleva las cuatro primeras que el usuario puede ver; las demás, en «Menú». */
-const PRIMERO_EN_CELULAR = ['pos', 'documents', 'products', 'alerts', 'purchases', 'libro', 'bitacora', 'dashboard', 'users']
+const PRIMERO_EN_CELULAR = ['pos', 'documents', 'products', 'alerts', 'caja', 'purchases', 'libro', 'bitacora', 'dashboard', 'users']
 
 function iniciales(nombre: string): string {
   return nombre.split(/\s+/).filter(Boolean).slice(0, 2).map((p) => p[0]?.toUpperCase() ?? '').join('') || '?'
-}
-
-export function PosModeSwitch({ mode, onChange }: { mode: PosMode; onChange: (mode: PosMode) => void }) {
-  return <div className={styles.modeSwitch} role="group" aria-label="Modo de operación">
-    <button type="button" onClick={() => onChange('touch')} className={mode === 'touch' ? styles.modeActive : ''} aria-pressed={mode === 'touch'}>▦ <span>Táctil</span></button>
-    <button type="button" onClick={() => onChange('keyboard')} className={mode === 'keyboard' ? styles.modeActive : ''} aria-pressed={mode === 'keyboard'}>⌘ <span>Clásico</span></button>
-  </div>
 }
 
 export function SifenStatusBadge({ estado }: { estado: EstadoSifen }) {
   return <span className={`${styles.sifenBadge} ${styles[estado.state]}`} title={estado.detalle}><span className={styles.statusDot} />{estado.texto}</span>
 }
 
-function TopBar({ mode, setMode, alerts, onOpenAlerts, negocio, establecimiento, sifen }: { mode: PosMode; setMode: (mode: PosMode) => void; alerts: number; onOpenAlerts: () => void; negocio: Negocio; establecimiento: string | null; sifen: EstadoSifen | null }) {
+function TopBar({ alerts, onOpenAlerts, negocio, establecimiento, sifen }: { alerts: number; onOpenAlerts: () => void; negocio: Negocio; establecimiento: string | null; sifen: EstadoSifen | null }) {
   const { tiene } = useSesion()
   const nombre = negocio.nombre ?? 'Mi negocio'
   const textoAlertas = alerts > 0 ? `Alertas de stock: ${contar(alerts, 'pendiente')}` : 'Alertas de stock: ninguna pendiente'
   return <header className={styles.topbar}>
     <div className={styles.brand}><div className={styles.brandMark}>{negocio.logoSha256 ? <img className={styles.brandLogoImage} src={urlLogo(negocio.logoSha256)} alt={`Logo de ${nombre}`} /> : <Grid2X2 size={19} />}</div><div><strong>{nombre}</strong><small>FARMACIA POS</small></div></div>
-    <div className={styles.topRight}>{establecimiento && <div className={styles.establishment}>{establecimiento}</div>}{sifen && <SifenStatusBadge estado={sifen}/>}<PosModeSwitch mode={mode} onChange={setMode} /><BotonModo />{tiene('articulos.ver') && <button type="button" className={styles.iconButton} aria-label={textoAlertas} title={textoAlertas} onClick={onOpenAlerts}><Bell size={18}/>{alerts > 0 && <i />}</button>}<UserChip /></div>
+    <div className={styles.topRight}>{establecimiento && <div className={styles.establishment}>{establecimiento}</div>}{sifen && <SifenStatusBadge estado={sifen}/>}<BotonModo />{tiene('articulos.ver') && <button type="button" className={styles.iconButton} aria-label={textoAlertas} title={textoAlertas} onClick={onOpenAlerts}><Bell size={18}/>{alerts > 0 && <i />}</button>}<UserChip /></div>
   </header>
 }
 
@@ -118,7 +114,7 @@ function Sidebar({ active, setActive, alerts, negocio, sifen }: { active: string
     return () => window.removeEventListener('keydown', alEscapar)
   }, [menu])
   const ir = (id: string) => { setMenu(false); setActive(id) }
-  const visibles = navItems.filter(({ permiso }) => tiene(permiso))
+  const visibles = navItems.filter((n) => puedeVer(tiene, n))
   const enLaBarra = PRIMERO_EN_CELULAR.filter((id) => visibles.some((n) => n.id === id)).slice(0, 4)
   return <>{menu && <div className={styles.menuVelo} onClick={() => setMenu(false)} aria-hidden="true"/>}<aside className={`${styles.sidebar} ${menu ? styles.menuAbierto : ''}`}>
     <div className={styles.storeCard}><div className={styles.storeIcon}>{negocio.logoSha256 ? <img className={styles.brandLogoImage} src={urlLogo(negocio.logoSha256)} alt=""/> : nombre.slice(0, 2).toUpperCase()}</div><div><b>{nombre}</b><small>RUC {negocio.ruc ?? 'Sin configurar'}</small></div></div>
@@ -132,6 +128,7 @@ function Sidebar({ active, setActive, alerts, negocio, sifen }: { active: string
 
 function OperationsView({ section, onTotalAlertas }: { section: string; onTotalAlertas: (n: number) => void }) {
   if (section === 'users') return <PosUsuarios/>
+  if (section === 'caja') return <PosCaja/>
   if (section === 'libro') return <PosLibroControlados/>
   if (section === 'bitacora') return <PosBitacora/>
   if (section === 'receipts') return <PosComprobantesConfig/>
@@ -142,25 +139,19 @@ function OperationsView({ section, onTotalAlertas }: { section: string; onTotalA
   return <PosAlertasVencimiento onTotal={onTotalAlertas}/>
 }
 
-export default function PosWorkspace({ negocio }: { negocio: Negocio }) {
+export default function PosWorkspace({ negocio, modoVenta, cajas, cajaElegida }: { negocio: Negocio; modoVenta: PosMode; cajas: CajaEstado[]; cajaElegida: number | null }) {
   const { tiene } = useSesion()
-  const [mode, setModeCrudo] = useState<PosMode>('touch')
-  useEffect(() => {
-    try {
-      if (localStorage.getItem(CLAVE_MODO) === 'keyboard') setModeCrudo('keyboard')
-    } catch {}
-  }, [])
-  const setMode = (m: PosMode) => {
-    setModeCrudo(m)
-    try {
-      localStorage.setItem(CLAVE_MODO, m)
-    } catch {}
+  const [mode, setMode] = useState(modoVenta)
+  /** La terminal lo recuerda: la del mostrador con lector y teclado es siempre la misma. */
+  const cambiarModo = (m: PosMode) => {
+    setMode(m)
+    document.cookie = cookieDeModo(m)
   }
   // Quien puede vender entra al punto de venta (SPEC 10.4, E2E-ACC-01); el resto, a su primera sección permitida.
-  const [section, setSectionCruda] = useState(() => (tiene('ventas.crear') ? 'pos' : navItems.find((n) => tiene(n.permiso))?.id ?? 'ninguna'))
+  const [section, setSectionCruda] = useState(() => (tiene('ventas.crear') ? 'pos' : navItems.find((n) => puedeVer(tiene, n))?.id ?? 'ninguna'))
   const setSection = (id: string) => {
     const item = navItems.find((n) => n.id === id)
-    const permitido = id === 'settings' ? tiene(PERMISO_CONFIGURACION) : item !== undefined && tiene(item.permiso)
+    const permitido = id === 'settings' ? tiene(PERMISO_CONFIGURACION) : item !== undefined && puedeVer(tiene, item)
     if (permitido) setSectionCruda(id)
   }
 
@@ -180,6 +171,6 @@ export default function PosWorkspace({ negocio }: { negocio: Negocio }) {
     if (!tiene('articulos.ver')) return
     llamarApi<Alertas>('GET', '/api/farmacia/alertas').then((a) => setAlertCount(totalAlertas(a))).catch(() => {})
   }, [tiene, section])
-  useEffect(() => { const onKey = (event: KeyboardEvent) => { if (event.key === 'F2') { event.preventDefault(); setSection('pos'); setMode('keyboard'); document.querySelector<HTMLInputElement>('input[aria-label="Buscar producto"]')?.focus() } }; window.addEventListener('keydown', onKey); return () => window.removeEventListener('keydown', onKey) })
-  return <main className={styles.appShell}><TopBar mode={mode} setMode={setMode} alerts={alertCount} onOpenAlerts={() => setSection('alerts')} negocio={negocio} establecimiento={establecimiento} sifen={sifen}/><div className={styles.mainLayout}><Sidebar active={section} setActive={setSection} alerts={alertCount} negocio={negocio} sifen={sifen}/>{section === 'dashboard' ? <BillingDashboard onOpenDocuments={() => setSection('documents')}/> : section === 'pos' ? <PosVenta mode={mode}/> : section === 'documents' ? <PosVentasHistorial/> : section === 'products' ? <ProductManager/> : section === 'ajustes' ? <PosAjustes/> : section === 'settings' ? <PosPersonalization negocio={negocio} onOpenSifen={tiene('facturacion_electronica.ver') ? () => setSection('sifen') : undefined}/> : <OperationsView section={section} onTotalAlertas={setAlertCount}/>}</div></main>
+  useEffect(() => { const onKey = (event: KeyboardEvent) => { if (event.key === 'F2') { event.preventDefault(); flushSync(() => setSection('pos')); const buscador = document.querySelector<HTMLInputElement>('input[aria-label="Buscar producto"]'); buscador?.focus(); buscador?.select() } }; window.addEventListener('keydown', onKey); return () => window.removeEventListener('keydown', onKey) })
+  return <main className={`${styles.appShell} ${section === 'pos' && mode === 'keyboard' ? styles.pantallaFija : ''}`}><CajaProvider inicial={cajas} elegidaInicial={cajaElegida}><TopBar alerts={alertCount} onOpenAlerts={() => setSection('alerts')} negocio={negocio} establecimiento={establecimiento} sifen={sifen}/><div className={styles.mainLayout}><Sidebar active={section} setActive={setSection} alerts={alertCount} negocio={negocio} sifen={sifen}/>{section === 'dashboard' ? <BillingDashboard onOpenDocuments={() => setSection('documents')}/> : section === 'pos' ? <PosVenta mode={mode} onMode={cambiarModo}/> : section === 'documents' ? <PosVentasHistorial/> : section === 'products' ? <ProductManager/> : section === 'ajustes' ? <PosAjustes/> : section === 'settings' ? <PosPersonalization negocio={negocio} onOpenSifen={tiene('facturacion_electronica.ver') ? () => setSection('sifen') : undefined}/> : <OperationsView section={section} onTotalAlertas={setAlertCount}/>}</div></CajaProvider></main>
 }

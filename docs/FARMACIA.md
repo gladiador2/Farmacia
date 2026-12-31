@@ -1,7 +1,7 @@
 # Operación de la farmacia — guía de Farmacia POS
 
 Esta guía explica cómo se trabaja con el POS en la farmacia: usuarios y roles, lotes y vencimientos, venta con FEFO,
-recetas, medicamentos controlados, anulaciones y devoluciones. Está pensada para el administrador del sistema y el
+recetas, arqueo de caja, medicamentos controlados, anulaciones y devoluciones. Está pensada para el administrador del sistema y el
 farmacéutico regente. La facturación electrónica tiene su propia guía: [docs/SIFEN.md](./SIFEN.md).
 
 > Las reglas de recetas y controlados de esta guía están en el código (`lib/farmacia/recetas.ts`). **Antes de usar el
@@ -33,30 +33,34 @@ corepack pnpm start            # dejarlo corriendo como servicio: la cola de fac
    llegan por `localhost`.
 6. **Reloj de la PC servidor:** en hora. De ahí sale la hora de la firma de cada factura. La zona horaria configurada en
    la PC no importa: el sistema usa siempre la de Paraguay.
+7. **Caja:** antes de la primera venta hay que abrirla, con el efectivo que ya tenga (sección 6). Viene una, «Caja 1»; si en
+   el mostrador hay más, se agregan en «Caja» > «Cajas».
 
 Al instalar una versión nueva, repetir `corepack pnpm install`, `sifen:migrar`, `pos:migrar` y `build`, y reiniciar.
 
 ## 2. Usuarios, roles y permisos
 
-Cada persona entra con su usuario y su clave. Lo que puede hacer depende de sus roles, más los permisos sueltos que el
-administrador le agregue o le quite en «Usuarios». El menú muestra solo las pantallas permitidas (en el celular, la
-barra de abajo lleva las cuatro principales y «Menú» abre todas), y el servidor rechaza (403) cualquier acción sin
-permiso aunque alguien la intente por fuera de la pantalla.
+Cada persona entra con su usuario y su clave. Lo que puede hacer depende de su rol. En «Usuarios», el administrador elige el
+rol de cada uno y, más abajo, en «Roles y permisos», marca qué permite cada rol: el cambio vale para todos los que lo tienen.
+El menú muestra solo las pantallas permitidas (en el celular, la barra de abajo lleva las cuatro principales y «Menú» abre
+todas), y el servidor rechaza (403) cualquier acción sin permiso aunque alguien la intente por fuera de la pantalla.
 
 | Rol | Para quién | Qué puede hacer |
 |---|---|---|
 | **Administrador** | Dueño o encargado del sistema | Todo, incluidos los permisos que se agreguen en el futuro |
-| **Regente** | Farmacéutico responsable | Vender, anular, devolver, cambiar de lote, dispensar controlados (y autorizar a otros), ver y verificar el libro, cargar y ajustar stock, cuarentena de lotes, editar artículos y precios |
-| **Cajero** | Mostrador | Vender, ver el historial de ventas y reimprimir, ver el catálogo y la factura electrónica (sin editar) |
+| **Regente** | Farmacéutico responsable | Vender, anular, devolver, abrir y cerrar la caja, ver los arqueos de todos, cambiar de lote, dispensar controlados (y autorizar a otros), ver y verificar el libro, cargar y ajustar stock, cuarentena de lotes, editar artículos y precios |
+| **Cajero** | Mostrador | Vender, abrir y cerrar la caja, ver el historial de ventas y reimprimir, ver el catálogo y la factura electrónica (sin editar) |
 | **Auxiliar** | Depósito | Ingresar mercadería, ver catálogo, stock y ventas |
-| **Auditor** | Control interno | Solo lectura: ventas, libro de controlados y bitácora |
+| **Auditor** | Control interno | Solo lectura: ventas, arqueos de caja, libro de controlados y bitácora |
 
-Los 23 permisos tienen su descripción en «Usuarios». Los que más se usan:
+Los 25 permisos tienen su descripción en «Usuarios». Los que más se usan:
 
 | Permiso | Qué habilita |
 |---|---|
 | `ventas.crear` | Cobrar. Quien lo tiene entra directo al punto de venta |
 | `ventas.anular`, `devoluciones.crear` | Anular ventas y registrar devoluciones |
+| `caja.operar` | Abrir la caja, anotar ingresos y retiros, y cerrarla con su arqueo |
+| `caja.ver` | Ver cuánto tiene que haber en la caja antes de cerrarla, y los arqueos de todos |
 | `ventas.cambiar_lote` | Vender un lote que no es el que vence primero, sin pedir autorización |
 | `farmacia.controlados.dispensar` | Dispensar controlados sin autorización, y autorizar a un cajero |
 | `farmacia.controlados.auditar` | Ver, exportar y verificar el libro de controlados (incluye datos de pacientes) |
@@ -120,7 +124,7 @@ dice arriba de todo, con las ventas anteriores: hay que leerlo antes de firmar (
   impide: con «Registrar igual» se carga, y en la bitácora queda qué se confirmó.
 - **Estados de un lote:** disponible, en cuarentena, bloqueado o retirado. Solo se vende un lote **disponible, con
   saldo y no vencido**. Opcionalmente, se puede bloquear la venta N días antes del vencimiento (ajuste
-  `farmacia.bloqueoVentaDiasAntesVencimiento`, sección 9).
+  `farmacia.bloqueoVentaDiasAntesVencimiento`, sección 10).
 - **Alertas de stock:** lotes con saldo agrupados en vencidos y en franjas de 30, 60 y 90 días, más los artículos bajo
   su stock mínimo. La columna «Estado» dice si un lote no se puede vender y por qué. Desde ahí: «Cuarentena»
   (`lotes.cambiar_estado`) y la baja (`stock.ajustar`; en controlados, también `farmacia.controlados.ajustar`). Un lote
@@ -158,6 +162,28 @@ escanea, después el lote y el motivo:
   entra por «Compras».
 
 ## 5. La venta
+
+### Táctil o Clásico
+
+En el punto de venta se elige cómo se ve en esa terminal, que lo recuerda. Las demás secciones no cambian. La venta es la
+misma: se puede pasar de uno a otro sin perder lo cargado.
+
+- **Táctil:** los productos en tarjetas y la venta al costado, para tocar la pantalla.
+- **Clásico:** los productos y la venta en dos grillas, para teclado, mouse y lector. Cada presentación es una fila, y el
+  total queda siempre a la vista.
+
+En Clásico el buscador está siempre listo para escribir o para el lector:
+
+| Tecla | Qué hace |
+|---|---|
+| ↑ y ↓ | Eligen un producto de la grilla |
+| Enter | Agrega el elegido. Si no hay ninguno, busca el código de barras escrito o leído |
+| F2 | Vuelve al buscador, también desde otra sección |
+| F8 | Abre el cobro |
+| Esc | Cierra el diálogo. En una cantidad a medio escribir, deja la que estaba |
+
+La cantidad se escribe en su celda y se confirma con Enter, con F8 o al salir de ella; 0 quita la línea. Si no alcanza el
+stock, queda la cantidad anterior y la línea en rojo dice hasta cuánto puede llevar: no se cobra hasta corregirla.
 
 ### FEFO: primero el que vence primero
 
@@ -213,18 +239,21 @@ no avisa.
 
 **Precio de lista (descuento predeterminado).** En la ficha del producto, cada presentación tiene el precio de venta
 (lo que se cobra) y, opcional, el precio de lista: el que recomienda el laboratorio y viene impreso en la caja. Si se
-carga, la ficha muestra el porcentaje de descuento; no puede ser menor que el precio de venta. En la venta, la tarjeta
-del producto muestra el precio de lista tachado y el de venta, y el carrito «Lista Gs. … · −N %», un subtotal a precio de
-lista y el total de descuentos. Siempre se cobra el precio de venta, sin pedir permiso: lo puede vender el cajero. La
-factura lleva el precio de lista como precio unitario y la diferencia como descuento del ítem, y el ticket imprime por
-ítem «Precio Gs. … - Desc. Gs. … c/u», el subtotal y el descuento. Una devolución acredita lo que se cobró.
+carga, la ficha muestra el porcentaje de descuento; no puede ser menor que el precio de venta. En la venta, el producto
+muestra el precio de lista tachado y el de venta, y el carrito «Lista Gs. … · −N %» (en Clásico, las columnas «Precio» y
+«Desc. c/u»), un subtotal a precio de lista y el total de descuentos. Siempre se cobra el precio de venta, sin pedir
+permiso: lo puede vender el cajero. La factura lleva el precio de lista como precio unitario y la diferencia como descuento
+del ítem, y el ticket imprime por ítem «Precio Gs. … - Desc. Gs. … c/u», el subtotal y el descuento. Una devolución
+acredita lo que se cobró.
 
 **Descuento manual.** Quien tiene el permiso de descuentos (regente y administrador) ve «Descuento» en cada línea del
-carrito: se carga un monto en guaraníes por unidad, hasta el tope del ajuste «Descuento máximo por línea» (10 % del
-precio de venta por defecto). Si el producto tiene precio de lista, el manual se suma al predeterminado. El cajero no
-puede aplicar descuentos manuales.
+carrito (en Clásico, la celda «Desc. c/u»): se carga un monto en guaraníes por unidad, hasta el tope del ajuste «Descuento
+máximo por línea» (10 % del precio de venta por defecto). Si el producto tiene precio de lista, el manual se suma al
+predeterminado. El cajero no puede aplicar descuentos manuales.
 
 ### Cobro
+
+Para cobrar, la caja tiene que estar abierta: si no lo está, el punto de venta lo avisa y se abre ahí mismo (sección 6).
 
 Medios: efectivo (con vuelto), débito, crédito y transferencia o QR. Si el cliente paga con más de uno, «Agregar otro
 medio de pago»: se escribe el monto de cada uno y el medio principal paga el resto. Con una parte en efectivo, el efectivo
@@ -233,7 +262,7 @@ el detalle de la venta.
 
 El cliente es opcional: sin datos, la factura sale innominada. Si se carga, van los dos datos, el RUC o la cédula y el
 nombre; con uno solo, el cobro pide el que falta. El servidor vuelve a validar precios, lotes, recetas y permisos; si
-mientras tanto otra caja vendió el último stock de un lote, el cobro se rechaza, el carrito se actualiza y la línea queda
+mientras tanto otra terminal vendió el último stock de un lote, el cobro se rechaza, el carrito se actualiza y la línea queda
 marcada para revisar.
 
 **Redondeo.** El total baja al múltiplo de 50 Gs. (Resolución SEDECO 347/2014) y se cobra ese mismo total, que es el de la
@@ -268,7 +297,56 @@ aprobadas menos las notas de crédito aprobadas; lo rechazado, lo anulado y lo q
 gráfico muestra las facturas aprobadas de cada día (o de cada mes, si se elige el año). Las ventas con comprobante interno
 no son facturas: están en «Ventas».
 
-## 6. Libro de controlados
+## 6. Arqueo de caja
+
+En «Caja» se abre la caja, se ve todo lo que entró y salió, y se cierra con su arqueo: el sistema calcula cuánto tiene que
+haber de cada medio de pago, se escribe cuánto hay y la diferencia queda anotada. Se cuentan los totales, sin separar
+billetes ni monedas.
+
+**Abrir.** Se escribe el fondo inicial, que es el efectivo que ya hay para dar vuelto (0 si no hay). Con la caja cerrada no
+se puede cobrar, anular una venta ni recibir una devolución, sea cual sea el medio de pago.
+
+**Qué entra en el arqueo.** Las ventas, las anulaciones y las notas de crédito se anotan solas:
+
+| Renglón | Qué cuenta |
+|---|---|
+| Fondo inicial | El efectivo con el que se abrió |
+| Ventas | Lo cobrado con cada medio de pago; del efectivo, sin el vuelto |
+| Anulaciones | Lo que se devolvió por las ventas anuladas |
+| Notas de crédito | Lo que se devolvió por las devoluciones, también las de una venta sin factura |
+| Ingresos y retiros | El efectivo que entra o sale sin una venta: cambio, un depósito, un pago a un proveedor. Se anota con «Ingreso» o «Retiro» y su motivo |
+
+Cada cosa cuenta en la caja donde se hizo y en el momento en que se hizo. Si hoy se anula una venta de ayer, resta en el
+arqueo de hoy; el de ayer no cambia. Abajo de las cuentas están todas las operaciones, con su número de factura o de nota de
+crédito, para ver de dónde sale cada importe.
+
+**Cerrar.** «Cerrar caja» pide el total de cada medio: el efectivo, con el fondo inicial incluido, y la suma de los
+comprobantes de las tarjetas y las transferencias, sin los anulados. Lo que quede en blanco vale 0. Si no coincide, dice en
+qué medio. Se cuenta de nuevo y, si está bien, «Cerrar igual»: la diferencia queda en el arqueo, con la observación que se
+escriba. Si mientras se contaba entró otra operación, hay que contar otra vez.
+
+Un arqueo cerrado no se cambia ni se vuelve a abrir. Queda en «Arqueos anteriores», donde se busca por fecha y por caja, o
+solo los que no coincidieron. Se imprime en el papel del ticket, con el detalle de las operaciones o sin él.
+
+**Quién ve las cuentas.** El cajero (`caja.operar`) cuenta **sin ver cuánto tiene que haber**: al cerrar se entera de en qué
+medio no coincide, y el arqueo completo lo ve recién cuando está cerrado. De los anteriores ve los que abrió o cerró. El
+regente y el auditor (`caja.ver`) ven las cuentas en todo momento y los arqueos de todos. Para que los cajeros también las
+vean, se marca ese permiso en el rol Cajero, en «Usuarios» > «Roles y permisos»: «Ver lo que tiene que haber con la caja
+abierta y los arqueos de todos».
+
+**Si SIFEN responde después.** Una anulación o una nota de crédito que espera la respuesta de SIFEN todavía no está en las
+cuentas, y la pantalla lo avisa. Si la respuesta llega con la caja cerrada, entra en su próximo arqueo. Al abrirla, el
+sistema dice cuánto resta en efectivo: si esa plata ya había salido de la caja, hay que sumarla al fondo inicial.
+
+**Más de una caja.** Se agregan en «Caja» > «Cajas» (`ajustes.editar`). Cada una tiene su fondo y su arqueo. Cada terminal
+elige la suya la primera vez que cobra, y la recuerda; se cambia con el botón que lleva el nombre de la caja, en el punto de
+venta. Una caja no se borra: se desactiva, y para eso tiene que estar cerrada. Todas facturan con el mismo punto de
+expedición, el que está por defecto en «Factura electrónica».
+
+Las ventas de antes de que hubiera cajas (diciembre de 2026) no entran en ningún arqueo. Si una se anula o se devuelve, eso
+sí resta en el arqueo de ese momento.
+
+## 7. Libro de controlados
 
 En «Libro de controlados» (permiso `farmacia.controlados.auditar`):
 
@@ -279,7 +357,7 @@ En «Libro de controlados» (permiso `farmacia.controlados.auditar`):
   libro no se corrige a mano** (la base lo impide).
 - Los datos de pacientes son datos de salud: solo los ven quienes tienen ese permiso.
 
-## 7. Anular y devolver
+## 8. Anular y devolver
 
 Desde «Ventas» (el historial), en el detalle de cada venta. Se busca por número de venta o de factura, nombre, RUC o
 cédula del cliente, o CDC. Los botones se habilitan según lo que permite cada venta, y si no se puede, dicen por qué.
@@ -294,6 +372,8 @@ cédula del cliente, o CDC. Los botones se habilitan según lo que permite cada 
 
 - **Devolución:** parcial o total, hasta lo que queda por devolver de cada línea. Cada unidad vuelve **al mismo lote
   del que salió**, aunque hoy esté vencido o en cuarentena (sigue sin poder venderse; el regente puede darla de baja).
+- **La plata** sale de la caja de esa terminal, que tiene que estar abierta (sección 6). Si el cliente pagó con algo más que
+  efectivo, se elige cómo se le devuelve: «Como pagó», primero el efectivo, o «Todo en efectivo».
 - Una factura sin nombre se nomina primero: para la nota de crédito, el sistema pide el documento y el nombre del
   cliente.
 - Si la nota de crédito no se pudo emitir, la devolución queda «En curso» con un botón «Reintentar».
@@ -301,15 +381,16 @@ cédula del cliente, o CDC. Los botones se habilitan según lo que permite cada 
   plantilla, el logo, el precio o el IVA. La única diferencia es la de una venta anulada: el ticket y el KuDE salen con
   «ANULADA» (o «ANULACIÓN EN TRÁMITE» mientras responde SIFEN).
 
-## 8. Bitácora
+## 9. Bitácora
 
-En «Bitácora» (permiso `auditoria.ver`): entradas y salidas, intentos fallidos, ventas, anulaciones, devoluciones,
+En «Bitácora» (permiso `auditoria.ver`): entradas y salidas, intentos fallidos, ventas, anulaciones, devoluciones, aperturas
+y cierres de caja (también los intentos que no coincidieron, con lo que se había contado), ingresos y retiros,
 autorizaciones, recetas de controlados usadas otra vez, exportaciones del libro y cambios de artículos, usuarios,
 permisos y ajustes, con filtros por acción, usuario, fecha y «solo fallidas». Al editar un artículo o un ajuste queda
 cada dato con el valor anterior y el nuevo (por ejemplo, «presentación Caja x 20: precio: 18.500 → **19.900**»). La
 columna IP es la dirección de la terminal. No guarda claves ni datos de pacientes, y no se puede borrar.
 
-## 9. Ajustes
+## 10. Ajustes
 
 | Ajuste | Por defecto | Qué hace |
 |---|---|---|
@@ -321,7 +402,7 @@ columna IP es la dirección de la terminal. No guarda claves ni datos de pacient
 | `farmacia.autorizacionMinutos` | 5 | Vigencia de una autorización del regente |
 | `sesion.inactividadMinutos` | 30 | Cierre de sesión por inactividad |
 | `ventas.descuentoMaximoPorcentaje`, `ventas.esperarSifenSegundos` | 10, 5 | Tope de descuento por línea; espera del veredicto de SIFEN al cobrar |
-| `apariencia.*` | Bosque, claro, cómoda, 100 % | Apariencia con la que arranca una terminal nueva (§10) |
+| `apariencia.*` | Bosque, claro, cómoda, 100 % | Apariencia con la que arranca una terminal nueva (§11) |
 
 Se cambian en «Ajustes del POS» (permiso `ajustes.editar`), salvo «Emitir factura electrónica» («Factura
 electrónica» > General) y la impresión de la factura («Ticket y KuDE»). Si un valor está fuera de rango no se guarda
@@ -329,7 +410,7 @@ ninguno, y cada cambio queda en la bitácora con el valor anterior y el nuevo. E
 configurar la facturación ajusta también la duración máxima de la sesión, los intentos de clave antes de bloquear y
 los minutos de bloqueo.
 
-## 10. Apariencia
+## 11. Apariencia
 
 Cada terminal elige cómo se ve el sistema, en **Configuración › Apariencia y negocio**. El cambio se ve al instante
 y queda guardado en esa computadora (también vale para la pantalla de ingreso).
@@ -345,8 +426,8 @@ y queda guardado en esa computadora (también vale para la pantalla de ingreso).
 | **Contraste alto** | Letras más oscuras y bordes más marcados |
 
 En la barra de arriba, el botón de sol/luna cambia entre claro y oscuro sin entrar a Configuración. En la pantalla
-de ingreso están los mismos atajos (modo y tamaño), por si la terminal se usa con poca luz. «Táctil» y «Clásico» (con
-lector y teclado) también quedan guardados en cada terminal.
+de ingreso están los mismos atajos (modo y tamaño), por si la terminal se usa con poca luz. «Táctil» y «Clásico» se eligen
+en el punto de venta (sección 5).
 
 Quien tiene el permiso `ajustes.editar` puede **«Guardar para la farmacia»**: esa apariencia pasa a ser la
 predeterminada, la que usa una terminal nueva (o una donde nadie eligió nada) y la pantalla de ingreso. Quien ya
@@ -360,7 +441,7 @@ ingreso y en los comprobantes nuevos. El logo es el del ticket y el KuDE (`compr
 > Lo que se imprime no cambia: el ticket y el KuDE salen siempre en negro sobre blanco y en el ancho del papel,
 > esté la terminal en modo oscuro o en 125 %.
 
-## 11. Respaldo
+## 12. Respaldo
 
 - Respaldo diario de la base `farmacia` (incluye ventas, stock, libro y facturas).
 - Guardar aparte, en lugar seguro, el valor de `SIFEN_CLAVE_CIFRADO` del `.env`: sin él hay que volver a cargar el

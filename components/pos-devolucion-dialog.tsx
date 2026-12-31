@@ -4,9 +4,12 @@ import { useState, type FormEvent } from 'react'
 import { RotateCcw, X } from 'lucide-react'
 import { fechaDia, money } from '@/lib/format'
 import { llamarApi, respondio } from '@/lib/api-cliente'
+import type { ModoReintegro } from '@/lib/caja/reintegro'
 import { uuidNuevo } from '@/lib/pos/uuid'
 import type { DevolucionResumen, VentaDetalle } from '@/lib/pos-types'
 import { redondeoDe } from '@/lib/ventas/redondeo'
+import { useCaja } from './pos-caja-provider'
+import PosReintegro from './pos-reintegro'
 import { useEscape } from './usar-escape'
 import estilos from './pos-devolucion-dialog.module.css'
 import styles from './pos-workspace.module.css'
@@ -27,10 +30,12 @@ export default function PosDevolucionDialog({ venta, onHecha, onCancelar }: {
   onHecha: (d: DevolucionResumen) => void
   onCancelar: () => void
 }) {
+  const { caja, porLaCaja } = useCaja()
   const disponibles = venta.items.filter((i) => i.cantidad - i.devuelto > 0)
   const [cantidades, setCantidades] = useState<Record<number, number>>({})
   const [motivoSifen, setMotivoSifen] = useState(2)
   const [motivo, setMotivo] = useState('')
+  const [reintegro, setReintegro] = useState<ModoReintegro>('mismo')
   const pideCliente = venta.documentoId !== null && venta.cliente === null
   const [cliente, setCliente] = useState<{ tipo: 'ruc' | 'ci'; documento: string; nombre: string }>({ tipo: 'ci', documento: '', nombre: '' })
   // Una clave por ventana: si se pierde la respuesta y se vuelve a registrar, el servidor la reconoce y no devuelve otra vez.
@@ -63,10 +68,13 @@ export default function PosDevolucionDialog({ venta, onHecha, onCancelar }: {
         items: elegidos.map((i) => ({ ventaItemId: i.id, cantidad: cantidades[i.id] })),
         motivoSifen,
         motivo: motivo.trim(),
+        ...(caja ? { cajaId: caja.id } : {}),
+        reintegro,
         ...(pideCliente ? { cliente: cliente.tipo === 'ruc' ? { ruc: doc, nombre } : { documento: doc, documentoTipo: 1, nombre } } : {}),
       })
       onHecha(d)
     } catch (err) {
+      if (respondio(err)) porLaCaja(err, () => setError(null))
       setError(respondio(err) ? err.message : 'No llegó la respuesta del servidor: puede que la devolución ya esté registrada. Volvé a apretar «Registrar devolución»; si ya estaba, no se hace otra vez.')
     } finally {
       setEnviando(false)
@@ -91,6 +99,7 @@ export default function PosDevolucionDialog({ venta, onHecha, onCancelar }: {
         })}</tbody>
       </table></div>
       <div className={styles.formActions}><button type="button" className={styles.secondaryButton} onClick={() => setCantidades(Object.fromEntries(disponibles.map((i) => [i.id, i.cantidad - i.devuelto])))}>Devolver todo</button><span>Importe estimado: <b>Gs. {money(estimado)}</b></span></div>
+      <PosReintegro quedan={venta.porDevolver} monto={estimado} modo={reintegro} onModo={setReintegro}/>
       <div className={styles.formGrid}>
         {venta.documento && <label className={styles.cardSelectLabel}><span>Motivo para SIFEN</span><select value={motivoSifen} onChange={(e) => setMotivoSifen(Number(e.target.value))}>{MOTIVOS_SIFEN.map((m) => <option key={m.valor} value={m.valor}>{m.texto}</option>)}</select></label>}
         <label className={styles.cardSelectLabel}><span>Motivo (queda en la bitácora)</span><input value={motivo} onChange={(e) => setMotivo(e.target.value)} minLength={5} maxLength={500} required placeholder="Ej.: el cliente devuelve el producto cerrado"/></label>

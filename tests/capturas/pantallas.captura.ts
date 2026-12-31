@@ -28,6 +28,7 @@ const RESOLUCIONES: Resolucion[] = [
 const SECCIONES: { menu: string; archivo: string; principal: boolean }[] = [
     { menu: 'Facturación', archivo: '10-facturacion', principal: true },
     { menu: 'Punto de venta', archivo: '03-venta', principal: true },
+    { menu: 'Caja', archivo: '07-caja', principal: true },
     { menu: 'Productos', archivo: '11-productos', principal: true },
     { menu: 'Ventas', archivo: '12-ventas-historial', principal: true },
     { menu: 'Compras', archivo: '13-compras', principal: false },
@@ -66,6 +67,13 @@ async function abrirSeccion(page: Page, etiqueta: string): Promise<boolean> {
     await boton.click({ timeout: 10_000 }).catch(() => {})
     await page.waitForTimeout(500)
     return true
+}
+
+/** La misma venta en Clásico (grillas). Vuelve a Táctil para las fotos que siguen. */
+async function fotoClasico(page: Page, carpeta: string): Promise<void> {
+    await page.getByRole('button', { name: 'Clásico' }).click({ timeout: 10_000 }).catch(() => {})
+    await foto(page, carpeta, '06-venta-clasico')
+    await page.getByRole('button', { name: 'Táctil' }).click({ timeout: 10_000 }).catch(() => {})
 }
 
 async function capturarResolucion(browser: Browser, r: Resolucion): Promise<void> {
@@ -120,6 +128,7 @@ async function capturarResolucion(browser: Browser, r: Resolucion): Promise<void
                     await page.keyboard.press('Escape')
                     await page.waitForTimeout(300)
                 }
+                await fotoClasico(page, r.nombre)
             }
         }
     } finally {
@@ -168,6 +177,7 @@ async function capturarVariante(browser: Browser, v: { nombre: string; aparienci
             await page.keyboard.press('Escape')
             await page.waitForTimeout(300)
         }
+        await fotoClasico(page, v.nombre)
         for (const [etiqueta, archivo] of [['Facturación', '10-facturacion'], ['Ventas', '12-ventas-historial'], ['Productos', '11-productos'], ['Configuración', '24-apariencia']] as const) {
             if (await abrirSeccion(page, etiqueta)) await foto(page, v.nombre, archivo)
         }

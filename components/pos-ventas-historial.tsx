@@ -3,16 +3,17 @@
 import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from 'react'
 import { Ban, Eye, FileText, Printer, RefreshCw, RotateCcw, Search, X } from 'lucide-react'
 import { contar, fechaDia, fechaHora, money } from '@/lib/format'
-import { ErrorApiPos, llamarApi } from '@/lib/api-cliente'
-import type { ConfigTicket } from '@/lib/comprobantes/plantillas'
+import { ErrorApiPos, llamarApi, respondio } from '@/lib/api-cliente'
+import type { ModoReintegro } from '@/lib/caja/reintegro'
 import { NOMBRE_PAGO } from '@/lib/comprobantes/ticket'
-import type { Renglon } from '@/lib/comprobantes/ticket'
 import type { AccionVenta, DevolucionResumen, DocumentoVenta, EstadoVenta, VentaDetalle, VentaResumen } from '@/lib/pos-types'
 import type { ListadoVentas } from '@/lib/ventas/consultas'
+import { useCaja } from './pos-caja-provider'
 import PosDevolucionDialog from './pos-devolucion-dialog'
 import PosPaginas from './pos-paginas'
+import PosReintegro from './pos-reintegro'
 import { useSesion } from './pos-sesion-provider'
-import PosTicketPreview from './pos-ticket-preview'
+import PosTicketModal from './pos-ticket-modal'
 import { useBuscador } from './usar-buscador'
 import { useEscape } from './usar-escape'
 import styles from './pos-workspace.module.css'
@@ -50,7 +51,9 @@ function BotonAccion({ accion, permiso, icono, texto, onClick, principal = false
 }
 
 function AnularDialog({ venta, onHecha, onCancelar }: { venta: VentaDetalle; onHecha: (v: VentaDetalle) => void; onCancelar: () => void }) {
+  const { caja, porLaCaja } = useCaja()
   const [motivo, setMotivo] = useState('')
+  const [reintegro, setReintegro] = useState<ModoReintegro>('mismo')
   const [enviando, setEnviando] = useState(false)
   const [error, setError] = useState<string | null>(null)
   useEscape(enviando ? null : onCancelar)
@@ -60,8 +63,9 @@ function AnularDialog({ venta, onHecha, onCancelar }: { venta: VentaDetalle; onH
     setEnviando(true)
     setError(null)
     try {
-      onHecha(await llamarApi<VentaDetalle>('POST', `/api/ventas/${venta.id}/anular`, { motivo: motivo.trim() }))
+      onHecha(await llamarApi<VentaDetalle>('POST', `/api/ventas/${venta.id}/anular`, { motivo: motivo.trim(), ...(caja ? { cajaId: caja.id } : {}), reintegro }))
     } catch (err) {
+      if (respondio(err)) porLaCaja(err, () => setError(null))
       setError(err instanceof ErrorApiPos ? err.message : 'No se pudo anular. Revisá la conexión y reintentá.')
     } finally {
       setEnviando(false)
@@ -76,33 +80,19 @@ function AnularDialog({ venta, onHecha, onCancelar }: { venta: VentaDetalle; onH
     <form className={styles.paymentModal} role="dialog" aria-modal="true" aria-labelledby="anular-titulo" onSubmit={enviar}>
       <div className={styles.modalHeading}><div><span className={styles.eyebrow}>VENTA N° {venta.id} · Gs. {money(venta.total)}</span><h2 id="anular-titulo">Anular venta</h2></div><button type="button" onClick={onCancelar} disabled={enviando} aria-label="Cerrar"><X size={19}/></button></div>
       <p className={styles.paymentNote}>{aviso}</p>
-      <label className={styles.fieldLabel} htmlFor="motivo-anulacion">MOTIVO (5 A 500 CARACTERES)</label>
-      <textarea id="motivo-anulacion" value={motivo} onChange={(e) => setMotivo(e.target.value)} minLength={5} maxLength={500} rows={3} required style={{ width: '100%' }}/>
+      <label className={styles.fieldLabel}>MOTIVO (5 A 500 CARACTERES)
+        <textarea value={motivo} onChange={(e) => setMotivo(e.target.value)} minLength={5} maxLength={500} rows={3} required style={{ marginTop: 6 }}/>
+      </label>
+      <PosReintegro quedan={venta.porDevolver} monto={venta.porDevolver.reduce((s, i) => s + i.monto, 0)} modo={reintegro} onModo={setReintegro}/>
       {error && <p className={styles.logoError} role="alert">{error}</p>}
       <button type="submit" className={styles.confirmButton} disabled={enviando}><Ban size={17}/> {enviando ? 'Anulando…' : 'Confirmar anulación'}</button>
     </form>
   </div>
 }
 
-function TicketModal({ ventaId, onCerrar }: { ventaId: number; onCerrar: () => void }) {
-  const [ticket, setTicket] = useState<{ renglones: Renglon[]; config: ConfigTicket } | null>(null)
-  const [error, setError] = useState<string | null>(null)
-  useEscape(onCerrar)
-  useEffect(() => {
-    llamarApi<{ renglones: Renglon[]; config: ConfigTicket }>('GET', `/api/ventas/${ventaId}/ticket`).then(setTicket).catch((e: unknown) => setError(e instanceof ErrorApiPos ? e.message : 'No se pudo armar el ticket.'))
-  }, [ventaId])
-  return <div className={styles.modalBackdrop} role="presentation">
-    <section className={styles.kudeModal} role="dialog" aria-modal="true" aria-labelledby="ticket-titulo">
-      <div className={styles.modalHeading}><div><span className={styles.eyebrow}>REIMPRESIÓN · COPIA FIEL</span><h2 id="ticket-titulo">Ticket de la venta N° {ventaId}</h2></div><button onClick={onCerrar} aria-label="Cerrar"><X size={19}/></button></div>
-      {error && <p className={styles.logoError} role="alert">{error}</p>}
-      {ticket && <div style={{ display: 'flex', justifyContent: 'center', maxHeight: '60vh', overflow: 'auto' }}><PosTicketPreview renglones={ticket.renglones} anchoPapel={ticket.config.anchoPapel}/></div>}
-      <div className={styles.modalActions}><button className={styles.secondaryButton} onClick={onCerrar}>Cerrar</button><button className={styles.primarySmall} onClick={() => window.print()} disabled={!ticket}><Printer size={15}/> Imprimir</button></div>
-    </section>
-  </div>
-}
-
 function DetalleVenta({ id, onCerrar, onCambio }: { id: number; onCerrar: () => void; onCambio: () => void }) {
   const { tiene } = useSesion()
+  const { conCaja } = useCaja()
   const [venta, setVenta] = useState<VentaDetalle | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [aviso, setAviso] = useState<string | null>(null)
@@ -143,6 +133,7 @@ function DetalleVenta({ id, onCerrar, onCambio }: { id: number; onCerrar: () => 
           <EstadoVentaChip estado={venta.estado}/>
           <span>Cliente: <b>{venta.cliente ?? 'Sin nombre'}</b></span>
           {venta.documento ? <span>Factura <b>{venta.documento.numero}</b> <span className={claseDocumento(venta.documento)}>{venta.documento.estadoEtiqueta}</span></span> : <span>Sin factura electrónica</span>}
+          {venta.caja && <span>{venta.caja.nombre} · arqueo N° {venta.caja.arqueoId}</span>}
           <button type="button" className={styles.rowAction} onClick={cargar} aria-label="Actualizar" title="Actualizar"><RefreshCw size={15}/></button>
         </div>
         {venta.documento && <p className={styles.paymentNote}>CDC {venta.documento.cdc}{venta.documento.mensajeRespuesta ? ` · ${venta.documento.mensajeRespuesta}` : ''}</p>}
@@ -193,14 +184,14 @@ function DetalleVenta({ id, onCerrar, onCambio }: { id: number; onCerrar: () => 
         <div className={styles.modalActions}>
           <BotonAccion accion={venta.acciones.reimprimir} permiso icono={<Printer size={15}/>} texto="Reimprimir ticket" onClick={() => setDialogo('ticket')}/>
           {venta.documentoId !== null && <BotonAccion accion={venta.acciones.kude} permiso icono={<FileText size={15}/>} texto="KuDE" onClick={() => window.open(`/api/ventas/${venta.id}/kude`, '_blank', 'noopener')}/>}
-          <BotonAccion accion={venta.acciones.devolver} permiso={tiene('devoluciones.crear')} icono={<RotateCcw size={15}/>} texto="Devolver" onClick={() => setDialogo('devolver')}/>
-          <BotonAccion accion={venta.acciones.anular} permiso={tiene('ventas.anular')} icono={<Ban size={15}/>} texto="Anular" onClick={() => setDialogo('anular')} principal/>
+          <BotonAccion accion={venta.acciones.devolver} permiso={tiene('devoluciones.crear')} icono={<RotateCcw size={15}/>} texto="Devolver" onClick={() => conCaja(() => setDialogo('devolver'))}/>
+          <BotonAccion accion={venta.acciones.anular} permiso={tiene('ventas.anular')} icono={<Ban size={15}/>} texto="Anular" onClick={() => conCaja(() => setDialogo('anular'))} principal/>
         </div>
         {!venta.acciones.anular.permitido && venta.estado === 'confirmada' && <p className={styles.paymentNote}>Anular: {venta.acciones.anular.motivo}</p>}
         {!venta.acciones.devolver.permitido && venta.estado === 'confirmada' && <p className={styles.paymentNote}>Devolver: {venta.acciones.devolver.motivo}</p>}
       </>}
     </section>
-    {venta && dialogo === 'ticket' && <TicketModal ventaId={venta.id} onCerrar={() => setDialogo(null)}/>}
+    {venta && dialogo === 'ticket' && <PosTicketModal ruta={`/api/ventas/${venta.id}/ticket`} antetitulo="REIMPRESIÓN · COPIA FIEL" titulo={`Ticket de la venta N° ${venta.id}`} onCerrar={() => setDialogo(null)}/>}
     {venta && dialogo === 'anular' && <AnularDialog venta={venta} onCancelar={() => setDialogo(null)} onHecha={(v) => {
       setVenta(v)
       setDialogo(null)

@@ -4,7 +4,7 @@
 
 Aplicación web de **Sistema de Punto de Venta (POS)** para farmacia en Paraguay. Nació como template de v0.app con
 Next.js, React y Tailwind CSS; hoy tiene PostgreSQL, usuarios y permisos, catálogo con lotes, venta con FEFO y
-factura electrónica SIFEN, medicamentos controlados, comprobantes y pruebas E2E.
+factura electrónica SIFEN, arqueo de caja, medicamentos controlados, comprobantes y pruebas E2E.
 
 **Estado:** `SPEC_TECNICO.md` (T01–T56) reemplazó las fases 8–11 de `PLAN.md`; están hechas todas (detalle al final
 de este archivo). Lo que sigue es la fase 12 de `PLAN.md` (certificado real y SIFEN de producción).
@@ -31,19 +31,20 @@ farmacia/
 │   ├── page.tsx, login/           # page.tsx exige sesión (SesionProvider + PosWorkspace)
 │   └── api/                       # route.ts que solo reexportan de lib/<módulo>/rutas.ts; sifen/[...ruta] (motor)
 ├── components/                    # pos-*.tsx (venta, historial, libro, bitácora, usuarios…), billing-dashboard.tsx, ui/
-│   └── *.module.css               # pos-workspace (el POS), pos-login, pos-apariencia: todo sale de los tokens
+│   └── *.module.css               # pos-workspace (el POS), pos-venta-clasica, pos-caja, pos-login, pos-apariencia: todo sale de los tokens
 ├── lib/
 │   ├── pos/                       # db, errores, respuesta, fechas, ajustes, bitácora; pruebas/ (fixtures, matriz, estáticas)
 │   ├── auth/                      # permisos, claves, usuarios, sesiones, guardas (conPermiso), autorizaciones
 │   ├── catalogo/, inventario/     # artículos, búsqueda; lotes y movimientos
 │   ├── farmacia/                  # FEFO, vencimientos, recetas (y las ya usadas), alertas, libro de controlados
 │   ├── comprobantes/, ventas/     # impuestos, ticket, plantillas, KuDE histórico; venta, anulación, devoluciones
+│   ├── caja/                      # cajas, movimientos, cuentas del arqueo, con qué se devuelve la plata
 │   ├── sifen/                     # Motor SIFEN copiado de BackendApp (ver lib/sifen/LEEME.md); pos-puente.ts
 │   ├── apariencia.ts              # Sistema de apariencia: tema, claro/oscuro, densidad, tamaño, bordes, contraste
 │   ├── api-cliente.ts, sifen-api.ts  # clientes del navegador
 │   └── pos-types.ts               # Tipos del dominio del POS
 ├── db/
-│   ├── pos/                       # Migraciones del esquema pos (0001–0010) y semillas/demo.sql
+│   ├── pos/                       # Migraciones del esquema pos (0001–0011) y semillas/demo.sql
 │   └── sifen/                     # Migraciones del esquema sifen
 ├── docs/                          # FARMACIA.md (operación), SIFEN.md (facturación)
 ├── tests/e2e/                     # Specs de Playwright (playwright.config.ts en la raíz)
@@ -60,7 +61,9 @@ farmacia/
 ✅ Usuarios, roles y permisos; sesión con expiración; autorizaciones del regente  
 ✅ Catálogo farmacéutico, lotes, ingreso de mercadería, kardex, ajuste de stock y alertas de vencimiento  
 ✅ Venta con FEFO, recetas, controlados y factura electrónica real (simulador en desarrollo)  
+✅ Punto de venta Táctil (tarjetas) o Clásico (grillas, todo con el teclado), a elección de cada terminal  
 ✅ Historial con anulación y devolución con nota de crédito al mismo lote  
+✅ Arqueo de caja por totales de cada medio de pago, con ventas, anulaciones, notas de crédito, ingresos y retiros; una o más cajas  
 ✅ Libro de controlados (exportar, verificar), bitácora, ticket versionado y KuDE histórico  
 ✅ Pantallas de configuración SIFEN, de ticket/KuDE y de ajustes del POS; descuentos por línea con tope  
 ✅ Facturación por período (hoy, 7 o 30 días, mes, año) con todos los comprobantes  
@@ -128,6 +131,8 @@ corepack pnpm sifen:generar-clave     # Nueva SIFEN_CLAVE_CIFRADO
 - El stock cambia solo por `pos.registrar_movimiento`; movimientos, libro, bitácora y recetas no se editan ni se borran
 - Nunca editar una migración aplicada: los cambios van en `db/pos/00NN_*.sql` nuevo
 - Bloqueos: el `FOR UPDATE` en una sentencia y lo demás en otra; orden artículos → lotes, por `id`
+- La plata que entra o sale de una caja se anota en `pos.movimientos_caja` en la misma transacción que la operación
+  (`lib/caja/movimientos.ts`). Al bloquear, la caja va antes que los artículos
 - Lo que suma stock, cobra o emite lleva una clave de reintento (`idempotencia` + `hash_pedido`, `lib/pos/idempotencia.ts`):
   la pantalla la genera con `uuidNuevo()` y la cambia solo cuando el servidor contesta qué se registró, nunca porque
   cambiaron los datos
@@ -357,7 +362,7 @@ Las 20 menores:
   `lib/pos/http.ts`); antes se ignoraban y la lista salía sin filtrar.
 - **Cabeceras** (`next.config.mjs`): `nosniff`, `X-Frame-Options`, HSTS, política de contenido y sin `x-powered-by`. La
   política no va en `/api` (los PDF). El `test` de `tests/e2e/utils.ts` falla si alguna pantalla choca con ella.
-- **Terminal:** recuerda Táctil/Clásico (`localStorage`, `farmacia.modo`); la campana cuenta las alertas de verdad y las
+- **Terminal:** recuerda Táctil/Clásico (hoy, en la cookie `farmacia_modo`); la campana cuenta las alertas de verdad y las
   abre; las listas dicen «Cargando…» y no «0» mientras cargan (el dato arranca en `null`); los avisos llevan tilde solo si
   salió bien (`avisar(texto, true)`).
 - **Se retiró** lo que no hacía nada: «Módulos», «Consultas IA» (SQLCoder) y la marca «NEXO POS v2.4.0».
@@ -457,3 +462,65 @@ main tambien corrige el diseño del kardex de manera a entender cual es un un in
 - Pruebas: U-KAR-01..03, I-KAR-02..04, U-AJU-01..05, I-AJU-01..06, I-DEV-09, U-FAC-01..04, I-FAC-01/02, E2E-KAR-02/03,
   E2E-AJS-01..04, E2E-FAC-01/02, E2E-CEL-04 y E2E-LIS-01. Verificado: `tsc`, `test` 327/327, `test:e2e` 69/69, `sifen:tipos`,
   `sifen:verificar-parches`, `sifen:prueba` y `sifen:prueba:next` 17/17.
+
+## Punto de venta Clásico en grillas (2026-12-30)
+
+Pedido del usuario: «esta opcion de tactil o clasico quiero que solo este en el pos de venta cuando este activado tactil se vea
+como se esta bien pero cuando sea clasico quiero que se vea como un datagrip». «Datagrip» se tomó como grilla de datos (*data
+grid*): filas, columnas y celdas. Sin migraciones ni rutas nuevas.
+
+- **Selector** (`components/pos-modo-venta.tsx`): lo dibuja solo `PosVenta`. El modo va en la cookie `farmacia_modo`
+  (`lib/modo-venta.ts`) y no en `localStorage`, para que `app/page.tsx` la lea y el servidor ya mande la pantalla elegida. F2
+  lleva al buscador y ya no cambia el modo.
+- **Táctil no cambió. Clásico** es `components/pos-venta-clasica.tsx`: `GrillaProductos` (una fila por presentación) y
+  `GrillaVenta`. Es la misma venta: el estado, las reglas y los diálogos siguen en `pos-venta.tsx`, que arma las dos pantallas
+  (`tactil()` y `clasica()`) con los mismos trozos. Lo que se agregue a la venta tiene que verse en las dos.
+- **El foco es del buscador**, para que el lector pueda leer en cualquier momento (`esperarLector`, E2E-GRI-08): lo recupera al
+  cerrarse un diálogo, al confirmar una celda, con un clic fuera de un campo y, si quedó en un botón, con la primera tecla.
+  Siempre con lo escrito seleccionado: el código leído lo reemplaza en lugar de sumarse. Con un diálogo abierto, la grilla de
+  atrás queda `inert`. La fila elegida se guarda por presentación, no por posición, y se olvida al escribir: Enter no agrega otra.
+- **Cantidad escrita** (`ponerCantidad`, `lib/ventas/carrito.ts`): reparte entre los lotes que vencen primero. Si no alcanza,
+  queda la que había y la línea marcada, que no se cobra hasta corregirla. La celda confirma con `flushSync`, porque F8 abre el
+  cobro con esa misma tecla.
+- **La página no se desplaza** (`.pantallaFija`): cada grilla lo hace adentro de su caja. Las columnas se van según el ancho de
+  la caja y, con poco alto, se van las ayudas (`@container`); el total y «Cobrar» se ven siempre (E2E-GRI-04, diez tamaños).
+- El Chrome de Playwright esconde las barras de desplazamiento: una que sobra no se ve en las capturas. Para verlas, abrirlo con
+  `ignoreDefaultArgs: ['--hide-scrollbars']`.
+- **Dos fallas que ya estaban, también en Táctil:** si otra terminal vendía parte del lote, bajar la cantidad hasta lo que quedaba no
+  destrababa la línea y no se podía cobrar; F8 con la receta abierta abría el cobro por detrás.
+- Pruebas: `lib/modo-venta.test.ts`, tres del carrito, E2E-GRI-01..08, E2E-TER-01 (rehecha) y E2E-TER-05; `capturas` saca
+  también la venta en Clásico. Verificado: `tsc`, `test` 331/331, `build` y `test:e2e` 78/78. Táctil se comparó píxel por píxel con
+  el de antes: solo cambia el lugar del selector.
+
+## Arqueo de caja (2026-12-30)
+
+Pedido del usuario: «trabaja lo que es el arqueo de caja no nos interesa saber cada billete solo los totales para control de la
+caja con todas las ventas correspondientes a esa caja tambien las anulaciones y notas de credito todo deve tenerse en cuenta».
+Migración `0011_cajas.sql` (solo agrega). El uso está en `docs/FARMACIA.md` §6.
+
+- **Las cuentas** (`lib/caja/cuentas.ts`): lo que tiene que haber es el fondo más la suma de `pos.movimientos_caja`, que tiene una
+  fila por operación y medio de pago, con su signo. No se calcula mirando las ventas: la venta, la anulación y la devolución
+  anotan su plata al registrarse. Lo que se agregue y cobre o devuelva plata tiene que anotarla también.
+- **Sin una caja abierta no se vende, ni se anula, ni se devuelve** (`exigirCajaAbierta`, error `CAJA_CERRADA`). Lo que se confirma
+  solo (el conciliador, una factura cancelada en SIFEN, `reintentar`) nunca se frena: con la caja cerrada queda con `arqueo_id`
+  NULL y entra en el próximo arqueo. Uno cerrado no cambia: lo impide la base (I-MIG-04).
+- **Con qué se devuelve** (`reintegro.ts`): como se pagó, primero el efectivo, o todo en efectivo. Se guarda al pedirlo, porque la
+  confirmación de SIFEN puede llegar más tarde. Lo que se espera en un medio puede quedar en negativo; un retiro no puede sacar
+  más efectivo del que tiene que haber.
+- **El cajero cuenta a ciegas:** con `caja.operar` sin `caja.ver`, el servidor no manda las cuentas mientras la caja está abierta
+  (`cuentas: null`) y de una diferencia dice el medio, no el importe. Si algo no coincide hay que confirmarlo, y
+  `ultimoMovimientoId` avisa si entró otra operación mientras se contaba.
+- **Bloqueos:** una venta toma la caja con `FOR KEY SHARE`; abrir, cerrar y retirar, con `FOR UPDATE`. El cierre espera a los
+  cobros en curso y los cobros no se esperan entre ellos (I-CAJ-11).
+- **La caja de la terminal** va en la cookie `farmacia_caja` (`lib/caja/terminal.ts`), por lo mismo que `farmacia_modo`. En las
+  pantallas, `conCaja(seguir)` pide abrirla o elegirla antes de seguir y `porLaCaja(error, seguir)` resuelve el rechazo del
+  servidor si la cerraron en otra PC (`components/pos-caja-provider.tsx`).
+- **Una respuesta vieja pisaba a la nueva:** la consulta de las cajas pedida antes de abrir llegaba después y la mostraba cerrada.
+  E2E-CAJ-01 falló por eso una sola vez; E2E-CAJ-07 lo reproduce siempre. Un dato que se consulta y también se cambia
+  numera los pedidos y descarta los viejos.
+- **Tablas en el celular:** `.compacta`, `.enAncha` y `.enAngosta` (`pos-caja.module.css`) ponen la fecha y el medio debajo del
+  nombre cuando la tabla es angosta, para que los importes se vean sin desplazarla (E2E-CAJ-06, a 390 px y 125 %).
+- El motivo de una anulación no tenía marco: un campo va **adentro** de su `.fieldLabel`, no al lado.
+- Pruebas: U-CAJ-01..07, U-IMP-01..03, I-CAJ-01..12, I-MIG-04/05 y E2E-CAJ-01..07. En las pruebas, `fixtures.ts` y
+  `preparar-base.ts` dejan «Caja 1» abierta. Verificado: `tsc`, `test` 373/373, `build` y `test:e2e` 85/85. Sin probar: el
+  arqueo impreso en papel de 80 mm.

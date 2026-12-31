@@ -4,18 +4,23 @@ import AparienciaProvider from '@/components/pos-apariencia-provider'
 import PosWorkspace from '@/components/pos-workspace'
 import SesionProvider from '@/components/pos-sesion-provider'
 import { estadoSesionParaPagina } from '@/lib/auth/sesiones'
+import { cajasPara } from '@/lib/caja/cajas'
+import { cajaDeCookie, COOKIE_CAJA } from '@/lib/caja/terminal'
+import { COOKIE_MODO, modoDeCookie } from '@/lib/modo-venta'
 import { aparienciaDeLaFarmacia } from '@/lib/pos/apariencia-servidor'
 import { datosDelNegocio } from '@/lib/pos/negocio'
 
 export default async function Page() {
-  const token = (await cookies()).get('farmacia_sesion')?.value
-  const estado = await estadoSesionParaPagina(token)
+  const galletas = await cookies()
+  const estado = await estadoSesionParaPagina(galletas.get('farmacia_sesion')?.value)
   if (!estado.autenticado || !estado.usuario) redirect('/login')
   if (estado.usuario.debeCambiarClave) redirect('/login?cambiarClave=1')
-  const [apariencia, negocio] = await Promise.all([aparienciaDeLaFarmacia(), datosDelNegocio()])
+  const [apariencia, negocio, cajas] = await Promise.all([aparienciaDeLaFarmacia(), datosDelNegocio(), cajasPara(new Set(estado.usuario.permisos))])
   return (
     <AparienciaProvider inicial={apariencia}>
-      <SesionProvider inicial={estado}><PosWorkspace negocio={negocio} /></SesionProvider>
+      <SesionProvider inicial={estado}>
+        <PosWorkspace negocio={negocio} modoVenta={modoDeCookie(galletas.get(COOKIE_MODO)?.value)} cajas={cajas} cajaElegida={cajaDeCookie(galletas.get(COOKIE_CAJA)?.value)} />
+      </SesionProvider>
     </AparienciaProvider>
   )
 }

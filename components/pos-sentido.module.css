@@ -20,3 +20,8 @@
   font-weight: 700;
   line-height: 1;
 }
+
+.conSentido { display: block; color: var(--sentido); font-size: 14px; font-weight: 700 }
+
+th.titulo { color: var(--sentido); white-space: nowrap }
+th.titulo svg { display: inline-block; margin-right: 4px; vertical-align: -1px }

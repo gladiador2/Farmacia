@@ -2,6 +2,8 @@
 // Sin factura, A y C van en una sola transacción. POST /api/devoluciones/{id}/reintentar repite B y C.
 import type { PoolClient } from 'pg'
 import { z } from 'zod'
+import { anotarDevolucion, exigirCajaAbierta } from '../caja/movimientos.ts'
+import { MODOS_REINTEGRO } from '../caja/reintegro.ts'
 import { bloquearArticulosYLotes, registrarMovimiento } from '../inventario/movimientos.ts'
 import { registrarBitacora } from '../pos/bitacora.ts'
 import { consultar, enTransaccion } from '../pos/db.ts'
@@ -21,6 +23,10 @@ export const esquemaDevolucion = z
         motivoSifen: z.number().int().min(1).max(8),
         motivo: z.string().trim().min(5, 'Motivo: de 5 a 500 caracteres').max(500),
         cliente: esquemaClienteMinimo.optional(),
+        /** De qué caja sale la plata. Hace falta solo si hay más de una activa. */
+        cajaId: z.number().int().positive().optional(),
+        /** Cómo se devuelve: como se pagó (si no se indica) o todo en efectivo. */
+        reintegro: z.enum(MODOS_REINTEGRO).optional(),
     })
     .strict()
 export type DevolucionEntrada = z.input<typeof esquemaDevolucion>
@@ -45,7 +51,7 @@ async function resumen(id: number, c?: PoolClient): Promise<DevolucionResumen> {
     return { id: d.id, estado: d.estado, motivo: d.motivo, total: d.total, creadaEn: d.creada_en.toISOString(), documentoNcId: d.documento_nc_id, error: d.error }
 }
 
-/** C: mueve el stock al mismo lote de cada línea y confirma. Idempotente (si ya está confirmada, no hace nada). */
+/** C: mueve el stock al mismo lote de cada línea, saca la plata de la caja y confirma. Idempotente (si ya está confirmada, no hace nada). */
 async function confirmar(c: PoolClient, devolucionId: number, usuarioId: number, documentoNcId: number | null): Promise<void> {
     const [d] = await consultar<{ estado: string; venta_id: number }>('SELECT estado, venta_id FROM pos.devoluciones WHERE id = $1 FOR UPDATE', [devolucionId], c)
     if (!d || d.estado !== 'borrador') return
@@ -76,6 +82,7 @@ async function confirmar(c: PoolClient, devolucionId: number, usuarioId: number,
         })
         await consultar('UPDATE pos.devolucion_items SET movimiento_id = $2 WHERE id = $1', [i.id, movimientoId], c)
     }
+    await anotarDevolucion(c, devolucionId, usuarioId)
     await consultar("UPDATE pos.devoluciones SET estado = 'confirmada', confirmada_en = now(), documento_nc_id = $2, error = NULL WHERE id = $1", [devolucionId, documentoNcId], c)
     await registrarBitacora(c, { accion: 'devolucion.confirmar', exito: true, usuarioId, entidad: 'devolucion', entidadId: String(devolucionId), detalle: { documentoNcId } })
 }
@@ -127,7 +134,7 @@ export async function crearDevolucion(ventaId: number, datos: unknown, usuarioId
     for (const it of d.items) pedidos.set(it.ventaItemId, (pedidos.get(it.ventaItemId) ?? 0) + it.cantidad)
     const { idempotencia } = d
     const hash = idempotencia
-        ? hashDePedido({ ventaId, items: [...pedidos].sort((a, b) => a[0] - b[0]), motivoSifen: d.motivoSifen, motivo: d.motivo, cliente: d.cliente })
+        ? hashDePedido({ ventaId, items: [...pedidos].sort((a, b) => a[0] - b[0]), motivoSifen: d.motivoSifen, motivo: d.motivo, cliente: d.cliente, cajaId: d.cajaId, reintegro: d.reintegro })
         : null
 
     // Antes de crear nada: SIFEN no acepta una nota de crédito a un receptor innominado.
@@ -156,6 +163,7 @@ export async function crearDevolucion(ventaId: number, datos: unknown, usuarioId
             // A: valida contra lo vendido menos lo devuelto (borradores y confirmadas) con la venta bloqueada.
             const [v] = await consultar<{ estado: string; documento_id: number | null }>('SELECT estado, documento_id FROM pos.ventas WHERE id = $1 FOR UPDATE', [ventaId], c)
             if (v.estado !== 'confirmada') throw new ErrorPos('ESTADO_NO_PERMITE', v.estado === 'anulada' ? 'La venta está anulada' : 'La venta se está anulando')
+            const caja = await exigirCajaAbierta(c, d.cajaId)
             const items = await consultar<{ id: number; cantidad: number; factor: number; precio_unitario: number; descuento: number; devuelto: number }>(
                 `SELECT vi.id, vi.cantidad, vi.factor, vi.precio_unitario, vi.descuento,
                         coalesce((SELECT sum(di.cantidad) FROM pos.devolucion_items di JOIN pos.devoluciones dv ON dv.id = di.devolucion_id
@@ -176,8 +184,9 @@ export async function crearDevolucion(ventaId: number, datos: unknown, usuarioId
             // Lo que se le devuelve al cliente es el total de la nota de crédito, que también se redondea.
             const total = suma - redondeoDe(suma, await redondeoActivo(c))
             const [nueva] = await consultar<{ id: number }>(
-                'INSERT INTO pos.devoluciones (venta_id, motivo_sifen, motivo, total, usuario_id, idempotencia, hash_pedido) VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id',
-                [ventaId, d.motivoSifen, d.motivo, total, usuarioId, idempotencia ?? null, hash],
+                `INSERT INTO pos.devoluciones (venta_id, motivo_sifen, motivo, total, usuario_id, idempotencia, hash_pedido, caja_id, reintegro)
+                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING id`,
+                [ventaId, d.motivoSifen, d.motivo, total, usuarioId, idempotencia ?? null, hash, caja.cajaId, d.reintegro ?? 'mismo'],
                 c
             )
             await consultar('UPDATE pos.devoluciones SET referencia_sifen = $2 WHERE id = $1', [nueva.id, `D-${nueva.id}`], c)

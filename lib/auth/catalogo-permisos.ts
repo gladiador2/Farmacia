@@ -5,6 +5,8 @@ export const PERMISOS = {
     'ventas.descuento': 'Aplicar descuentos hasta el máximo de los ajustes',
     'ventas.cambiar_lote': 'Vender un lote distinto del sugerido por FEFO',
     'devoluciones.crear': 'Registrar devoluciones con nota de crédito',
+    'caja.operar': 'Abrir la caja, cerrarla con su arqueo y anotar ingresos y retiros de efectivo',
+    'caja.ver': 'Ver lo que tiene que haber con la caja abierta y los arqueos de todos',
     'articulos.ver': 'Ver catálogo, stock, lotes y alertas',
     'articulos.editar': 'Crear y editar artículos, presentaciones, precios y códigos de barra',
     'stock.recibir': 'Ingresar mercadería (lotes)',

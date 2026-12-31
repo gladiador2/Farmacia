@@ -213,6 +213,36 @@ export async function contraste(l: Locator): Promise<number> {
     })
 }
 
+interface CajaApi {
+    id: number
+    nombre: string
+    activa: boolean
+    arqueo: { id: number } | null
+}
+
+export const cajasApi = async (api: APIRequestContext): Promise<CajaApi[]> => datoDe<CajaApi[]>(await api.get('/api/cajas'))
+
+export async function abrirCajaApi(api: APIRequestContext, cajaId: number, fondoInicial = 0): Promise<number> {
+    return (await datoDe<{ id: number }>(await api.post(`/api/cajas/${cajaId}/abrir`, { data: { fondoInicial } }))).id
+}
+
+/** Cierra la caja, si está abierta, contando lo que tiene que haber. */
+export async function cerrarCajaApi(api: APIRequestContext, cajaId: number): Promise<void> {
+    const arqueo = (await cajasApi(api)).find((k) => k.id === cajaId)?.arqueo
+    if (!arqueo) return
+    const a = await datoDe<{ ultimoMovimientoId: number; cuentas: { medios: { medio: string; esperado: number }[] } }>(await api.get(`/api/arqueos/${arqueo.id}`))
+    const contado = Object.fromEntries(a.cuentas.medios.map((m) => [m.medio, m.medio === 'efectivo' ? Math.max(0, m.esperado) : m.esperado]))
+    await datoDe(await api.post(`/api/arqueos/${arqueo.id}/cerrar`, { data: { contado, ultimoMovimientoId: a.ultimoMovimientoId, confirmar: true } }))
+}
+
+/** Botones y campos que el borde de la pantalla corta o deja afuera. */
+export function cortados(dentroDe: Locator): Promise<string[]> {
+    return dentroDe.evaluate((d) => [...d.querySelectorAll('button, input, select')].flatMap((e) => {
+        const { left, right } = e.getBoundingClientRect()
+        return left < 0 || right > innerWidth ? [`${e.getAttribute('aria-label') ?? (e.textContent || e.tagName)}: de ${Math.round(left)} a ${Math.round(right)}`] : []
+    }))
+}
+
 export async function saldoLote(loteId: number): Promise<number> {
     const [f] = await consultarBase<{ saldo: number }>('SELECT l.saldo FROM pos.lotes l WHERE l.id = $1', [loteId])
     return f.saldo
@@ -271,6 +301,23 @@ export async function cargarReceta(page: Page, numero: string): Promise<void> {
     await r.getByLabel(/^Número de documento/).fill('1234567')
     await r.getByRole('button', { name: 'Guardar receta' }).click()
     await expect(r).toBeHidden()
+}
+
+/**
+ * Lo que se imprime sale solo, desde el borde del papel y en una hoja. Se mira el PDF que arma Chrome con papel de 80 mm, que es
+ * lo que recibe la impresora.
+ */
+export async function revisarImpresion(page: Page, contiene: string): Promise<void> {
+    const ticket = page.getByLabel('Vista previa del ticket')
+    await expect(ticket).toContainText(contiene)
+    const pdf = await page.pdf({ width: '80mm', height: '297mm', printBackground: true })
+    expect(pdf.toString('latin1').match(/\/Type\s*\/Page\b/g), 'hojas que salen de la impresora').toHaveLength(1)
+
+    await page.emulateMedia({ media: 'print' })
+    const lugar = await ticket.boundingBox()
+    expect([lugar?.x, lugar?.y], 'el ticket empieza en la esquina del papel').toEqual([0, 0])
+    await expect(page.getByRole('button'), 'no se imprime nada más').toHaveCount(0)
+    await page.emulateMedia({ media: null })
 }
 
 /** Los pedidos a la ruta quedan esperando hasta llamar a lo que devuelve. */

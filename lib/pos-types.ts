@@ -175,11 +175,110 @@ export interface VentaDetalle extends VentaResumen {
   totalIva: number
   items: VentaItemDetalle[]
   pagos: VentaPagoDetalle[]
+  /** En qué caja y en qué arqueo se cobró; null en las ventas de antes de las cajas. */
+  caja: { nombre: string; arqueoId: number } | null
+  /** Lo que falta devolverle al cliente si se anula o se devuelve, por medio de pago. */
+  porDevolver: ImporteMedio[]
   devoluciones: DevolucionResumen[]
   anuladaEn: string | null
   motivoAnulacion: string | null
   anulacionError: string | null
   acciones: { reimprimir: AccionVenta; kude: AccionVenta; anular: AccionVenta; devolver: AccionVenta }
+}
+
+// ---------- Caja (esquema pos; lib/caja) ----------
+export type MedioCaja = 'efectivo' | 'tarjeta_debito' | 'tarjeta_credito' | 'transferencia' | 'billetera' | 'pago_electronico' | 'otro'
+export type TipoMovimientoCaja = 'venta' | 'anulacion' | 'devolucion' | 'ingreso' | 'retiro'
+
+export interface ImporteMedio {
+  medio: MedioCaja
+  monto: number
+}
+
+/** Una caja y, si está abierta, el arqueo que tiene en curso. */
+export interface CajaEstado {
+  id: number
+  nombre: string
+  activa: boolean
+  arqueo: { id: number; abiertoEn: string; abiertoPor: string } | null
+  /** Lo que se confirmó con la caja cerrada: entra en su próximo arqueo. Null si no hay nada. */
+  enEspera: { cantidad: number; efectivo: number } | null
+}
+
+/** Un renglón de las cuentas: el fondo, o todas las operaciones de un tipo. Lo que sale va en negativo. */
+export interface FilaArqueo {
+  tipo: 'fondo' | TipoMovimientoCaja
+  /** Cuántas operaciones; null en el fondo. */
+  cantidad: number | null
+  montos: Partial<Record<MedioCaja, number>>
+  total: number
+}
+
+export interface CuentaMedio {
+  medio: MedioCaja
+  /** Lo que tiene que haber. */
+  esperado: number
+  /** Lo que se contó y la diferencia (contado menos esperado): solo con el arqueo cerrado. */
+  contado: number | null
+  diferencia: number | null
+}
+
+export interface CuentasArqueo {
+  filas: FilaArqueo[]
+  medios: CuentaMedio[]
+  esperado: number
+  contado: number | null
+  diferencia: number | null
+}
+
+export interface ArqueoDetalle {
+  id: number
+  cajaId: number
+  caja: string
+  abiertoEn: string
+  abiertoPor: string
+  cerradoEn: string | null
+  cerradoPor: string | null
+  fondoInicial: number
+  observacion: string | null
+  /** Null: la caja está abierta y quien la mira cuenta sin ver lo que tiene que haber. */
+  cuentas: CuentasArqueo | null
+  /** El último movimiento que entró. El cierre lo manda: si entró otro mientras se contaba, hay que contar de nuevo. */
+  ultimoMovimientoId: number
+  /** Lo que todavía espera la respuesta de SIFEN en esta caja: entra cuando se confirme. */
+  porConfirmar: { anulaciones: number; devoluciones: number }
+}
+
+export interface ArqueoResumen {
+  id: number
+  cajaId: number
+  caja: string
+  abiertoEn: string
+  abiertoPor: string
+  cerradoEn: string | null
+  cerradoPor: string | null
+  /** Null mientras está abierto. */
+  esperado: number | null
+  contado: number | null
+  /** Los medios que no coincidieron (contado menos esperado). */
+  diferencias: ImporteMedio[]
+}
+
+/** Una operación del arqueo. Una venta pagada con dos medios son dos renglones. */
+export interface OperacionCaja {
+  id: number
+  fecha: string
+  tipo: TipoMovimientoCaja
+  medio: MedioCaja
+  /** Con signo: lo que sale va en negativo. */
+  monto: number
+  ventaId: number | null
+  devolucionId: number | null
+  factura: string | null
+  notaCredito: string | null
+  cliente: string | null
+  usuario: string
+  motivo: string | null
 }
 
 export interface ResultadoVenta {

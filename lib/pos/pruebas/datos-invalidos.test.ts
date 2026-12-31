@@ -3,6 +3,7 @@
 import { before, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { crearArticulo } from '../../catalogo/articulos.ts'
+import * as caja from '../../caja/rutas.ts'
 import * as catalogo from '../../catalogo/rutas.ts'
 import * as farmacia from '../../farmacia/rutas.ts'
 import * as inventario from '../../inventario/rutas.ts'
@@ -100,6 +101,7 @@ test('I-VAL-04: un identificador enorme o un texto con caracteres nulos', async 
 test('I-VAL-06: un filtro con un valor que no existe avisa; ignorarlo devolvería todo como si fuera lo que se pidió', async () => {
     const casos: [Manejador, string][] = [
         [ventas.listar, '/api/ventas?estado=xxx'], [ventas.listar, '/api/ventas?estado=Anulada'],
+        [caja.arqueos, '/api/arqueos?cajaId=x'], [caja.arqueos, '/api/arqueos?diferencia=si'], [caja.arqueos, '/api/arqueos?desde=2026-02-31'], [caja.operaciones, '/api/arqueos/1/movimientos?tipo=xxx'],
         [ventas.listar, '/api/ventas?pagina=abc'], [ventas.listar, '/api/ventas?pagina=0'], [ventas.listar, '/api/ventas?pagina=1.5'],
         [pos.bitacora, '/api/bitacora?usuarioId=admin'], [pos.bitacora, '/api/bitacora?usuarioId=99999999999'],
         [pos.bitacora, '/api/bitacora?pagina=-1'], [pos.bitacora, '/api/bitacora?fallidas=si'],
