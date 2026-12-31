@@ -7,7 +7,10 @@ import type { AvisoIngreso, TipoAvisoIngreso } from '@/lib/inventario/avisos-ing
 import type { ResultadoIngreso } from '@/lib/inventario/movimientos'
 import { uuidNuevo } from '@/lib/pos/uuid'
 import type { ArticuloCatalogo } from '@/lib/pos-types'
+import { textoSoloMira, unaSola } from '@/lib/sucursales/alcance'
 import PosRevisar from './pos-revisar'
+import { useSesion } from './pos-sesion-provider'
+import { AvisoSucursal } from './pos-sucursal'
 import propio from './pos-ingreso-mercaderia.module.css'
 import styles from './pos-workspace.module.css'
 
@@ -21,6 +24,7 @@ interface Linea {
 }
 
 export default function PosIngresoMercaderia() {
+  const { usuario, sucursal, cambiarSucursal } = useSesion()
   const [proveedor, setProveedor] = useState('')
   const [comprobante, setComprobante] = useState('')
   const [lineas, setLineas] = useState<Linea[]>([])
@@ -91,8 +95,10 @@ export default function PosIngresoMercaderia() {
     }
   }
 
+  const titulo = <div className={styles.sectionTitle}><div><span className={styles.eyebrow}>COMPRAS</span><h1>Ingreso de mercadería</h1><p>Cada ítem entra a un lote{unaSola(usuario.alcance) ? '' : ` de «${sucursal.nombre}»`} (nuevo o existente con el mismo vencimiento).</p></div></div>
+  if (!sucursal.propia) return <div className={styles.contentView}>{titulo}<AvisoSucursal texto={textoSoloMira(sucursal)} onCambiar={cambiarSucursal}/></div>
   return <div className={styles.contentView}>
-    <div className={styles.sectionTitle}><div><span className={styles.eyebrow}>COMPRAS</span><h1>Ingreso de mercadería</h1><p>Cada ítem entra a un lote (nuevo o existente con el mismo vencimiento).</p></div></div>
+    {titulo}
     {aviso && <p className={styles.moduleNotice} role="status">{aviso}</p>}
     {error && <p className={styles.logoError} role="alert">{error}</p>}
     <fieldset className={propio.bloque} disabled={enviando}>

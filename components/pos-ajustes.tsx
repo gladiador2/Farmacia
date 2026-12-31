@@ -5,6 +5,7 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { ErrorApiPos, llamarApi } from '@/lib/api-cliente'
 import { cambiarSeguridad, obtenerConfiguracion, type AjusteSeguridadSifen } from '@/lib/sifen-api'
+import { unaSola } from '@/lib/sucursales/alcance'
 import { useSesion } from './pos-sesion-provider'
 import styles from './pos-workspace.module.css'
 
@@ -66,8 +67,8 @@ function cambios(antes: Valores, ahora: Valores): Record<string, unknown> {
 const mensaje = (e: unknown, porDefecto: string) => (e instanceof ErrorApiPos ? e.message : porDefecto)
 
 export default function PosAjustes() {
-  const { tiene } = useSesion()
-  const puedeSeguridad = tiene('facturacion_electronica.configurar')
+  const { tiene, usuario: { alcance } } = useSesion()
+  const puedeSeguridad = tiene('facturacion_electronica.configurar') && alcance.todas
   const [guardados, setGuardados] = useState<Valores | null>(null)
   const [valores, setValores] = useState<Valores | null>(null)
   const [seguridad, setSeguridad] = useState<AjusteSeguridadSifen | null>(null)
@@ -118,7 +119,7 @@ export default function PosAjustes() {
     }
   }
 
-  const titulo = <div className={styles.sectionTitle}><div><span className={styles.eyebrow}>SISTEMA</span><h1>Ajustes del POS</h1><p>«Emitir factura electrónica» está en Factura electrónica › General; qué se imprime al cobrar, en Ticket y KuDE. Cada cambio queda en la bitácora.</p></div></div>
+  const titulo = <div className={styles.sectionTitle}><div><span className={styles.eyebrow}>SISTEMA</span><h1>Ajustes del POS</h1><p>«Emitir factura electrónica» está en Factura electrónica › General; qué se imprime al cobrar, en Ticket y KuDE. Cada cambio queda en la bitácora.{!unaSola(alcance) && ' Valen para todas las sucursales.'}</p></div></div>
   if (!valores) return <div className={styles.contentView}>{titulo}{error ? <p className={styles.logoError} role="alert">{error}</p> : <p>Cargando…</p>}</div>
   const numero = (clave: ClaveNumerica) => (e: { target: { value: string } }) => setValores({ ...valores, [clave]: Number(e.target.value) })
   const alerta = (i: 0 | 1 | 2) => (e: { target: { value: string } }) => {

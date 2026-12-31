@@ -392,9 +392,9 @@ permisos y ajustes, con filtros por acción, usuario, fecha y «solo fallidas».
 cada dato con el valor anterior y el nuevo (por ejemplo, «presentación Caja x 20: precio: 18.500 → **19.900**»). La
 columna IP es la dirección de la terminal. No guarda claves ni datos de pacientes, y no se puede borrar.
 
-Con varias sucursales, cada renglón es de la sucursal donde pasó, y se ve la de quien mira. Lo que es de toda la empresa
+Con varias sucursales, cada renglón es de la sucursal donde pasó, y se filtra por ella (§13). Lo que es de toda la empresa
 (entradas y salidas, usuarios, permisos, productos y ajustes) no es de ninguna: lo ve solo quien tiene «Ver todas las
-sucursales», cuando pide todas.
+sucursales», cuando elige «Todas».
 
 ## 10. Ajustes
 
@@ -485,6 +485,25 @@ momento cambiar «Emisión por defecto» solo vale para lo que se emite a mano.
 vende, no se ingresa ni se ajusta stock y no se abre ninguna caja. Para cerrarla no puede quedar nada a medias: sus cajas van
 cerradas con su arqueo y sus anulaciones y devoluciones, confirmadas. Si todavía tiene stock, el sistema avisa y pide confirmar.
 Siempre queda una activa por lo menos, y el establecimiento de una cerrada no se puede usar en otra.
+
+### En qué sucursal se está
+
+El encabezado lo dice siempre. Quien puede ver más de una la elige al entrar, la cambia tocando su nombre, y la terminal la
+recuerda. Se vende, se ingresa mercadería, se ajusta el stock y se maneja la caja solo en esa; el ingreso, el ajuste y el cierre
+de caja la nombran. Dos pestañas del navegador pueden estar en sucursales distintas.
+
+Una venta sin cobrar es de la sucursal donde se empezó. Al cambiar a otra, el sistema la guarda y pregunta si volver a ella o
+descartarla.
+
+### Mirar las demás
+
+Quien ve más de una tiene el filtro «Sucursal» en «Ventas», «Kardex», «Alertas de stock», «Libro de controlados», «Bitácora»,
+«Facturación» y «Caja» > «Arqueos anteriores». Empieza en la del encabezado. Con «Todas», una columna dice de cuál es cada renglón;
+a quien trabaja en varias pero no ve las demás le dice «Todas las tuyas». El libro de controlados se consulta de a una, porque cada
+sucursal lleva el suyo.
+
+Lo de otra sucursal se mira, se imprime y se exporta, pero no se toca: para anular, devolver, ajustar o dar de baja hay que cambiar a
+ella. Donde irían los botones, la pantalla dice por qué no están.
 
 ### Quién trabaja en cada una
 

@@ -8,9 +8,11 @@ import { NOMBRE_PAGO } from '@/lib/comprobantes/ticket'
 import { money } from '@/lib/format'
 import { leerImporte } from '@/lib/importe'
 import type { ArqueoDetalle, MedioCaja } from '@/lib/pos-types'
+import { unaSola } from '@/lib/sucursales/alcance'
 import { PorConfirmar } from './pos-arqueo'
 import PosMonto from './pos-monto'
 import PosRevisar from './pos-revisar'
+import { useSesion } from './pos-sesion-provider'
 import { useEscape } from './usar-escape'
 import propio from './pos-caja.module.css'
 import styles from './pos-workspace.module.css'
@@ -28,6 +30,7 @@ export default function PosCajaCerrar({ arqueoId, caja, onCerrada, onCancelar }:
   onCerrada: (a: ArqueoDetalle) => void
   onCancelar: () => void
 }) {
+  const { usuario, sucursal } = useSesion()
   const [arqueo, setArqueo] = useState<ArqueoDetalle | null>(null)
   const [contado, setContado] = useState<Partial<Record<MedioCaja, string>>>({})
   const [observacion, setObservacion] = useState('')
@@ -91,7 +94,7 @@ export default function PosCajaCerrar({ arqueoId, caja, onCerrada, onCancelar }:
 
   return <div className={styles.modalBackdrop} role="presentation">
     <form className={`${styles.kudeModal} ${propio.cierre}`} role="dialog" aria-modal="true" aria-labelledby="caja-cerrar-titulo" onSubmit={enviar}>
-      <div className={styles.modalHeading}><div><span className={styles.eyebrow}>ARQUEO N° {arqueoId}</span><h2 id="caja-cerrar-titulo">Cerrar {caja}</h2></div><button type="button" onClick={onCancelar} disabled={enviando} aria-label="Cerrar"><X size={19}/></button></div>
+      <div className={styles.modalHeading}><div><span className={styles.eyebrow}>ARQUEO N° {arqueoId}{unaSola(usuario.alcance) ? '' : ` · ${sucursal.nombre.toLocaleUpperCase('es')}`}</span><h2 id="caja-cerrar-titulo">Cerrar {caja}</h2></div><button type="button" onClick={onCancelar} disabled={enviando} aria-label="Cerrar"><X size={19}/></button></div>
       {!arqueo ? !error && <p className={styles.noProducts}>Cargando…</p> : <fieldset className={propio.bloque} disabled={enviando}>
         <p className={propio.nota}>Escribí el total que hay de cada medio de pago, sin separar billetes. El efectivo es todo el que está en la caja, con el fondo inicial.</p>
         <PorConfirmar arqueo={arqueo}/>

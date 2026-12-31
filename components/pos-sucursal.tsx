@@ -3,7 +3,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { ChevronDown, Eye, Store, X } from 'lucide-react'
 import { contar } from '@/lib/format'
-import { textoSoloMira } from '@/lib/sucursales/alcance'
 import type { AlcanceSucursales, SucursalVisible } from '@/lib/sucursales/alcance'
 import { cookieDeSucursal } from '@/lib/sucursales/terminal'
 import type { CarritoGuardado } from '@/lib/ventas/carrito-guardado'
@@ -26,12 +25,12 @@ export function SucursalDelEncabezado({ alcance, sucursal, onCambiar }: { alcanc
   return <button type="button" className={propio.actual} onClick={onCambiar} title={`${sucursal.nombre}: cambiar de sucursal`} aria-haspopup="dialog">{texto}<ChevronDown size={14} aria-hidden="true"/></button>
 }
 
-/** En la venta, en lugar del aviso de la caja: acá no se puede cobrar. */
-export function AvisoSoloVer({ sucursal, onCambiar, className = '' }: { sucursal: SucursalVisible; onCambiar: () => void; className?: string }) {
+/** En lugar de los botones: por qué acá se mira y no se opera. `onCambiar`, si pasar a otra sucursal lo resuelve. */
+export function AvisoSucursal({ texto, onCambiar, className = '' }: { texto: string; onCambiar?: () => void; className?: string }) {
   return <div className={`${propio.aviso} ${className}`} role="status">
     <Eye size={16} aria-hidden="true"/>
-    <span>{textoSoloMira(sucursal)}</span>
-    <button type="button" className={styles.secondaryButton} onClick={onCambiar}>Cambiar de sucursal</button>
+    <span>{texto}</span>
+    {onCambiar && <button type="button" className={styles.secondaryButton} onClick={onCambiar}>Cambiar de sucursal</button>}
   </div>
 }
 

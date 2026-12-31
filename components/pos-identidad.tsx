@@ -8,19 +8,21 @@ import { useRouter } from 'next/navigation'
 import { Check, Save } from 'lucide-react'
 import type { Negocio } from '@/lib/pos/negocio'
 import { cambiarEmisor, ErrorSifen, obtenerConfiguracion } from '@/lib/sifen-api'
+import { unaSola } from '@/lib/sucursales/alcance'
 import PosLogo from './pos-logo'
 import { useSesion } from './pos-sesion-provider'
 import estilos from './pos-apariencia.module.css'
 import styles from './pos-workspace.module.css'
 
 export default function PosIdentidad({ negocio }: { negocio: Negocio }) {
-  const { tiene } = useSesion()
+  const { tiene, usuario: { alcance } } = useSesion()
   const router = useRouter()
   const [nombre, setNombre] = useState(negocio.nombreFantasia ?? '')
   const [guardando, setGuardando] = useState(false)
   const [resultado, setResultado] = useState<{ ok: boolean; texto: string } | null>(null)
   const sinEmpresa = negocio.razonSocial === null
-  const edita = tiene('facturacion_electronica.configurar') && !sinEmpresa
+  const configura = tiene('facturacion_electronica.configurar')
+  const edita = configura && alcance.todas && !sinEmpresa
 
   async function guardarNombre(e: FormEvent) {
     e.preventDefault()
@@ -45,7 +47,7 @@ export default function PosIdentidad({ negocio }: { negocio: Negocio }) {
       <div className={estilos.tituloBloque}>
         <div>
           <h2 id="brand-heading">Identidad del negocio</h2>
-          <p>El nombre y el logo son los mismos en todas las terminales, en la factura, en el ticket y en el KuDE.</p>
+          <p>El nombre y el logo son los mismos en todas las {unaSola(alcance) ? 'terminales' : 'sucursales y terminales'}, en la factura, en el ticket y en el KuDE.</p>
         </div>
       </div>
       <form onSubmit={(e) => void guardarNombre(e)}>
@@ -64,7 +66,7 @@ export default function PosIdentidad({ negocio }: { negocio: Negocio }) {
             </button>
           )}
           <small className={estilos.nota}>
-            {sinEmpresa ? 'Primero cargá los datos de la empresa en «Factura electrónica».' : 'Es el nombre de fantasía de la factura. El RUC y la razón social se cambian en «Factura electrónica».'}
+            {configura && !alcance.todas ? 'Es de toda la empresa: lo cambia quien ve todas las sucursales.' : sinEmpresa ? 'Primero cargá los datos de la empresa en «Factura electrónica».' : 'Es el nombre de fantasía de la factura. El RUC y la razón social se cambian en «Factura electrónica».'}
           </small>
         </div>
         {resultado && <p className={`${estilos.aviso} ${resultado.ok ? estilos.ok : estilos.error}`} role={resultado.ok ? 'status' : 'alert'}>{resultado.ok && <Check size={14} aria-hidden="true" />}{resultado.texto}</p>}

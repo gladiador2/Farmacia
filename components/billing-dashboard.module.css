@@ -5,7 +5,7 @@
 .statusDot.annulled{background:var(--texto-tenue)}
 
 /* El período de todos los números de la pantalla, con las fechas que abarca. */
-.periodo { display: flex; flex: none; flex-direction: column; align-items: flex-end; gap: 5px }
+.periodo { display: flex; flex: none; flex-direction: column; align-items: flex-end; gap: 5px; max-width: 100% }
 .periodo label { display: flex; align-items: center; gap: 9px; color: var(--texto-suave); font-size: 12px; font-weight: 600 }
 .periodo select {
   height: max(var(--alto-control), 34px);
@@ -20,6 +20,12 @@
 .periodo small { min-height: 16px; color: var(--texto-suave); font-size: 11px }
 .anterior { opacity: 0.55; transition: opacity var(--transicion) }
 .sinGrafico { grid-template-columns: minmax(0, 1fr) }
+/* Con el filtro por sucursal al lado, si entran los dos. */
+.conSucursal { flex: 0 1 auto }
+.conSucursal > div { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px 18px; max-width: 100% }
+.conSucursal label { max-width: 100% }
+.conSucursal select { min-width: 0 }
 @media (max-width: 650px) {
   .periodo { align-items: flex-start }
+  .conSucursal > div { justify-content: flex-start }
 }

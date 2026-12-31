@@ -10,6 +10,7 @@ import type { MotivoAjuste } from '@/lib/inventario/ajuste-stock'
 import type { LoteAjuste } from '@/lib/inventario/lotes'
 import type { ResultadoAjuste } from '@/lib/inventario/movimientos'
 import type { ArticuloCatalogo } from '@/lib/pos-types'
+import { unaSola } from '@/lib/sucursales/alcance'
 import { TEXTO_MOTIVO } from '@/lib/ventas/carrito'
 import PosSentido, { claseSentido } from './pos-sentido'
 import { useSesion } from './pos-sesion-provider'
@@ -66,7 +67,7 @@ function OpcionLote({ lote, unidad }: { lote: LoteAjuste; unidad: string }) {
  * del lote que se vio: repetirlo no lo hace dos veces, y si mientras tanto se vendió, el servidor avisa y no toca nada.
  */
 export default function PosAjusteStock({ onHecho, onCancelar }: { onHecho: (texto: string) => void; onCancelar: () => void }) {
-  const { tiene } = useSesion()
+  const { tiene, usuario, sucursal } = useSesion()
   const [articulo, setArticulo] = useState<ArticuloCatalogo | null>(null)
   const [lotes, setLotes] = useState<LoteAjuste[] | null>(null)
   const [loteId, setLoteId] = useState<number | null>(null)
@@ -132,7 +133,7 @@ export default function PosAjusteStock({ onHecho, onCancelar }: { onHecho: (text
   const [conSaldo, agotados] = [lotes?.filter((l) => l.saldo > 0) ?? [], lotes?.filter((l) => l.saldo === 0) ?? []]
   return <div className={styles.modalBackdrop} role="presentation">
     <form className={styles.productModal} role="dialog" aria-modal="true" aria-labelledby="ajuste-titulo" onSubmit={enviar}>
-      <div className={styles.modalHeading}><div><span className={styles.eyebrow}>KARDEX</span><h2 id="ajuste-titulo">Ajustar stock</h2></div><button type="button" onClick={onCancelar} disabled={enviando} aria-label="Cerrar"><X size={19}/></button></div>
+      <div className={styles.modalHeading}><div><span className={styles.eyebrow}>KARDEX{unaSola(usuario.alcance) ? '' : ` · ${sucursal.nombre.toLocaleUpperCase('es')}`}</span><h2 id="ajuste-titulo">Ajustar stock</h2></div><button type="button" onClick={onCancelar} disabled={enviando} aria-label="Cerrar"><X size={19}/></button></div>
       {!articulo ? <BuscarProducto onElegir={elegir}/> : <fieldset className={propio.bloque} disabled={enviando}>
         <div className={propio.producto}><span><b>{articulo.nombreComercial}</b><small>{articulo.sku}{articulo.esControlado ? ' · controlado: el ajuste queda en el libro' : ''}</small></span><button type="button" className={styles.secondaryButton} onClick={cambiarProducto}>Cambiar</button></div>
         {sinPermiso && <p className={styles.logoError} role="alert">Es un medicamento controlado: lo ajusta el regente o quien tenga ese permiso.</p>}

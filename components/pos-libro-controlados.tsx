@@ -1,12 +1,16 @@
 'use client'
 
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Download, ShieldCheck, ShieldAlert } from 'lucide-react'
 import { ErrorApiPos, llamarApi } from '@/lib/api-cliente'
 import { TEXTO_CONDICION } from '@/lib/farmacia/condiciones'
 import type { ArticuloControlado, LibroPeriodo, VerificacionLibro } from '@/lib/farmacia/libro'
 import { contar, fechaDia, fechaHoraSegundos } from '@/lib/format'
 import { hoyParaguay } from '@/lib/pos/fechas'
+import { unaSola } from '@/lib/sucursales/alcance'
+import { FiltroSucursal, useFiltroSucursal } from './pos-filtro-sucursal'
+import { useSesion } from './pos-sesion-provider'
+import deFiltro from './pos-filtro-sucursal.module.css'
 import styles from './pos-workspace.module.css'
 
 const conParentesis = (a: string | null, b: string | null) => (a === null ? '' : b ? `${a} (${b})` : a)
@@ -23,10 +27,15 @@ export default function PosLibroControlados() {
   const [error, setError] = useState<string | null>(null)
   const [verificacion, setVerificacion] = useState<VerificacionLibro | null>(null)
   const [verificando, setVerificando] = useState(false)
+  const { usuario: { alcance } } = useSesion()
+  const filtro = useFiltroSucursal()
+  const { parametro } = filtro
+  const pedida = useRef(0)
 
   useEffect(() => {
     let vivo = true
     const p = new URLSearchParams()
+    if (parametro) p.set('sucursal', parametro)
     if (articuloId !== null) {
       p.set('articuloId', String(articuloId))
       if (desde) p.set('desde', desde)
@@ -44,16 +53,31 @@ export default function PosLibroControlados() {
       .catch((e: unknown) => { if (vivo) { setLibro(null); setError(e instanceof ErrorApiPos ? e.message : 'No se pudo cargar el libro.') } })
       .finally(() => { if (vivo) setCargando(false) })
     return () => { vivo = false }
-  }, [articuloId, desde, hasta])
+  }, [parametro, articuloId, desde, hasta])
 
-  useEffect(() => { setVerificacion(null) }, [articuloId])
+  // Lo que se verificó era de otro artículo o de otra sucursal; lo que todavía se está verificando, también.
+  useEffect(() => {
+    pedida.current++
+    setVerificacion(null)
+  }, [parametro, articuloId])
+
+  /** El mismo artículo en la otra, para comparar. Uno que ya no es controlado puede no tener libro ahí. */
+  function alCambiarDeSucursal() {
+    setLibro(null)
+    if (!articulos?.find((a) => a.id === articuloId)?.esControlado) setArticuloId(null)
+  }
 
   async function verificar(todos: boolean) {
+    const esta = ++pedida.current
+    const p = new URLSearchParams()
+    if (parametro) p.set('sucursal', parametro)
+    if (!todos && articuloId !== null) p.set('articuloId', String(articuloId))
     setVerificando(true)
     try {
-      setVerificacion(await llamarApi<VerificacionLibro>('GET', `/api/farmacia/libro/verificar${todos || articuloId === null ? '' : `?articuloId=${articuloId}`}`))
+      const r = await llamarApi<VerificacionLibro>('GET', `/api/farmacia/libro/verificar?${p.toString()}`)
+      if (esta === pedida.current) setVerificacion(r)
     } catch (e) {
-      setError(e instanceof ErrorApiPos ? e.message : 'No se pudo verificar el libro.')
+      if (esta === pedida.current) setError(e instanceof ErrorApiPos ? e.message : 'No se pudo verificar el libro.')
     } finally {
       setVerificando(false)
     }
@@ -74,7 +98,8 @@ export default function PosLibroControlados() {
     </div>
 
     <div className={styles.tablePanel}>
-      <div className={styles.tableToolbar}>
+      <div className={`${styles.tableToolbar} ${filtro.hay ? deFiltro.barra : ''}`}>
+        <FiltroSucursal filtro={filtro} onCambio={alCambiarDeSucursal} deAUna/>
         <label className={styles.cardSelectLabel}><span>Artículo</span>
           <select value={articuloId ?? ''} onChange={(e) => setArticuloId(e.target.value ? Number(e.target.value) : null)} disabled={!articulos?.length}>
             {!articulos?.length && <option value="">{sinArticulos}</option>}
@@ -90,7 +115,7 @@ export default function PosLibroControlados() {
 
       {verificacion && <div className={styles.moduleNotice} role="status">
         {verificacion.integro
-          ? <p><ShieldCheck size={15}/> Libro íntegro: {contar(verificacion.articulosVerificados, 'artículo verificado', 'artículos verificados')}, sin folios faltantes ni alterados y con saldos que coinciden con el stock.</p>
+          ? <p><ShieldCheck size={15}/> Libro{unaSola(alcance) ? '' : ` de «${alcance.sucursales.find((s) => s.id === filtro.elegida)?.nombre}»`} íntegro: {contar(verificacion.articulosVerificados, 'artículo verificado', 'artículos verificados')}, sin folios faltantes ni alterados y con saldos que coinciden con el stock.</p>
           : <>
             <p className={styles.logoError}><ShieldAlert size={15}/> {verificacion.problemas.length === 1 ? 'Se encontró' : 'Se encontraron'} {contar(verificacion.problemas.length, 'problema')} en {contar(verificacion.articulosVerificados, 'artículo verificado', 'artículos verificados')}. Avisá al regente: el libro no debe corregirse a mano.</p>
             <ul>{verificacion.problemas.map((p, n) => <li key={n}><b>{p.articulo}</b>{p.folio !== null ? ` · folio ${p.folio}` : ''}: {p.problema}</li>)}</ul>

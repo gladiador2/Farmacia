@@ -7,15 +7,19 @@ import { ErrorApiPos, llamarApi, respondio } from '@/lib/api-cliente'
 import type { ModoReintegro } from '@/lib/caja/reintegro'
 import { NOMBRE_PAGO } from '@/lib/comprobantes/ticket'
 import type { AccionVenta, DevolucionResumen, DocumentoVenta, EstadoVenta, VentaDetalle, VentaResumen } from '@/lib/pos-types'
+import { impedimento, unaSola } from '@/lib/sucursales/alcance'
 import type { ListadoVentas } from '@/lib/ventas/consultas'
 import { useCaja } from './pos-caja-provider'
 import PosDevolucionDialog from './pos-devolucion-dialog'
+import { FiltroSucursal, useFiltroSucursal } from './pos-filtro-sucursal'
 import PosPaginas from './pos-paginas'
 import PosReintegro from './pos-reintegro'
 import { useSesion } from './pos-sesion-provider'
+import { AvisoSucursal } from './pos-sucursal'
 import PosTicketModal from './pos-ticket-modal'
 import { useBuscador } from './usar-buscador'
 import { useEscape } from './usar-escape'
+import deFiltro from './pos-filtro-sucursal.module.css'
 import styles from './pos-workspace.module.css'
 
 const ESTADOS: { valor: EstadoVenta | ''; texto: string }[] = [
@@ -91,7 +95,7 @@ function AnularDialog({ venta, onHecha, onCancelar }: { venta: VentaDetalle; onH
 }
 
 function DetalleVenta({ id, onCerrar, onCambio }: { id: number; onCerrar: () => void; onCambio: () => void }) {
-  const { tiene } = useSesion()
+  const { tiene, usuario, cambiarSucursal } = useSesion()
   const { conCaja } = useCaja()
   const [venta, setVenta] = useState<VentaDetalle | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -120,10 +124,13 @@ function DetalleVenta({ id, onCerrar, onCambio }: { id: number; onCerrar: () => 
     }
   }
 
+  // La de otra sucursal se mira y se reimprime; anularla, devolverla o reintentar, solo desde la suya.
+  const deOtra = venta && impedimento(usuario.alcance, venta.sucursal.id, 'Ya no podés ver esta venta')
+
   return <div className={styles.modalBackdrop} role="presentation">
     <section className={styles.kudeModal} role="dialog" aria-modal="true" aria-labelledby="venta-titulo" style={{ maxWidth: 980, width: '95vw', maxHeight: '92vh', overflow: 'auto' }}>
       <div className={styles.modalHeading}>
-        <div><span className={styles.eyebrow}>{venta ? `${fechaHora(venta.fecha)} · ${venta.usuario}` : 'CARGANDO'}</span><h2 id="venta-titulo">Venta N° {id}</h2></div>
+        <div><span className={styles.eyebrow}>{venta ? `${fechaHora(venta.fecha)} · ${venta.usuario}${unaSola(usuario.alcance) ? '' : ` · ${venta.sucursal.nombre}`}` : 'CARGANDO'}</span><h2 id="venta-titulo">Venta N° {id}</h2></div>
         <button onClick={onCerrar} aria-label="Cerrar"><X size={19}/></button>
       </div>
       {error && <p className={styles.logoError} role="alert">{error}</p>}
@@ -176,19 +183,22 @@ function DetalleVenta({ id, onCerrar, onCambio }: { id: number; onCerrar: () => 
               <td>{d.motivo}{d.error ? <small className={styles.logoError}>{d.error}</small> : null}</td>
               <td className={styles.numeric}>{money(d.total)}</td>
               <td><span className={d.estado === 'confirmada' ? styles.moduleTag : `${styles.moduleTag} ${d.estado === 'borrador' ? styles.contingency : styles.rejected}`}>{TEXTO_DEVOLUCION[d.estado]}</span>{d.documentoNcId ? <small>con nota de crédito</small> : null}</td>
-              <td>{d.estado === 'borrador' && tiene('devoluciones.crear') && <button type="button" className={styles.secondaryButton} disabled={reintentando !== null} onClick={() => void reintentar(d)}><RefreshCw size={14}/> {reintentando === d.id ? 'Reintentando…' : 'Reintentar'}</button>}</td>
+              <td>{d.estado === 'borrador' && tiene('devoluciones.crear') && !deOtra && <button type="button" className={styles.secondaryButton} disabled={reintentando !== null} onClick={() => void reintentar(d)}><RefreshCw size={14}/> {reintentando === d.id ? 'Reintentando…' : 'Reintentar'}</button>}</td>
             </tr>)}</tbody>
           </table></div>
         </>}
 
+        {deOtra && venta.estado === 'confirmada' && <AvisoSucursal texto={deOtra.message} onCambiar={deOtra.codigo === 'REQUIERE_SUCURSAL' ? cambiarSucursal : undefined}/>}
         <div className={styles.modalActions}>
           <BotonAccion accion={venta.acciones.reimprimir} permiso icono={<Printer size={15}/>} texto="Reimprimir ticket" onClick={() => setDialogo('ticket')}/>
           {venta.documentoId !== null && <BotonAccion accion={venta.acciones.kude} permiso icono={<FileText size={15}/>} texto="KuDE" onClick={() => window.open(`/api/ventas/${venta.id}/kude`, '_blank', 'noopener')}/>}
-          <BotonAccion accion={venta.acciones.devolver} permiso={tiene('devoluciones.crear')} icono={<RotateCcw size={15}/>} texto="Devolver" onClick={() => conCaja(() => setDialogo('devolver'))}/>
-          <BotonAccion accion={venta.acciones.anular} permiso={tiene('ventas.anular')} icono={<Ban size={15}/>} texto="Anular" onClick={() => conCaja(() => setDialogo('anular'))} principal/>
+          {!deOtra && <>
+            <BotonAccion accion={venta.acciones.devolver} permiso={tiene('devoluciones.crear')} icono={<RotateCcw size={15}/>} texto="Devolver" onClick={() => conCaja(() => setDialogo('devolver'))}/>
+            <BotonAccion accion={venta.acciones.anular} permiso={tiene('ventas.anular')} icono={<Ban size={15}/>} texto="Anular" onClick={() => conCaja(() => setDialogo('anular'))} principal/>
+          </>}
         </div>
-        {!venta.acciones.anular.permitido && venta.estado === 'confirmada' && <p className={styles.paymentNote}>Anular: {venta.acciones.anular.motivo}</p>}
-        {!venta.acciones.devolver.permitido && venta.estado === 'confirmada' && <p className={styles.paymentNote}>Devolver: {venta.acciones.devolver.motivo}</p>}
+        {!deOtra && !venta.acciones.anular.permitido && venta.estado === 'confirmada' && <p className={styles.paymentNote}>Anular: {venta.acciones.anular.motivo}</p>}
+        {!deOtra && !venta.acciones.devolver.permitido && venta.estado === 'confirmada' && <p className={styles.paymentNote}>Devolver: {venta.acciones.devolver.motivo}</p>}
       </>}
     </section>
     {venta && dialogo === 'ticket' && <PosTicketModal ruta={`/api/ventas/${venta.id}/ticket`} antetitulo="REIMPRESIÓN · COPIA FIEL" titulo={`Ticket de la venta N° ${venta.id}`} onCerrar={() => setDialogo(null)}/>}
@@ -219,10 +229,13 @@ export default function PosVentasHistorial() {
   const [error, setError] = useState<string | null>(null)
   const [abierta, setAbierta] = useState<number | null>(null)
   const [version, setVersion] = useState(0)
+  const filtro = useFiltroSucursal()
+  const { parametro } = filtro
 
   useEffect(() => {
     let vivo = true
     const p = new URLSearchParams({ pagina: String(pagina) })
+    if (parametro) p.set('sucursal', parametro)
     if (buscar) p.set('q', buscar)
     if (estado) p.set('estado', estado)
     if (desde) p.set('desde', desde)
@@ -233,7 +246,7 @@ export default function PosVentasHistorial() {
       .catch((e: unknown) => { if (vivo) setError(e instanceof ErrorApiPos ? e.message : 'No se pudo cargar el historial.') })
       .finally(() => { if (vivo) setCargando(false) })
     return () => { vivo = false }
-  }, [buscar, estado, desde, hasta, pagina, version])
+  }, [parametro, buscar, estado, desde, hasta, pagina, version])
 
   const ventas: VentaResumen[] = listado?.items ?? []
 
@@ -241,18 +254,20 @@ export default function PosVentasHistorial() {
     <div className={styles.sectionTitle}><div><span className={styles.eyebrow}>VENTAS Y COMPROBANTES</span><h1>Historial de ventas</h1><p>Cada venta con su factura electrónica, devoluciones y anulación.</p></div>
       <button className={styles.secondaryButton} onClick={() => setVersion((v) => v + 1)}><RefreshCw size={15}/> Actualizar</button></div>
     <div className={styles.tablePanel}>
-      <div className={styles.tableToolbar}>
+      <div className={`${styles.tableToolbar} ${filtro.hay ? deFiltro.barra : ''}`}>
         <div className={styles.searchBox}><Search size={16}/><input value={q} onChange={(e) => setQ(e.target.value)} placeholder="N° de venta o factura, RUC, cédula o cliente" aria-label="Buscar ventas"/></div>
         <div className={styles.filterPills} role="group" aria-label="Filtrar por estado">{ESTADOS.map((e) => <button key={e.valor} type="button" className={estado === e.valor ? styles.filterSelected : ''} onClick={() => { setEstado(e.valor); setPagina(1) }}>{e.texto}{estado === e.valor && listado ? <span>{listado.total}</span> : null}</button>)}</div>
+        <FiltroSucursal filtro={filtro} onCambio={() => { setPagina(1); setListado(null) }}/>
         <label className={styles.cardSelectLabel}><span>Desde</span><input type="date" value={desde} max={hasta || undefined} onChange={(e) => { setDesde(e.target.value); setPagina(1) }}/></label>
         <label className={styles.cardSelectLabel}><span>Hasta</span><input type="date" value={hasta} min={desde || undefined} onChange={(e) => { setHasta(e.target.value); setPagina(1) }}/></label>
       </div>
       {error && <p className={styles.logoError} role="alert">{error}</p>}
       <div className={styles.tableWrap}><table className={styles.dataTable}>
-        <thead><tr><th>VENTA</th><th>FECHA</th><th>CLIENTE</th><th>CAJERO</th><th className={styles.numeric}>TOTAL</th><th>FACTURA</th><th>ESTADO</th><th></th></tr></thead>
+        <thead><tr><th>VENTA</th>{filtro.varias && <th>SUCURSAL</th>}<th>FECHA</th><th>CLIENTE</th><th>CAJERO</th><th className={styles.numeric}>TOTAL</th><th>FACTURA</th><th>ESTADO</th><th></th></tr></thead>
         <tbody>
           {ventas.map((v) => <tr key={v.id}>
             <td><b>N° {v.id}</b><small>{contar(v.cantidadItems, 'producto')}</small></td>
+            {filtro.varias && <td className={deFiltro.sucursal}>{v.sucursal.nombre}</td>}
             <td>{fechaHora(v.fecha)}</td>
             <td>{v.cliente ?? <small>Sin nombre</small>}</td>
             <td>{v.usuario}</td>
@@ -261,7 +276,7 @@ export default function PosVentasHistorial() {
             <td><EstadoVentaChip estado={v.estado}/></td>
             <td><button className={styles.rowAction} onClick={() => setAbierta(v.id)} aria-label={`Ver la venta ${v.id}`} title="Ver detalle"><Eye size={16}/></button></td>
           </tr>)}
-          {!cargando && listado?.items.length === 0 && <tr><td colSpan={8} className={styles.noProducts}>No hay ventas con estos filtros.</td></tr>}
+          {!cargando && listado?.items.length === 0 && <tr><td colSpan={filtro.varias ? 9 : 8} className={styles.noProducts}>No hay ventas con estos filtros.</td></tr>}
         </tbody>
       </table></div>
       <PosPaginas listado={listado} uno="venta" pagina={pagina} cargando={cargando} onCambiar={setPagina}/>

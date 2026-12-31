@@ -2,7 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import type { Permiso } from '../auth/catalogo-permisos.ts'
 import { ErrorPos } from '../pos/errores.ts'
-import { alcanceSifen, armarAlcance, elegirSucursal, enCual, exigirActual, exigirVisible, idsVisibles, soloLaActual, sucursalDe, sucursalVista } from './alcance.ts'
+import { alcanceSifen, armarAlcance, elegirSucursal, enCual, exigirActual, exigirVisible, idsVisibles, motivoDeSoloVer, soloLaActual, sucursalDe, sucursalVista } from './alcance.ts'
 import type { AlcanceSucursales, FilaSucursal } from './alcance.ts'
 import { cookieDeSucursal, sucursalDeTexto } from './terminal.ts'
 
@@ -124,6 +124,20 @@ test('U-SUC-09: lo que queda escrito para que lo lea cualquiera de la sucursal n
     assert.equal(enCual(soloLaActual(dueno), 1), 'en otra sucursal')
     assert.equal(enCual(soloLaActual(dueno), 2), 'en «Norte»')
     assert.deepEqual([soloLaActual(dueno).todas, idsVisibles(soloLaActual(dueno)), idsVisibles(dueno)], [false, [2], [1, 2]], 'no cambia el alcance de quien lo hizo')
+})
+
+test('U-SUC-12: con lo que muestra una lista se opera solo si es de la actual y trabaja en ella; si no, dice por qué', () => {
+    const enCentro = en(enLasDos, cajero, 1)
+    assert.deepEqual([motivoDeSoloVer(enCentro, 1), motivoDeSoloVer(enCentro, 'todas')], [null, null], 'con «todas», en los renglones de la actual')
+    assert.equal(motivoDeSoloVer(enCentro, 2), 'Estás mirando «Norte»: para operar en ella cambiá de sucursal')
+    const auditor = en(soloNorte, permisos('sucursales.ver_todas'), 2)
+    assert.equal(motivoDeSoloVer(auditor, 1), 'No trabajás en «Centro»: solo podés ver sus datos', 'cambiar de sucursal no le serviría')
+    const mirando = en(soloNorte, permisos('sucursales.ver_todas'), 1)
+    for (const elegida of [1, 'todas'] as const) assert.equal(motivoDeSoloVer(mirando, elegida), 'No trabajás en «Centro»: solo podés ver sus datos')
+    const cerrada = [{ ...C, asignada: true }, { ...N, asignada: true, activa: false }]
+    assert.equal(motivoDeSoloVer(en(cerrada, cajero, 1), 2), '«Norte» está cerrada: solo podés ver sus datos')
+    assert.equal(motivoDeSoloVer(en([C], cajero, 1), 1), null)
+    assert.equal(motivoDeSoloVer(en(soloNorte, cajero, 1), 'todas'), 'Ya no podés ver esa sucursal: elegí otra', 'se la sacaron mientras miraba')
 })
 
 test('U-SUC-03: la sucursal de la terminal va en una cookie que el servidor puede leer', () => {

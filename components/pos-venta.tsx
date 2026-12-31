@@ -40,7 +40,7 @@ import PosModoVenta from './pos-modo-venta'
 import PosRecetaDialog from './pos-receta-dialog'
 import PosRevisar from './pos-revisar'
 import { useSesion } from './pos-sesion-provider'
-import { AvisoSoloVer, irASucursal } from './pos-sucursal'
+import { AvisoSucursal, irASucursal } from './pos-sucursal'
 import PosTicketPreview from './pos-ticket-preview'
 import { GrillaProductos, GrillaVenta } from './pos-venta-clasica'
 import { useEscape } from './usar-escape'
@@ -496,7 +496,7 @@ export default function PosVenta({ mode, onMode }: { mode: PosMode; onMode: (mod
   const fecha = new Intl.DateTimeFormat('es-PY', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'America/Asuncion' }).format(new Date()).toUpperCase()
 
   // Lo que se muestra igual en los dos modos.
-  const avisoCaja = (clase?: string) => (sucursal.propia ? <AvisoCaja className={clase}/> : <AvisoSoloVer className={clase} sucursal={sucursal} onCambiar={cambiarSucursal}/>)
+  const avisoCaja = (clase?: string) => (sucursal.propia ? <AvisoCaja className={clase}/> : <AvisoSucursal className={clase} texto={textoSoloMira(sucursal)} onCambiar={cambiarSucursal}/>)
   const elegirModo = <>{sucursal.propia && <CajaDeLaTerminal/>}<PosModoVenta modo={mode} onModo={onMode}/></>
   const conteo = cargando ? 'Buscando…' : encontrados > articulos.length ? `${articulos.length} de ${contar(encontrados, 'producto')} · escribí para encontrar los demás` : contar(encontrados, 'producto')
   const sinProductos = 'No se encontraron productos para esta búsqueda.'

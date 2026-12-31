@@ -155,3 +155,15 @@ export function exigirActual(a: AlcanceSucursales, sucursalId: number, noExiste:
     const e = impedimento(a, sucursalId, noExiste)
     if (e) throw e
 }
+
+/** Lo que muestra una lista: una sucursal, o todas las que ve quien mira. */
+export type SucursalElegida = number | 'todas'
+
+/** Por qué no se puede operar con lo que muestra una lista; null si se puede. Con «todas» se opera en los renglones de la actual. */
+export function motivoDeSoloVer(a: AlcanceSucursales, elegida: SucursalElegida): string | null {
+    const id = elegida === 'todas' ? a.actual : elegida
+    const s = a.sucursales.find((x) => x.id === id)
+    if (!s) return textoFaltaElegir(a)
+    if (!s.propia) return textoSoloMira(s)
+    return s.id === a.actual ? null : `Estás mirando «${s.nombre}»: para operar en ella cambiá de sucursal`
+}

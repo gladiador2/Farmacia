@@ -820,10 +820,10 @@ Depende de: M17.
 - Con más de una, Ajustes, identidad y comprobantes dicen que valen para todas.
 - Lo de otra sucursal se ve sin botones de acción y con el motivo.
 
-- [ ] Pruebas que fallan:
+- [x] Pruebas que fallan:
   - `E2E-SUC-06` el auditor filtra ventas, kardex, arqueos y bitácora por Norte y por todas; el cajero de Norte no tiene el filtro.
   - `E2E-SUC-07` a 390 px y 125 %, nada se sale de la pantalla (E2E-APA-03, con dos sucursales).
-- [ ] Implementar con las clases y los tokens que ya existen. Verificación estándar, `test:e2e` y `capturas`. Commit: «Filtrar las
+- [x] Implementar con las clases y los tokens que ya existen. Verificación estándar, `test:e2e` y `capturas`. Commit: «Filtrar las
   pantallas por sucursal».
 
 ### Etapa 8 — Abrir la segunda

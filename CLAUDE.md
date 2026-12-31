@@ -587,6 +587,10 @@ reglas, el modelo y las tareas (M01–M20) están en `PLAN_MULTISUCURSAL.md`; se
   recarga, así no queda a la vista nada de la anterior. Se fija al abrirla porque `router.refresh()` vuelve a leer la cookie, que puede ser
   la que eligió otra pestaña. Los dos clientes la mandan (`lib/sucursales/navegador.ts`); un `REQUIERE_SUCURSAL` abre el diálogo de
   `components/pos-sucursal.tsx`. Lo que se muestra solo con varias pregunta `unaSola(usuario.alcance)`.
+- **Las listas** (`components/pos-filtro-sucursal.tsx`): `useFiltroSucursal` empieza en la de la pantalla. `parametro` va en `?sucursal=`; en
+  `onCambio` se vacía lo que había, para que nada de una quede con el nombre de otra; la columna sale solo con «Todas». Lo que se opera
+  pregunta `filtro.motivo` (la lista) o `impedimento` (el renglón) y, donde irían los botones, va `AvisoSucursal`. Con una sola no
+  cambia ni el marcado.
 - **La venta sin cobrar** queda guardada con su sucursal. La de otra no se repone: se vuelve a ella o se descarta. Con un cobro en duda y
   algo en el carrito no se cambia de sucursal: en la otra se cobraría de nuevo.
 - **Aislamiento** (`lib/pos/pruebas/aislamiento.sucursales.test.ts`): Centro se llena por donde se llena de verdad, marcado, y alguien que

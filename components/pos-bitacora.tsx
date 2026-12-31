@@ -6,8 +6,10 @@ import { ErrorApiPos, llamarApi } from '@/lib/api-cliente'
 import { fechaHoraSegundos } from '@/lib/format'
 import type { EntradaBitacora, ListadoBitacora } from '@/lib/pos/bitacora'
 import { cambiosDeDetalle } from '@/lib/pos/bitacora-texto'
+import { FiltroSucursal, useFiltroSucursal } from './pos-filtro-sucursal'
 import PosPaginas from './pos-paginas'
 import propios from './pos-bitacora.module.css'
+import deFiltro from './pos-filtro-sucursal.module.css'
 import styles from './pos-workspace.module.css'
 
 function Detalle({ entrada }: { entrada: EntradaBitacora }) {
@@ -37,12 +39,17 @@ export default function PosBitacora() {
   const [pagina, setPagina] = useState(1)
   const [version, setVersion] = useState(0)
   const [listado, setListado] = useState<ListadoBitacora | null>(null)
+  // Van aparte del listado: al cambiar de sucursal se vacía, y los filtros elegidos quedan.
+  const [opciones, setOpciones] = useState<Pick<ListadoBitacora, 'acciones' | 'usuarios'>>({ acciones: [], usuarios: [] })
   const [cargando, setCargando] = useState(true)
   const [error, setError] = useState<string | null>(null)
+  const filtro = useFiltroSucursal()
+  const { parametro } = filtro
 
   useEffect(() => {
     let vivo = true
     const p = new URLSearchParams({ pagina: String(pagina) })
+    if (parametro) p.set('sucursal', parametro)
     if (accion) p.set('accion', accion)
     if (usuarioId) p.set('usuarioId', usuarioId)
     if (desde) p.set('desde', desde)
@@ -50,14 +57,14 @@ export default function PosBitacora() {
     if (fallidas) p.set('fallidas', '1')
     setCargando(true)
     llamarApi<ListadoBitacora>('GET', `/api/bitacora?${p.toString()}`)
-      .then((r) => { if (vivo) { setListado(r); setError(null) } })
+      .then((r) => { if (vivo) { setListado(r); setOpciones({ acciones: r.acciones, usuarios: r.usuarios }); setError(null) } })
       .catch((e: unknown) => { if (vivo) setError(e instanceof ErrorApiPos ? e.message : 'No se pudo cargar la bitácora.') })
       .finally(() => { if (vivo) setCargando(false) })
     return () => { vivo = false }
-  }, [accion, usuarioId, desde, hasta, fallidas, pagina, version])
+  }, [parametro, accion, usuarioId, desde, hasta, fallidas, pagina, version])
 
   // Grupos (venta, sesion, libro…) y acciones exactas, para el mismo selector.
-  const acciones = listado?.acciones ?? []
+  const { acciones } = opciones
   const grupos = [...new Set(acciones.map((a) => a.split('.')[0]))]
   const filtrar = (f: () => void) => { f(); setPagina(1) }
 
@@ -67,7 +74,8 @@ export default function PosBitacora() {
       <button className={styles.secondaryButton} onClick={() => setVersion((v) => v + 1)}><RefreshCw size={15}/> Actualizar</button>
     </div>
     <div className={styles.tablePanel}>
-      <div className={styles.tableToolbar}>
+      <div className={`${styles.tableToolbar} ${filtro.hay ? deFiltro.barra : ''}`}>
+        <FiltroSucursal filtro={filtro} onCambio={() => filtrar(() => setListado(null))}/>
         <label className={styles.cardSelectLabel}><span>Acción</span>
           <select value={accion} onChange={(e) => filtrar(() => setAccion(e.target.value))}>
             <option value="">Todas</option>
@@ -80,7 +88,7 @@ export default function PosBitacora() {
         <label className={styles.cardSelectLabel}><span>Usuario</span>
           <select value={usuarioId} onChange={(e) => filtrar(() => setUsuarioId(e.target.value))}>
             <option value="">Todos</option>
-            {(listado?.usuarios ?? []).map((u) => <option key={u.id} value={u.id}>{u.nombre}</option>)}
+            {opciones.usuarios.map((u) => <option key={u.id} value={u.id}>{u.nombre}</option>)}
           </select>
         </label>
         <label className={styles.cardSelectLabel}><span>Desde</span><input type="date" value={desde} max={hasta || undefined} onChange={(e) => filtrar(() => setDesde(e.target.value))}/></label>
@@ -88,11 +96,12 @@ export default function PosBitacora() {
         <label className={styles.switchLabel}><input type="checkbox" checked={fallidas} onChange={(e) => filtrar(() => setFallidas(e.target.checked))}/> Solo fallidas</label>
       </div>
       {error && <p className={styles.logoError} role="alert">{error}</p>}
-      <div className={styles.tableWrap}><table className={styles.dataTable}>
-        <thead><tr><th>FECHA</th><th>ACCIÓN</th><th>RESULTADO</th><th>USUARIO</th><th>SOBRE</th><th>DETALLE</th><th>IP</th></tr></thead>
+      <div className={styles.tableWrap}><table className={`${styles.dataTable} ${filtro.varias ? propios.conSucursal : ''}`}>
+        <thead><tr><th>FECHA</th>{filtro.varias && <th>SUCURSAL</th>}<th>ACCIÓN</th><th>RESULTADO</th><th>USUARIO</th><th>SOBRE</th><th>DETALLE</th><th>IP</th></tr></thead>
         <tbody>
           {(listado?.items ?? []).map((b) => <tr key={b.id}>
             <td>{fechaHoraSegundos(b.fecha)}<small>#{b.id}</small></td>
+            {filtro.varias && <td className={deFiltro.sucursal}>{b.sucursal?.nombre ?? 'Toda la empresa'}</td>}
             <td><b>{b.accion}</b></td>
             <td><span className={b.exito ? styles.moduleTag : `${styles.moduleTag} ${styles.rejected}`}>{b.exito ? 'Correcto' : 'Fallido'}</span></td>
             <td>{b.usuario ?? <small>sistema</small>}</td>
@@ -100,7 +109,7 @@ export default function PosBitacora() {
             <td><Detalle entrada={b}/></td>
             <td>{b.ip ?? ''}</td>
           </tr>)}
-          {!cargando && listado?.items.length === 0 && <tr><td colSpan={7} className={styles.noProducts}>No hay registros con estos filtros.</td></tr>}
+          {!cargando && listado?.items.length === 0 && <tr><td colSpan={filtro.varias ? 8 : 7} className={styles.noProducts}>No hay registros con estos filtros.</td></tr>}
         </tbody>
       </table></div>
       <PosPaginas listado={listado} uno="registro" pagina={pagina} cargando={cargando} onCambiar={setPagina}/>

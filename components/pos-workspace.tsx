@@ -147,7 +147,7 @@ function OperationsView({ section, onTotalAlertas }: { section: string; onTotalA
 }
 
 export default function PosWorkspace({ negocio, modoVenta, cajas, cajaElegida }: { negocio: Negocio; modoVenta: PosMode; cajas: CajaEstado[]; cajaElegida: number | null }) {
-  const { tiene } = useSesion()
+  const { tiene, sucursal } = useSesion()
   const [mode, setMode] = useState(modoVenta)
   /** La terminal lo recuerda: la del mostrador con lector y teclado es siempre la misma. */
   const cambiarModo = (m: PosMode) => {
@@ -176,8 +176,8 @@ export default function PosWorkspace({ negocio, modoVenta, cajas, cajaElegida }:
   // Al cambiar de sección se cuenta de nuevo: una venta o un ingreso pueden haber cambiado las alertas.
   useEffect(() => {
     if (!tiene('articulos.ver')) return
-    llamarApi<Alertas>('GET', '/api/farmacia/alertas').then((a) => setAlertCount(totalAlertas(a))).catch(() => {})
-  }, [tiene, section])
+    llamarApi<Alertas>('GET', '/api/farmacia/alertas').then((a) => setAlertCount(totalAlertas(a, sucursal.id))).catch(() => {})
+  }, [tiene, section, sucursal.id])
   useEffect(() => { const onKey = (event: KeyboardEvent) => { if (event.key === 'F2') { event.preventDefault(); flushSync(() => setSection('pos')); const buscador = document.querySelector<HTMLInputElement>('input[aria-label="Buscar producto"]'); buscador?.focus(); buscador?.select() } }; window.addEventListener('keydown', onKey); return () => window.removeEventListener('keydown', onKey) })
   return <main className={`${styles.appShell} ${section === 'pos' && mode === 'keyboard' ? styles.pantallaFija : ''}`}><CajaProvider inicial={cajas} elegidaInicial={cajaElegida}><TopBar alerts={alertCount} onOpenAlerts={() => setSection('alerts')} negocio={negocio} establecimiento={establecimiento} sifen={sifen}/><div className={styles.mainLayout}><Sidebar active={section} setActive={setSection} alerts={alertCount} negocio={negocio} sifen={sifen}/>{section === 'dashboard' ? <BillingDashboard onOpenDocuments={() => setSection('documents')}/> : section === 'pos' ? <PosVenta mode={mode} onMode={cambiarModo}/> : section === 'documents' ? <PosVentasHistorial/> : section === 'products' ? <ProductManager/> : section === 'ajustes' ? <PosAjustes/> : section === 'settings' ? <PosPersonalization negocio={negocio} onOpenSifen={tiene('facturacion_electronica.ver') ? () => setSection('sifen') : undefined}/> : <OperationsView section={section} onTotalAlertas={setAlertCount}/>}</div></CajaProvider></main>
 }

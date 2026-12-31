@@ -6,7 +6,9 @@ import { liquidar } from '@/lib/comprobantes/impuestos'
 import type { ConfigTicket } from '@/lib/comprobantes/plantillas'
 import type { EstadoComprobantes } from '@/lib/comprobantes/rutas'
 import { renglonesTicket, type DatosTicket } from '@/lib/comprobantes/ticket'
+import { unaSola } from '@/lib/sucursales/alcance'
 import PosLogo from './pos-logo'
+import { useSesion } from './pos-sesion-provider'
 import PosTicketPreview from './pos-ticket-preview'
 import estilos from './pos-comprobantes-config.module.css'
 import styles from './pos-workspace.module.css'
@@ -39,6 +41,7 @@ const renglonesTexto = (rs: string[]) => rs.join('\n')
 const deTexto = (s: string) => s.split('\n')
 
 export default function PosComprobantesConfig() {
+  const { usuario } = useSesion()
   const [estado, setEstado] = useState<EstadoComprobantes | null>(null)
   const [config, setConfig] = useState<ConfigTicket | null>(null)
   const [factura, setFactura] = useState(false)
@@ -70,7 +73,7 @@ export default function PosComprobantesConfig() {
   const set = <K extends keyof ConfigTicket>(k: K, v: ConfigTicket[K]) => setConfig({ ...config, [k]: v })
 
   return <div className={styles.contentView}>
-    <div className={styles.sectionTitle}><div><span className={styles.eyebrow}>COMPROBANTES</span><h1>Ticket y KuDE</h1><p>Plantilla versión {estado.plantilla.version}. Cada cambio guarda una versión nueva: las ventas anteriores se reimprimen como salieron.</p></div></div>
+    <div className={styles.sectionTitle}><div><span className={styles.eyebrow}>COMPROBANTES</span><h1>Ticket y KuDE</h1><p>Plantilla versión {estado.plantilla.version}. Cada cambio guarda una versión nueva: las ventas anteriores se reimprimen como salieron.{!unaSola(usuario.alcance) && ' Vale para todas las sucursales.'}</p></div></div>
     {aviso && <p className={styles.moduleNotice} role="status">{aviso}</p>}
     {error && <p className={styles.logoError} role="alert">{error}</p>}
     <div className={`${styles.formGrid} ${estilos.paneles}`} style={{ alignItems: 'start' }}>

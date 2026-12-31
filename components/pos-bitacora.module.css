@@ -18,6 +18,11 @@
   font-weight: 700;
 }
 
+/* Con una columna más, el detalle quedaba de tres letras por renglón. */
+.conSucursal .detalle {
+  min-width: 180px;
+}
+
 /* El detalle corto de las demás acciones va entero: un <small> de la tabla lo cortaría con «…». */
 .detalle {
   display: block;

@@ -5,6 +5,7 @@ import { LockKeyhole, LockOpen, RefreshCw } from 'lucide-react'
 import { ErrorApiPos, llamarApi } from '@/lib/api-cliente'
 import { fechaHora, money } from '@/lib/format'
 import type { ArqueoDetalle } from '@/lib/pos-types'
+import { textoSoloMira } from '@/lib/sucursales/alcance'
 import PosArqueoDetalle, { OperacionesCaja, PorConfirmar, TablaCuentas } from './pos-arqueo'
 import PosArqueosAnteriores from './pos-arqueos-anteriores'
 import PosCajaAbrir from './pos-caja-abrir'
@@ -14,14 +15,15 @@ import { useCaja } from './pos-caja-provider'
 import PosCajasAdmin from './pos-cajas-admin'
 import { ICONO_SENTIDO } from './pos-sentido'
 import { useSesion } from './pos-sesion-provider'
+import { AvisoSucursal } from './pos-sucursal'
 import propio from './pos-caja.module.css'
 import styles from './pos-workspace.module.css'
 
 /** La caja como está ahora. Quien solo la opera cuenta sin ver lo que tiene que haber: eso aparece después de cerrarla. */
 function CajaActual() {
-  const { tiene } = useSesion()
+  const { tiene, sucursal, cambiarSucursal } = useSesion()
   const { cajas, caja, recargar, elegir, abierta } = useCaja()
-  const opera = tiene('caja.operar')
+  const opera = tiene('caja.operar') && sucursal.propia
   const [mirada, setMirada] = useState<number | null>(null)
   const [arqueo, setArqueo] = useState<ArqueoDetalle | null>(null)
   const [version, setVersion] = useState(0)
@@ -64,6 +66,7 @@ function CajaActual() {
 
   if (!vista) return null
   return <>
+    {tiene('caja.operar') && !sucursal.propia && <AvisoSucursal className={propio.aviso} texto={textoSoloMira(sucursal)} onCambiar={cambiarSucursal}/>}
     {activas.length > 1 && <div className={`${styles.filterPills} ${propio.cajas}`} role="group" aria-label="Qué caja se ve">
       {activas.map((k) => <button key={k.id} type="button" className={k.id === vista.id ? styles.filterSelected : ''} aria-pressed={k.id === vista.id} onClick={() => { setMirada(k.id); setAviso(''); setError(null) }}>{k.nombre} · {k.arqueo ? 'abierta' : 'cerrada'}</button>)}
     </div>}
@@ -73,7 +76,7 @@ function CajaActual() {
     {!vista.arqueo ? <div className={`${styles.tablePanel} ${propio.cerrada}`}>
       <LockKeyhole size={26} aria-hidden="true"/>
       <b>{vista.nombre} está cerrada</b>
-      <span>Para cobrar, anular una venta o recibir una devolución hay que abrirla con su fondo inicial.</span>
+      {sucursal.propia && <span>Para cobrar, anular una venta o recibir una devolución hay que abrirla con su fondo inicial.</span>}
       {opera && <button type="button" className={styles.primarySmall} onClick={() => abrir('abrir')}><LockOpen size={15}/> Abrir caja</button>}
     </div> : <>
       <div className={`${styles.tablePanel} ${propio.estado}`}>

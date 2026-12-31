@@ -8,8 +8,13 @@ import { contar, fechaDe, fechaDia, money } from '@/lib/format'
 import { hoyParaguay } from '@/lib/pos/fechas'
 import { ErrorSifen, listarDocumentos, resumirDocumentos, urlKude } from '@/lib/sifen-api'
 import type { DocumentoResumen } from '@/lib/sifen-api'
+import type { AlcanceSucursales } from '@/lib/sucursales/alcance'
+import { FiltroSucursal, useFiltroSucursal } from './pos-filtro-sucursal'
+import type { FiltroDeSucursal } from './pos-filtro-sucursal'
 import PosGraficoFacturacion from './pos-grafico-facturacion'
+import { useSesion } from './pos-sesion-provider'
 import styles from './billing-dashboard.module.css'
+import deFiltro from './pos-filtro-sucursal.module.css'
 
 const RECIENTES = 10
 const ICONO_GRUPO = { approved: CheckCircle2, contingency: Clock3, rejected: FileWarning, annulled: XCircle }
@@ -20,14 +25,27 @@ interface Datos {
   recientes: DocumentoResumen[]
 }
 
-function InvoiceRow({ document }: { document: DocumentoResumen }) {
+/** El motor sabe de establecimientos y no de sucursales: cada una factura con el suyo. */
+function establecimientoDe(f: FiltroDeSucursal, a: AlcanceSucursales): string | undefined {
+  if (f.parametro === null) return undefined
+  return f.varias ? 'todos' : a.sucursales.find((s) => s.id === f.elegida)?.establecimiento ?? 'ninguno'
+}
+
+/** De qué sucursal es un comprobante, por el establecimiento de su número (001-001-0000123). */
+function sucursalDelNumero(numero: string, a: AlcanceSucursales): string {
+  const codigo = numero.slice(0, 3)
+  return a.sucursales.find((s) => s.establecimiento === codigo)?.nombre ?? `Establecimiento ${codigo}`
+}
+
+function InvoiceRow({ document, sucursal }: { document: DocumentoResumen; sucursal: string | null }) {
   const grupo = grupoDe(document.estado)
   const Icon = ICONO_GRUPO[grupo]
   const receptor = document.receptorTipo === 'innominado' ? 'Sin nombre' : document.receptorDocumento ?? ''
-  return <tr><td><b>{document.tipoDocumento === 1 ? '' : `${document.tipoDocumentoNombre} · `}{document.numero}</b><small>CDC {document.cdc}</small></td><td>{document.receptorNombre}<small>{receptor}</small></td><td>{fechaDe(document.fechaEmision)}</td><td className={styles.numeric}>Gs. {money(document.total)}</td><td><span className={`${styles.stateBadge} ${styles[grupo]}`}><Icon size={13}/>{document.estadoEtiqueta}</span></td><td><a href={urlKude(document.id, 'Ticket')} target="_blank" rel="noreferrer" aria-label={`KuDE de ${document.numero}`}><FileCheck2 size={15}/></a></td></tr>
+  return <tr><td><b>{document.tipoDocumento === 1 ? '' : `${document.tipoDocumentoNombre} · `}{document.numero}</b><small>CDC {document.cdc}</small></td>{sucursal !== null && <td className={deFiltro.sucursal}>{sucursal}</td>}<td>{document.receptorNombre}<small>{receptor}</small></td><td>{fechaDe(document.fechaEmision)}</td><td className={styles.numeric}>Gs. {money(document.total)}</td><td><span className={`${styles.stateBadge} ${styles[grupo]}`}><Icon size={13}/>{document.estadoEtiqueta}</span></td><td><a href={urlKude(document.id, 'Ticket')} target="_blank" rel="noreferrer" aria-label={`KuDE de ${document.numero}`}><FileCheck2 size={15}/></a></td></tr>
 }
 
-function Resumen({ rango, resumen, recientes, onOpenDocuments }: Datos & { onOpenDocuments: () => void }) {
+function Resumen({ rango, resumen, recientes, varias, onOpenDocuments }: Datos & { varias: boolean; onOpenDocuments: () => void }) {
+  const { usuario: { alcance } } = useSesion()
   const { emitidos, porGrupo } = resumen
   const statusItems = [
     { label: 'Aprobados', count: porGrupo.approved, kind: 'approved' },
@@ -69,7 +87,7 @@ function Resumen({ rango, resumen, recientes, onOpenDocuments }: Datos & { onOpe
       <section className={styles.documentsPanel} aria-labelledby="recent-documents-title">
         <div className={styles.panelHeader}><div><span className={styles.kicker}>ACTIVIDAD</span><h2 id="recent-documents-title">Comprobantes recientes</h2></div><button type="button" onClick={onOpenDocuments}>Ver ventas</button></div>
         <p className={styles.demoDisclaimer}>Facturas y notas de crédito del motor SIFEN; la venta de cada una está en «Ventas».</p>
-        <div className={styles.tableWrap}><table><thead><tr><th>COMPROBANTE</th><th>CLIENTE</th><th>FECHA</th><th>TOTAL</th><th>ESTADO</th><th>KUDE</th></tr></thead><tbody>{recientes.map(item => <InvoiceRow key={item.id} document={item}/>)}</tbody></table></div>
+        <div className={styles.tableWrap}><table><thead><tr><th>COMPROBANTE</th>{varias && <th>SUCURSAL</th>}<th>CLIENTE</th><th>FECHA</th><th>TOTAL</th><th>ESTADO</th><th>KUDE</th></tr></thead><tbody>{recientes.map(item => <InvoiceRow key={item.id} document={item} sucursal={varias ? sucursalDelNumero(item.numero, alcance) : null}/>)}</tbody></table></div>
       </section>
 
       <section className={styles.guidePanel} aria-labelledby="sifen-guide-title">
@@ -92,13 +110,16 @@ export default function BillingDashboard({ onOpenDocuments }: { onOpenDocuments:
   const [datos, setDatos] = useState<Datos | null>(null)
   const [cargando, setCargando] = useState(true)
   const [error, setError] = useState<string | null>(null)
+  const { usuario: { alcance } } = useSesion()
+  const filtro = useFiltroSucursal()
+  const establecimiento = establecimientoDe(filtro, alcance)
 
   useEffect(() => {
     let vivo = true
     const rango = rangoDe(periodo, hoyParaguay())
     setCargando(true)
     setError(null)
-    Promise.all([resumirDocumentos(rango), listarDocumentos({ porPagina: RECIENTES })])
+    Promise.all([resumirDocumentos({ ...rango, establecimiento }), listarDocumentos({ porPagina: RECIENTES, establecimiento })])
       .then(([renglones, { items }]) => { if (vivo) setDatos({ rango, resumen: resumirFacturacion(renglones, rango), recientes: items }) })
       .catch((e: unknown) => {
         if (!vivo) return
@@ -107,20 +128,21 @@ export default function BillingDashboard({ onOpenDocuments }: { onOpenDocuments:
       })
       .finally(() => { if (vivo) setCargando(false) })
     return () => { vivo = false }
-  }, [periodo])
+  }, [periodo, establecimiento])
 
+  const dePeriodo = <label>Período <select value={periodo} onChange={(e) => setPeriodo(e.target.value as Periodo)} aria-describedby="facturacion-fechas">{PERIODOS.map((p) => <option key={p.valor} value={p.valor}>{p.texto}</option>)}</select></label>
   const fechas = datos && (datos.rango.desde === datos.rango.hasta ? [datos.rango.desde] : [datos.rango.desde, datos.rango.hasta])
   return <div className={styles.dashboard}>
     <header className={styles.pageHeader}>
       <div><span className={styles.kicker}>FACTURACIÓN ELECTRÓNICA · SIFEN</span><h1>Resumen de facturación</h1><p>Estado de tus comprobantes electrónicos y actividad reciente.</p></div>
-      <div className={styles.periodo}>
-        <label>Período <select value={periodo} onChange={(e) => setPeriodo(e.target.value as Periodo)} aria-describedby="facturacion-fechas">{PERIODOS.map((p) => <option key={p.valor} value={p.valor}>{p.texto}</option>)}</select></label>
+      <div className={`${styles.periodo} ${filtro.hay ? styles.conSucursal : ''}`}>
+        {filtro.hay ? <div><FiltroSucursal filtro={filtro} onCambio={() => setDatos(null)} className=""/>{dePeriodo}</div> : dePeriodo}
         <small id="facturacion-fechas">{fechas?.map(fechaDia).join(' al ')}</small>
       </div>
     </header>
     {error && <p role="alert">{error}</p>}
     {!datos && cargando && <p role="status">Cargando comprobantes…</p>}
     {/* Al cambiar de período, lo anterior queda atenuado hasta que llega lo nuevo. */}
-    {datos && <div className={cargando ? styles.anterior : undefined} aria-busy={cargando}><Resumen {...datos} onOpenDocuments={onOpenDocuments}/></div>}
+    {datos && <div className={cargando ? styles.anterior : undefined} aria-busy={cargando}><Resumen {...datos} varias={filtro.varias} onOpenDocuments={onOpenDocuments}/></div>}
   </div>
 }

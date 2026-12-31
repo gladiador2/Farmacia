@@ -1,0 +1,54 @@
+/* El filtro «Sucursal» de las listas, la columna que dice de cuál es cada renglón y el aviso de que lo que muestran solo se mira. */
+
+/* El campo tiene el ancho del nombre más largo: con uno muy largo no le deja lugar a lo demás. Abierto, se leen enteros. */
+.filtro select {
+  max-width: min(100%, 190px);
+  text-overflow: ellipsis;
+}
+
+/* Con un filtro más, la barra puede no alcanzar: baja de renglón en lugar de apretar lo que ya tiene. */
+div.barra {
+  flex-wrap: wrap;
+  height: auto;
+  min-height: 62px;
+  padding-block: 10px;
+}
+
+/* Primero cede el buscador. */
+@media (min-width: 651px) {
+  .barra > div:first-child {
+    flex: 1 1 220px;
+    max-width: 360px;
+  }
+}
+
+/* En las tablas nada baja de renglón. Un nombre de sucursal sí, antes que esconder la última columna. */
+td.sucursal {
+  min-width: 96px;
+  white-space: normal;
+}
+
+.aviso {
+  margin-bottom: 14px;
+}
+
+/* En un título, al lado de lo que ya tenía; si no entran, bajan. */
+div.titulo {
+  flex-wrap: wrap;
+}
+
+.titulo > div:first-child {
+  flex: 1 1 260px;
+}
+
+.grupo {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 10px 14px;
+  max-width: 100%;
+}
+
+.grupo label {
+  max-width: 100%;
+}

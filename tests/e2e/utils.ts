@@ -90,9 +90,10 @@ export async function vencerSesion(u: UsuarioE2E): Promise<void> {
     expect(cambiadas).toHaveLength(1)
 }
 
-/** Cliente de la API con su propia cookie (null: sin sesión). Cerrarlo con dispose() al terminar. */
-export async function apiComo(clave: ClaveE2E | null): Promise<APIRequestContext> {
-    const ctx = await request.newContext({ baseURL: urlBase(), extraHTTPHeaders: { 'x-forwarded-for': ipDePrueba(test.info(), '-api') } })
+/** Cliente de la API con su propia cookie (null: sin sesión), parado en esa sucursal si se dice. Cerrarlo con dispose() al terminar. */
+export async function apiComo(clave: ClaveE2E | null, sucursalId?: number): Promise<APIRequestContext> {
+    const sucursal: Record<string, string> = sucursalId === undefined ? {} : { 'x-sucursal': String(sucursalId) }
+    const ctx = await request.newContext({ baseURL: urlBase(), extraHTTPHeaders: { 'x-forwarded-for': ipDePrueba(test.info(), '-api'), ...sucursal } })
     if (clave) {
         const u = usuario(clave)
         const r = await ctx.post('/api/auth/login', { data: { usuario: u.usuario, clave: u.clave } })

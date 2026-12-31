@@ -8,8 +8,10 @@ import type { Listado } from '@/lib/catalogo/articulos'
 import { NOMBRE_PAGO } from '@/lib/comprobantes/ticket'
 import { contar, fechaHora, money } from '@/lib/format'
 import type { ArqueoDetalle, CuentaMedio, CuentasArqueo, ImporteMedio, OperacionCaja, TipoMovimientoCaja } from '@/lib/pos-types'
+import { unaSola } from '@/lib/sucursales/alcance'
 import PosPaginas from './pos-paginas'
 import { claseSentido, ConSentido, TituloSentido } from './pos-sentido'
+import { useSesion } from './pos-sesion-provider'
 import PosTicketModal from './pos-ticket-modal'
 import { useEscape } from './usar-escape'
 import propio from './pos-caja.module.css'
@@ -121,6 +123,7 @@ function ImprimirArqueo({ arqueo, onCerrar }: { arqueo: ArqueoDetalle; onCerrar:
 
 /** Un arqueo cerrado: cómo salió, sus cuentas, cada operación y el papel para firmar. */
 export default function PosArqueoDetalle({ id, inicial = null, onCerrar }: { id: number; inicial?: ArqueoDetalle | null; onCerrar: () => void }) {
+  const { usuario } = useSesion()
   const [arqueo, setArqueo] = useState(inicial)
   const [error, setError] = useState<string | null>(null)
   const [imprimiendo, setImprimiendo] = useState(false)
@@ -136,7 +139,7 @@ export default function PosArqueoDetalle({ id, inicial = null, onCerrar }: { id:
 
   return <div className={styles.modalBackdrop} role="presentation">
     <section className={`${styles.kudeModal} ${propio.ancho}`} role="dialog" aria-modal="true" aria-labelledby="arqueo-titulo">
-      <div className={styles.modalHeading}><div><span className={styles.eyebrow}>{arqueo ? arqueo.caja.toLocaleUpperCase('es') : 'CARGANDO'}</span><h2 id="arqueo-titulo">Arqueo N° {id}</h2></div><button type="button" onClick={onCerrar} aria-label="Cerrar"><X size={19}/></button></div>
+      <div className={styles.modalHeading}><div><span className={styles.eyebrow}>{arqueo ? (unaSola(usuario.alcance) ? arqueo.caja : `${arqueo.caja} · ${arqueo.sucursal.nombre}`).toLocaleUpperCase('es') : 'CARGANDO'}</span><h2 id="arqueo-titulo">Arqueo N° {id}</h2></div><button type="button" onClick={onCerrar} aria-label="Cerrar"><X size={19}/></button></div>
       {error && <p className={styles.logoError} role="alert">{error}</p>}
       {arqueo?.cuentas && <>
         <div className={propio.resumen}>
