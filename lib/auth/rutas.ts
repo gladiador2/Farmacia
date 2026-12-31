@@ -117,6 +117,6 @@ export const editarRolRuta = conPermiso<ConId>('usuarios.administrar', async (re
 
 /** POST /api/autorizaciones { usuario, clave, permiso, contexto } → { id, expiraEn, autorizadoPor } */
 export const crearAutorizacionRuta = conPermiso('sesion', async (req, _ctx, s) => {
-    const r = await crearAutorizacion(await cuerpo(req), usuarioDe(s), { ip: ipDe(req) })
+    const r = await crearAutorizacion(await cuerpo(req), actorDe(s), { ip: ipDe(req) })
     return Response.json(ok(r), { status: 201 })
 })

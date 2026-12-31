@@ -3,6 +3,8 @@
 import type { PoolClient } from 'pg'
 import { consultar } from '../pos/db.ts'
 import { bloquearClave } from '../pos/idempotencia.ts'
+import { enCual, idsVisibles } from '../sucursales/alcance.ts'
+import type { AlcanceSucursales } from '../sucursales/alcance.ts'
 import type { RecetaEntrada } from './recetas.ts'
 
 export interface RecetaUsada {
@@ -10,7 +12,7 @@ export interface RecetaUsada {
     receta: string
     /** Las ventas anteriores (las últimas 5), la más nueva primero. */
     ventas: number[]
-    /** Las mismas ventas en texto: cuándo y qué se llevó. */
+    /** Las mismas ventas en texto: cuándo y qué se llevó. De una sucursal que no ve quien vende, solo cuándo. */
     usos: string[]
 }
 
@@ -20,13 +22,13 @@ export type AvisoReceta = Pick<RecetaUsada, 'receta' | 'usos'>
 /**
  * Las ventas en las que ya se entregó algo con esta receta, o null. Es la misma si coincide el número y además la
  * matrícula del prescriptor o el documento del paciente; sin número («S/N»), también tiene que coincidir la fecha.
- * No cuentan las ventas anuladas ni lo que se devolvió entero.
+ * No cuentan las ventas anuladas ni lo que se devolvió entero. Se busca en todas las sucursales: la receta es una sola.
  */
-export async function recetaUsada(c: PoolClient, r: RecetaEntrada): Promise<RecetaUsada | null> {
+export async function recetaUsada(c: PoolClient, r: RecetaEntrada, alcance: AlcanceSucursales): Promise<RecetaUsada | null> {
     // De a una venta por vez hasta que termine: si dos cajas usan la misma receta, la segunda ve a la primera.
     await bloquearClave(c, 'receta-controlado')
-    const ventas = await consultar<{ id: number; fecha: string; items: string }>(
-        `SELECT v.id, to_char(v.fecha AT TIME ZONE 'America/Asuncion', 'DD/MM/YYYY') AS fecha,
+    const ventas = await consultar<{ id: number; sucursal_id: number; fecha: string; items: string }>(
+        `SELECT v.id, v.sucursal_id, to_char(v.fecha AT TIME ZONE 'America/Asuncion', 'DD/MM/YYYY') AS fecha,
                 string_agg(vi.cantidad || '× ' || vi.descripcion || ' (' || vi.presentacion_nombre || ')', ', ' ORDER BY vi.linea) AS items
          FROM pos.recetas r
          JOIN pos.venta_items vi ON vi.receta_id = r.id
@@ -43,7 +45,13 @@ export async function recetaUsada(c: PoolClient, r: RecetaEntrada): Promise<Rece
         c
     )
     if (ventas.length === 0) return null
-    return { receta: r.numero, ventas: ventas.map((v) => v.id), usos: ventas.map((v) => `Venta N° ${v.id} del ${v.fecha}: ${v.items}`) }
+    const visibles = idsVisibles(alcance)
+    const usos = ventas.map((v) => {
+        if (!visibles.includes(v.sucursal_id)) return `En otra sucursal, el ${v.fecha}`
+        const donde = v.sucursal_id === alcance.actual ? '' : ` ${enCual(alcance, v.sucursal_id)}`
+        return `Venta N° ${v.id}${donde} del ${v.fecha}: ${v.items}`
+    })
+    return { receta: r.numero, ventas: ventas.map((v) => v.id), usos }
 }
 
 /** `La receta N° 55 ya se usó. Venta N° 12 del 29/12/2026: 1× Clonazepam 2 mg (Caja x 30).` */

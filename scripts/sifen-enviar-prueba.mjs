@@ -80,35 +80,37 @@ async function main() {
         console.log(`  · emisor   : ${emisor.ruc ?? '(sin RUC)'} ${emisor.razonSocial ?? ''}`.trimEnd());
         console.log(`  · envío    : ${envioReal ? 'REAL al ambiente de pruebas de SET' : 'al simulador (SIFEN_SIMULADO=true)'}`);
 
+        // Un usuario con ventas.crear que trabaje en alguna sucursal (prefiere demo_regente): se vende en esa.
+        const usuarios = await consultar("SELECT id, usuario FROM sifen.usuarios WHERE activo ORDER BY (usuario = 'demo_regente') DESC, id");
+        let sesion = null;
+        let quien = null;
+        for (const u of usuarios) {
+            const actor = await actorDeProceso(u.id);
+            const donde = actor.alcance.sucursales.find((s) => s.id === actor.alcance.actual);
+            if (actor.permisos.has('ventas.crear') && donde?.propia) {
+                sesion = actor;
+                quien = `${u.usuario}, en «${donde.nombre}»`;
+                break;
+            }
+        }
+        if (!sesion) throw new Error('No hay un usuario activo con permiso ventas.crear.');
+        console.log(`\nUsuario: ${quien}`);
+
         // Artículo vendible por FEFO: no controlado, presentación base, lote disponible no vencido más próximo a vencer.
         const [item] = await consultar(
             `SELECT DISTINCT ON (a.id) a.id AS articulo_id, a.nombre_comercial AS nombre, p.id AS presentacion_id, p.precio,
                     l.id AS lote_id, l.numero AS lote_numero, to_char(l.vencimiento, 'YYYY-MM-DD') AS vencimiento, l.saldo
              FROM pos.articulos a
              JOIN pos.presentaciones p ON p.articulo_id = a.id AND p.es_base AND p.vendible AND p.activo
-             JOIN pos.lotes l ON l.articulo_id = a.id AND l.saldo >= 1 AND l.estado = 'disponible'
+             JOIN pos.lotes l ON l.articulo_id = a.id AND l.sucursal_id = $1 AND l.saldo >= 1 AND l.estado = 'disponible'
                  AND (l.vencimiento IS NULL OR l.vencimiento >= current_date)
              WHERE a.es_controlado = false AND a.activo
              ORDER BY a.id, l.vencimiento ASC NULLS LAST, l.id
              LIMIT 1`,
+            [sesion.alcance.actual],
         );
         if (!item) throw new Error('No hay un artículo no controlado con stock disponible. Cargá datos de prueba (corepack pnpm pos:datos-prueba).');
-        console.log(`\nArtículo: ${item.nombre} · presentación ${item.presentacion_id} · lote ${item.lote_numero} (FEFO, vence ${item.vencimiento ?? 's/f'}, saldo ${item.saldo}) · Gs. ${item.precio}`);
-
-        // Un usuario con ventas.crear (prefiere demo_regente).
-        const usuarios = await consultar("SELECT id, usuario FROM sifen.usuarios WHERE activo ORDER BY (usuario = 'demo_regente') DESC, id");
-        let sesion = null;
-        let quien = null;
-        for (const u of usuarios) {
-            const actor = await actorDeProceso(u.id);
-            if (actor.permisos.has('ventas.crear')) {
-                sesion = actor;
-                quien = u.usuario;
-                break;
-            }
-        }
-        if (!sesion) throw new Error('No hay un usuario activo con permiso ventas.crear.');
-        console.log(`Usuario: ${quien}`);
+        console.log(`Artículo: ${item.nombre} · presentación ${item.presentacion_id} · lote ${item.lote_numero} (FEFO, vence ${item.vencimiento ?? 's/f'}, saldo ${item.saldo}) · Gs. ${item.precio}`);
 
         // Arrancar el motor (verifica parches, enciende la cola de envío y la consulta de lotes).
         const { arrancarSifen } = await importar('lib/sifen/arranque.ts');

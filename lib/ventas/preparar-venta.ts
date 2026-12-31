@@ -16,6 +16,7 @@ import { ErrorPos } from '../pos/errores.ts'
 import { hoyParaguay } from '../pos/fechas.ts'
 import type { CondicionVenta } from '../pos-types.ts'
 import { redondeoActivo } from '../sifen/pos-puente.ts'
+import { sucursalDe } from '../sucursales/alcance.ts'
 import type { ActorPos } from '../sucursales/alcance.ts'
 import type { PagoPedido, PedidoVenta, RecetaPedido } from './esquemas.ts'
 import { redondeoDe } from './redondeo.ts'
@@ -168,13 +169,13 @@ export async function prepararVenta(c: PoolClient, pedido: PedidoVenta, sesion: 
     const articuloIds = [...new Set(presentaciones.map((p) => p.articulo_id))].sort((a, b) => a - b)
     await c.query('SELECT id FROM pos.articulos WHERE id = ANY($1::int[]) ORDER BY id FOR UPDATE', [articuloIds])
 
-    // 6. Lotes de esos artículos (con saldo, o los elegidos), bloqueados por id. Se leen después de bloquear.
+    // 6. Lotes de esos artículos en la sucursal (con saldo, o los elegidos), bloqueados por id. Se leen después de bloquear.
     const elegidos = [...new Set(pedido.items.map((i) => i.loteId))]
     const lotes = await consultar<FilaLote>(
         `SELECT id, articulo_id, numero, to_char(vencimiento, 'YYYY-MM-DD') AS vencimiento, saldo, estado, recibido_en, es_generico
-         FROM pos.lotes WHERE articulo_id = ANY($1::int[]) AND (saldo > 0 OR id = ANY($2::int[]))
+         FROM pos.lotes WHERE articulo_id = ANY($1::int[]) AND (saldo > 0 OR id = ANY($2::int[])) AND sucursal_id = $3
          ORDER BY id FOR UPDATE`,
-        [articuloIds, elegidos],
+        [articuloIds, elegidos, sucursalDe(sesion.alcance)],
         c
     )
     const porLote = new Map(lotes.map((l) => [l.id, l]))
@@ -187,10 +188,10 @@ export async function prepararVenta(c: PoolClient, pedido: PedidoVenta, sesion: 
         fefoDe.get(l.articulo_id)?.push({ id: l.id, numero: l.numero, vencimiento: l.vencimiento, saldo: l.saldo, estado: l.estado, recibidoEn: l.recibido_en.toISOString() })
     }
 
-    const autorizaciones = await cargarAutorizaciones(c, pedido.autorizaciones ?? [], sesion.usuarioId)
+    const autorizaciones = await cargarAutorizaciones(c, pedido.autorizaciones ?? [], sesion)
     const usadas = new Set<string>()
 
-    // 7. Lote de cada línea: del artículo, vendible y con saldo (sumando todas las líneas de ese lote).
+    // 7. Lote de cada línea: del artículo y de la sucursal, vendible y con saldo (sumando todas las líneas de ese lote).
     const reservado = new Map<number, number>()
     for (const [i, item] of pedido.items.entries()) {
         const p = porPresentacion.get(item.presentacionId) as FilaPresentacion
@@ -316,7 +317,7 @@ export async function prepararVenta(c: PoolClient, pedido: PedidoVenta, sesion: 
     const controladas = lineas.filter((l) => REGLAS_RECETA[l.condicionVenta].permisoDispensa)
     const repetidas = new Map<string, RecetaUsada>()
     for (const ref of new Set(controladas.map((l) => l.recetaRef as string))) {
-        const r = await recetaUsada(c, aRecetaEntrada(recetasPorRef.get(ref) as RecetaPedido))
+        const r = await recetaUsada(c, aRecetaEntrada(recetasPorRef.get(ref) as RecetaPedido), sesion.alcance)
         if (r) repetidas.set(ref, r)
     }
     const avisos: AvisoReceta[] = [...repetidas.values()].map((r) => ({ receta: r.receta, usos: r.usos }))

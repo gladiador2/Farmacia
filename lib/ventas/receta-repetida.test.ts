@@ -70,7 +70,7 @@ async function vender(quien: UsuarioDePrueba, p: Producto, r: RecetaPedido, extr
 
 /** El regente firma en el mostrador para el cajero. */
 async function firma(contexto: ContextoAutorizacion): Promise<string> {
-    const a = await crearAutorizacion({ usuario: regente.usuario, clave: regente.clave, permiso: PERMISO, contexto }, cajero.id, { ip: `rec-${++ip}` })
+    const a = await crearAutorizacion({ usuario: regente.usuario, clave: regente.clave, permiso: PERMISO, contexto }, cajero.actor, { ip: `rec-${++ip}` })
     return a.id
 }
 

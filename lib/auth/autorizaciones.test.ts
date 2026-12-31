@@ -15,7 +15,7 @@ test('I-AUT-01: el regente autoriza al cajero; nadie se autoriza a sí mismo; si
     const auxiliar = await crearUsuarioConRol('auxiliar')
     const contexto = { articuloIds: [1, 2] }
 
-    const a = await crearAutorizacion({ usuario: regente.usuario, clave: regente.clave, permiso: 'farmacia.controlados.dispensar', contexto }, cajero.id, ctx())
+    const a = await crearAutorizacion({ usuario: regente.usuario, clave: regente.clave, permiso: 'farmacia.controlados.dispensar', contexto }, cajero.actor, ctx())
     assert.match(a.id, /^[0-9a-f-]{36}$/)
     assert.equal(a.autorizadoPor, `Usuario ${regente.usuario}`)
     assert.ok(new Date(a.expiraEn).getTime() > Date.now())
@@ -25,22 +25,22 @@ test('I-AUT-01: el regente autoriza al cajero; nadie se autoriza a sí mismo; si
     assert.equal(bit.length, 1)
 
     await assert.rejects(
-        crearAutorizacion({ usuario: regente.usuario, clave: regente.clave, permiso: 'ventas.cambiar_lote', contexto: { lotes: [{ articuloId: 1, loteId: 1 }] } }, regente.id, ctx()),
+        crearAutorizacion({ usuario: regente.usuario, clave: regente.clave, permiso: 'ventas.cambiar_lote', contexto: { lotes: [{ articuloId: 1, loteId: 1 }] } }, regente.actor, ctx()),
         esCodigo('AUTORIZACION_INVALIDA')
     )
     await assert.rejects(
-        crearAutorizacion({ usuario: auxiliar.usuario, clave: auxiliar.clave, permiso: 'farmacia.controlados.dispensar', contexto }, cajero.id, ctx()),
+        crearAutorizacion({ usuario: auxiliar.usuario, clave: auxiliar.clave, permiso: 'farmacia.controlados.dispensar', contexto }, cajero.actor, ctx()),
         esCodigo('SIN_PERMISO')
     )
     await assert.rejects(
-        crearAutorizacion({ usuario: regente.usuario, clave: 'clave-equivocada', permiso: 'farmacia.controlados.dispensar', contexto }, cajero.id, ctx()),
+        crearAutorizacion({ usuario: regente.usuario, clave: 'clave-equivocada', permiso: 'farmacia.controlados.dispensar', contexto }, cajero.actor, ctx()),
         esCodigo('CREDENCIALES_INVALIDAS')
     )
     const [u] = await consultar<{ intentos_fallidos: number }>('SELECT intentos_fallidos FROM sifen.usuarios WHERE id = $1', [regente.id])
     assert.equal(u.intentos_fallidos, 1)
-    await assert.rejects(crearAutorizacion({ usuario: regente.usuario, clave: regente.clave, permiso: 'ventas.crear', contexto }, cajero.id, ctx()), esCodigo('VALIDACION'))
+    await assert.rejects(crearAutorizacion({ usuario: regente.usuario, clave: regente.clave, permiso: 'ventas.crear', contexto }, cajero.actor, ctx()), esCodigo('VALIDACION'))
     await assert.rejects(
-        crearAutorizacion({ usuario: regente.usuario, clave: regente.clave, permiso: 'farmacia.controlados.dispensar', contexto: { articuloIds: [] } }, cajero.id, ctx()),
+        crearAutorizacion({ usuario: regente.usuario, clave: regente.clave, permiso: 'farmacia.controlados.dispensar', contexto: { articuloIds: [] } }, cajero.actor, ctx()),
         esCodigo('VALIDACION')
     )
 })
@@ -51,13 +51,13 @@ test('I-AUT-02 (base): contexto, uso único, vencida y de otro solicitante', asy
     const regente = await crearUsuarioConRol('regente')
     const lotes = await crearAutorizacion(
         { usuario: regente.usuario, clave: regente.clave, permiso: 'ventas.cambiar_lote', contexto: { lotes: [{ articuloId: 10, loteId: 100 }] } },
-        cajero.id,
+        cajero.actor,
         ctx()
     )
-    const dispensa = await crearAutorizacion({ usuario: regente.usuario, clave: regente.clave, permiso: 'farmacia.controlados.dispensar', contexto: { articuloIds: [10] } }, cajero.id, ctx())
+    const dispensa = await crearAutorizacion({ usuario: regente.usuario, clave: regente.clave, permiso: 'farmacia.controlados.dispensar', contexto: { articuloIds: [10] } }, cajero.actor, ctx())
 
     await enTransaccion(async (c) => {
-        const lista = await cargarAutorizaciones(c, [lotes.id, dispensa.id, 'no-es-uuid'], cajero.id)
+        const lista = await cargarAutorizaciones(c, [lotes.id, dispensa.id, 'no-es-uuid'], cajero.actor)
         assert.equal(lista.length, 2)
         assert.equal(autorizacionPara(lista, 'ventas.cambiar_lote', { articuloId: 10, loteId: 100 })?.id, lotes.id)
         assert.equal(autorizacionPara(lista, 'ventas.cambiar_lote', { articuloId: 10, loteId: 101 }), null)
@@ -66,7 +66,7 @@ test('I-AUT-02 (base): contexto, uso único, vencida y de otro solicitante', asy
         assert.equal(errorFaltaAutorizacion(lista, 'farmacia.controlados.dispensar', 'x').codigo, 'AUTORIZACION_INVALIDA')
         assert.equal(errorFaltaAutorizacion([], 'farmacia.controlados.dispensar', 'x').codigo, 'REQUIERE_AUTORIZACION')
         // Pedida por otro cajero: no cubre.
-        const ajena = await cargarAutorizaciones(c, [lotes.id], otroCajero.id)
+        const ajena = await cargarAutorizaciones(c, [lotes.id], otroCajero.actor)
         assert.equal(ajena[0].vigente, false)
     })
 
@@ -80,7 +80,7 @@ test('I-AUT-02 (base): contexto, uso único, vencida y de otro solicitante', asy
     // Vencida: se fuerza en la base de prueba.
     await consultar("UPDATE pos.autorizaciones SET creada_en = now() - interval '2 hours', expira_en = now() - interval '1 hour' WHERE id = $1", [dispensa.id])
     await enTransaccion(async (c) => {
-        const lista = await cargarAutorizaciones(c, [dispensa.id], cajero.id)
+        const lista = await cargarAutorizaciones(c, [dispensa.id], cajero.actor)
         assert.equal(lista[0].vigente, false)
         assert.equal(autorizacionPara(lista, 'farmacia.controlados.dispensar', { articuloId: 10 }), null)
     })

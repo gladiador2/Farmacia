@@ -553,6 +553,9 @@ reglas, el modelo y las tareas (M01–M20) están en `PLAN_MULTISUCURSAL.md`; se
 - **Ingresos, ajustes y kardex:** cada lote es de una sucursal, así que el mismo número puede tener otro vencimiento en otra. Lo que no
   se repite en toda la empresa (la clave de reintento, la factura de un proveedor) se busca en todas: si está en otra, se avisa con
   `enCual`, que dice «en otra sucursal» a quien no la ve.
+- **La venta:** FEFO, lotes, caja y firma del regente son los de la sucursal; un lote de otra se contesta como uno de otro producto. El
+  bloqueo de los artículos sigue siendo de toda la empresa. La clave del cobro se busca en todas: el que quedó registrado en otra
+  contesta `CONFLICTO` con su número. Una receta usada en otra avisa siempre, y a quien no la ve solo le dice la fecha.
 - **Cajas:** cada una es de una sucursal, y sus arqueos y su plata también. Se cobra en las de `sucursalDe(alcance)`; al anular o devolver,
   en las de la sucursal que vendió (`exigirCajaAbierta(c, cajaId, sucursalId)`), aunque se confirme sola. `trabarCaja` y `trabarTodas`
   no frenan a las demás sucursales.

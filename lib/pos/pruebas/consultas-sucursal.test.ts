@@ -10,15 +10,11 @@ const DE_UNA_SUCURSAL = /\bpos\.(lotes|ingresos|movimientos_stock|libro_controla
 
 /** Lo que falta, por archivo. Cada tarea del plan baja los suyos; termina vacío. */
 const PENDIENTES: Record<string, number> = {
-    'lib/auth/autorizaciones.ts': 3,
-    'lib/farmacia/recetas-usadas.ts': 1,
     'lib/pos/bitacora.ts': 4,
     'lib/ventas/anular-venta.ts': 7,
     'lib/ventas/conciliar.ts': 1,
     'lib/ventas/consultas.ts': 7,
-    'lib/ventas/crear-venta.ts': 4,
     'lib/ventas/devoluciones.ts': 13,
-    'lib/ventas/preparar-venta.ts': 1,
 }
 
 const deUnaSucursal = (fuente: string) => literales(fuente).filter((l) => DE_UNA_SUCURSAL.test(l.texto))

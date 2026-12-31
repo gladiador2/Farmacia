@@ -125,7 +125,7 @@ test('I-VEN-02: cambio de lote: sin permiso → REQUIERE_AUTORIZACION; sin motiv
 
     const aut = await crearAutorizacion(
         { usuario: regente.usuario, clave: regente.clave, permiso: 'ventas.cambiar_lote', contexto: { lotes: [{ articuloId: articulo.id, loteId: loteB }] } },
-        cajero.id,
+        cajero.actor,
         { ip: `ven-${++ip}` }
     )
     const r = await crearVenta(pedido([{ ...item, motivoCambioLote: 'El cliente pidió el lote más nuevo' }], 1100, { autorizaciones: [aut.id] }), await sesion(cajero))
@@ -186,7 +186,7 @@ test('I-VEN-04: controlado: receta, regente y libro con autorizado_por y datos d
 
     const aut = await crearAutorizacion(
         { usuario: regente.usuario, clave: regente.clave, permiso: 'farmacia.controlados.dispensar', contexto: { articuloIds: [articulo.id] } },
-        cajero.id,
+        cajero.actor,
         { ip: `ven-${++ip}` }
     )
     const r = await crearVenta(pedido([item], 20000, { recetas: [receta], autorizaciones: [aut.id] }), await sesion(cajero))
@@ -295,7 +295,7 @@ test('I-VEN-07: si falla la factura se revierte todo: saldo, kardex, libro, auto
     const { articulo, loteId } = await articuloConLote({ usuarioId: admin.id, vencimiento: '2029-01-31', cantidad: 40, extra: { condicionVenta: 'controlado_psicotropico' } })
     const aut = await crearAutorizacion(
         { usuario: regente.usuario, clave: regente.clave, permiso: 'farmacia.controlados.dispensar', contexto: { articuloIds: [articulo.id] } },
-        cajero.id,
+        cajero.actor,
         { ip: `ven-${++ip}` }
     )
     const numero = async () => (await consultar<{ n: number }>('SELECT ultimo_numero AS n FROM sifen.numeraciones WHERE tipo_documento = 1'))[0].n

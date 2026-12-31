@@ -96,7 +96,7 @@ test('I-CON-05: la misma autorización en dos ventas paralelas → solo una la u
     const { articulo, loteId } = await articuloConLote({ usuarioId: admin.id, cantidad: 10, extra: { condicionVenta: 'controlado_psicotropico' } })
     const aut = await crearAutorizacion(
         { usuario: regente.usuario, clave: regente.clave, permiso: 'farmacia.controlados.dispensar', contexto: { articuloIds: [articulo.id] } },
-        cajero.id,
+        cajero.actor,
         { ip: 'con-05' }
     )
     const s = await sesion(cajero)

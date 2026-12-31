@@ -1,11 +1,15 @@
 // Autorizaciones de supervisor (SPEC 7.5): un regente autoriza en el mostrador, con su usuario y clave, una dispensa
-// de controlados o un cambio de lote. Sirve para una sola venta y puede cubrir varias líneas de esa venta.
+// de controlados o un cambio de lote. Sirve para una sola venta y puede cubrir varias líneas de esa venta. La da quien trabaja
+// en esa sucursal y vale solo en ella.
 import type { PoolClient } from 'pg'
 import { z } from 'zod'
 import { consultar, enTransaccion } from '../pos/db.ts'
 import { ErrorPos } from '../pos/errores.ts'
 import { registrarBitacora } from '../pos/bitacora.ts'
 import { leerAjustes } from '../pos/ajustes.ts'
+import { sucursalDe } from '../sucursales/alcance.ts'
+import type { ActorPos } from '../sucursales/alcance.ts'
+import { alcanceDeUsuario } from '../sucursales/sucursales.ts'
 import { registrarIntento } from './limite-intentos.ts'
 import { comprobarCredenciales, errorDeCredenciales } from './sesiones.ts'
 import type { ResultadoCredenciales } from './sesiones.ts'
@@ -42,10 +46,10 @@ export interface AutorizacionCreada {
 
 type ResultadoCreacion = { tipo: 'creada'; creada: AutorizacionCreada } | Exclude<ResultadoCredenciales, { tipo: 'ok' }> | { tipo: 'error'; error: ErrorPos }
 
-/** POST /api/autorizaciones: valida las credenciales del autorizante (mismo bloqueo que el login) y crea la autorización. */
+/** POST /api/autorizaciones: valida las credenciales del autorizante (mismo bloqueo que el login) y crea la autorización para `actor`, que es quien vende. */
 export async function crearAutorizacion(
     datos: unknown,
-    solicitanteId: number,
+    actor: ActorPos,
     ctx: { ip?: string | null; ahora?: Date } = {}
 ): Promise<AutorizacionCreada> {
     const ahora = ctx.ahora ?? new Date()
@@ -54,6 +58,7 @@ export async function crearAutorizacion(
         throw new ErrorPos('VALIDACION', r.error.issues.map((i) => i.message).join('; '), r.error.issues.map((i) => ({ ruta: i.path.join('.'), mensaje: i.message })))
     }
     const d = r.data
+    const sucursalId = sucursalDe(actor.alcance)
     if (!registrarIntento(`autorizacion:${ctx.ip ?? 'desconocida'}`, ahora)) {
         throw new ErrorPos('DEMASIADAS_SOLICITUDES', 'Demasiados intentos desde esta dirección; espere unos minutos')
     }
@@ -61,7 +66,7 @@ export async function crearAutorizacion(
     const resultado = await enTransaccion<ResultadoCreacion>(async (c) => {
         const cred = await comprobarCredenciales(c, d, { ahora, ip: ctx.ip, accionFallida: 'autorizacion.fallida' })
         if (cred.tipo !== 'ok') return cred
-        if (cred.usuarioId === solicitanteId) {
+        if (cred.usuarioId === actor.usuarioId) {
             return { tipo: 'error', error: new ErrorPos('AUTORIZACION_INVALIDA', 'La autorización debe darla otra persona') }
         }
         const permisos = await permisosDeUsuario(cred.usuarioId, c)
@@ -69,12 +74,17 @@ export async function crearAutorizacion(
             await registrarBitacora(c, { accion: 'autorizacion.fallida', exito: false, usuarioId: cred.usuarioId, detalle: { motivo: 'sin_permiso', permiso: d.permiso }, ip: ctx.ip ?? undefined })
             return { tipo: 'error', error: new ErrorPos('SIN_PERMISO', 'Quien autoriza no tiene el permiso necesario') }
         }
+        const { sucursales } = await alcanceDeUsuario(cred.usuarioId, permisos, c)
+        if (!sucursales.some((x) => x.id === sucursalId && x.propia)) {
+            await registrarBitacora(c, { accion: 'autorizacion.fallida', exito: false, usuarioId: cred.usuarioId, detalle: { motivo: 'otra_sucursal', permiso: d.permiso }, ip: ctx.ip ?? undefined })
+            return { tipo: 'error', error: new ErrorPos('SIN_PERMISO', 'Quien autoriza no trabaja en esta sucursal') }
+        }
         const minutos = Number((await leerAjustes(c))['farmacia.autorizacionMinutos'])
         const [fila] = await consultar<{ id: string; expira_en: Date; nombre: string }>(
-            `INSERT INTO pos.autorizaciones (permiso, autorizado_por, solicitado_por, contexto, creada_en, expira_en)
-             VALUES ($1, $2, $3, $4::jsonb, $5, $5::timestamptz + make_interval(mins => $6))
+            `INSERT INTO pos.autorizaciones (permiso, autorizado_por, solicitado_por, contexto, creada_en, expira_en, sucursal_id)
+             VALUES ($1, $2, $3, $4::jsonb, $5, $5::timestamptz + make_interval(mins => $6), $7)
              RETURNING id, expira_en, (SELECT nombre FROM sifen.usuarios WHERE id = $2) AS nombre`,
-            [d.permiso, cred.usuarioId, solicitanteId, JSON.stringify(d.contexto), ahora, minutos],
+            [d.permiso, cred.usuarioId, actor.usuarioId, JSON.stringify(d.contexto), ahora, minutos, sucursalId],
             c
         )
         await registrarBitacora(c, {
@@ -83,7 +93,7 @@ export async function crearAutorizacion(
             usuarioId: cred.usuarioId,
             entidad: 'autorizacion',
             entidadId: fila.id,
-            detalle: { permiso: d.permiso, solicitadoPor: solicitanteId, contexto: d.contexto },
+            detalle: { permiso: d.permiso, solicitadoPor: actor.usuarioId, contexto: d.contexto },
             ip: ctx.ip ?? undefined,
         })
         return { tipo: 'creada', creada: { id: fila.id, expiraEn: fila.expira_en.toISOString(), autorizadoPor: fila.nombre } }
@@ -100,21 +110,21 @@ export interface AutorizacionCargada {
     permiso: PermisoAutorizable
     autorizadoPor: number
     contexto: ContextoAutorizacion
-    /** false si ya se usó, venció o la pidió otro usuario: no cubre nada. */
+    /** false si ya se usó, venció, la pidió otro usuario o es de otra sucursal: no cubre nada. */
     vigente: boolean
 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
 /** Lee y bloquea las autorizaciones que mandó la venta (después de artículos y lotes: orden de 5.4). */
-export async function cargarAutorizaciones(c: PoolClient, ids: readonly string[], solicitanteId: number): Promise<AutorizacionCargada[]> {
+export async function cargarAutorizaciones(c: PoolClient, ids: readonly string[], actor: ActorPos): Promise<AutorizacionCargada[]> {
     const validos = [...new Set(ids)].filter((x) => UUID.test(x))
     if (validos.length === 0) return []
     const filas = await consultar<{ id: string; permiso: PermisoAutorizable; autorizado_por: number; contexto: ContextoAutorizacion; vigente: boolean }>(
         `SELECT id, permiso, autorizado_por, contexto,
-                (usada_en IS NULL AND expira_en > now() AND solicitado_por = $2) AS vigente
+                (usada_en IS NULL AND expira_en > now() AND solicitado_por = $2 AND sucursal_id = $3) AS vigente
          FROM pos.autorizaciones WHERE id = ANY($1::uuid[]) ORDER BY id FOR UPDATE`,
-        [validos, solicitanteId],
+        [validos, actor.usuarioId, sucursalDe(actor.alcance)],
         c
     )
     return filas.map((f) => ({ id: f.id, permiso: f.permiso, autorizadoPor: f.autorizado_por, contexto: f.contexto, vigente: f.vigente }))
@@ -151,6 +161,7 @@ export async function consumirAutorizaciones(c: PoolClient, ids: readonly string
     const unicos = [...new Set(ids)]
     if (unicos.length === 0) return
     const filas = await consultar<{ id: string }>(
+        // sucursal: por id, las que ya comprobó cargarAutorizaciones
         `UPDATE pos.autorizaciones SET usada_en = now(), venta_id = $2
          WHERE id = ANY($1::uuid[]) AND usada_en IS NULL AND expira_en > now() RETURNING id`,
         [unicos, ventaId],

@@ -13,7 +13,7 @@ import type { ResultadoVenta } from '../pos-types.ts'
 import { leerConfig } from '../sifen/config/configuracion.ts'
 import { ErrorApi } from '../sifen/domain/errores.ts'
 import { despuesDeConfirmar, emitirFacturaEnTransaccion, snapshotEmisor } from '../sifen/pos-puente.ts'
-import { sucursalDe } from '../sucursales/alcance.ts'
+import { enCual, sucursalDe } from '../sucursales/alcance.ts'
 import type { ActorPos } from '../sucursales/alcance.ts'
 import { documentoVenta, resumenVenta } from './consultas.ts'
 import { ventaADocumentoMinimo } from './documento-sifen.ts'
@@ -67,7 +67,14 @@ async function insertarItem(c: PoolClient, ventaId: number, l: LineaPlan, movimi
     )
 }
 
-async function escribirVenta(c: PoolClient, pedido: PedidoVenta, hash: string, plan: PlanVenta, caja: CajaAbierta, usuarioId: number): Promise<{ ventaId: number; documentoId: number | null; advertencias: string[] }> {
+async function escribirVenta(
+    c: PoolClient,
+    pedido: PedidoVenta,
+    hash: string,
+    plan: PlanVenta,
+    caja: CajaAbierta,
+    { usuarioId, sucursalId }: { usuarioId: number; sucursalId: number }
+): Promise<{ ventaId: number; documentoId: number | null; advertencias: string[] }> {
     // 10. Recetas y venta (con plantilla vigente, logo archivado y copia del emisor).
     const recetas = await insertarRecetas(c, plan.recetas, usuarioId)
     const plantilla = await plantillaVigente(c)
@@ -77,16 +84,17 @@ async function escribirVenta(c: PoolClient, pedido: PedidoVenta, hash: string, p
     const l = plan.liquidacion
     const [venta] = await consultar<{ id: number }>(
         `INSERT INTO pos.ventas (idempotencia, hash_pedido, usuario_id, cliente, total, descuento_total, gravada10, iva10, gravada5, iva5,
-             exenta, total_iva, plantilla_ticket_id, logo_sha256, kude_formato, snapshot_emisor)
-         VALUES ($1, $2, $3, $4::jsonb, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16::jsonb) RETURNING id`,
+             exenta, total_iva, plantilla_ticket_id, logo_sha256, kude_formato, snapshot_emisor, sucursal_id)
+         VALUES ($1, $2, $3, $4::jsonb, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16::jsonb, $17) RETURNING id`,
         [
             pedido.idempotencia, hash, usuarioId, pedido.cliente ? JSON.stringify(pedido.cliente) : null, plan.total, plan.descuentoTotal,
-            l.gravada10, l.iva10, l.gravada5, l.iva5, l.exenta, l.iva, plantilla.id, logo, kudeFormato, JSON.stringify(emisor),
+            l.gravada10, l.iva10, l.gravada5, l.iva5, l.exenta, l.iva, plantilla.id, logo, kudeFormato, JSON.stringify(emisor), sucursalId,
         ],
         c
     )
     const ventaId = venta.id
     const referencia = `V-${ventaId}`
+    // sucursal: por id, la que se acaba de crear
     await consultar('UPDATE pos.ventas SET referencia_sifen = $2 WHERE id = $1', [ventaId, referencia], c)
 
     // 11. Stock (ordenado por artículo y lote: mismo orden de bloqueo en todas las cajas) e ítems.
@@ -130,6 +138,7 @@ async function escribirVenta(c: PoolClient, pedido: PedidoVenta, hash: string, p
         const emitido = await emitirFacturaEnTransaccion(c, minimo, { usuarioId, tokenId: null })
         documentoId = emitido.documentoId
         advertencias = emitido.advertencias
+        // sucursal: por id, la que se acaba de crear
         await consultar('UPDATE pos.ventas SET documento_id = $2 WHERE id = $1', [ventaId, documentoId], c)
     }
     await registrarBitacora(c, {
@@ -150,25 +159,30 @@ async function escribirVenta(c: PoolClient, pedido: PedidoVenta, hash: string, p
 export async function crearVenta(datos: unknown, sesion: ActorPos, opciones: { esperarSegundos?: number; ahora?: Date } = {}): Promise<ResultadoVenta> {
     const pedido = validarPedido(datos)
     const hash = hashPedido(pedido)
+    const sucursalId = sucursalDe(sesion.alcance)
     let escrita: Escrita
     try {
         escrita = await enTransaccion(async (c) => {
-            // 4. Idempotencia: un solo cobro por intento, aunque lleguen dos pedidos a la vez.
+            // 4. Idempotencia: un solo cobro por intento, aunque lleguen dos pedidos a la vez. La clave es una sola en toda la
+            // empresa: un cobro sin respuesta no se repite por haberse cambiado de sucursal.
             await bloquearClave(c, pedido.idempotencia)
-            const [existente] = await consultar<{ id: number; hash_pedido: string; documento_id: number | null }>(
-                'SELECT id, hash_pedido, documento_id FROM pos.ventas WHERE idempotencia = $1',
+            const [existente] = await consultar<{ id: number; hash_pedido: string; documento_id: number | null; sucursal_id: number }>(
+                'SELECT id, hash_pedido, documento_id, sucursal_id FROM pos.ventas WHERE idempotencia = $1',
                 [pedido.idempotencia],
                 c
             )
             if (existente) {
+                if (existente.sucursal_id !== sucursalId) {
+                    throw new ErrorPos('CONFLICTO', `El cobro ya quedó registrado ${enCual(sesion.alcance, existente.sucursal_id)}: es la venta N° ${existente.id}. Acá no se cobró nada.`, [{ ventaId: existente.id }])
+                }
                 if (existente.hash_pedido !== hash) {
                     throw new ErrorPos('CONFLICTO', `El cobro anterior ya quedó registrado: es la venta N° ${existente.id}, de antes de los últimos cambios. Revisala en «Ventas».`, [{ ventaId: existente.id }])
                 }
                 return { ventaId: existente.id, documentoId: existente.documento_id, yaExistia: true, advertencias: [], esperar: 0 }
             }
-            const caja = await exigirCajaAbierta(c, pedido.cajaId, sucursalDe(sesion.alcance))
+            const caja = await exigirCajaAbierta(c, pedido.cajaId, sucursalId)
             const plan = await prepararVenta(c, pedido, sesion, { ahora: opciones.ahora })
-            const r = await escribirVenta(c, pedido, hash, plan, caja, sesion.usuarioId)
+            const r = await escribirVenta(c, pedido, hash, plan, caja, { usuarioId: sesion.usuarioId, sucursalId })
             return { ...r, yaExistia: false, esperar: opciones.esperarSegundos ?? plan.esperarSifenSegundos }
         })
     } catch (e) {

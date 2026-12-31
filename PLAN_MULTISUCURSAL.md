@@ -582,15 +582,15 @@ Depende de: M07, M10.
 **Deja:** `crearAutorizacion(datos, actor: ActorPos, opciones)`, `cargarAutorizaciones(c, ids, actor: ActorPos)`,
 `recetaUsada(c, r, alcance: AlcanceSucursales)`. `prepararVenta` y `crearVenta` conservan su firma.
 
-- [ ] Pruebas que fallan:
+- [x] Pruebas que fallan:
   - `I-SUC-31` en Norte, el FEFO usa los lotes de Norte aunque los de Centro venzan antes; un `loteId` de Centro → `VALIDACION`,
     «el lote no corresponde a …», igual que uno de otro artículo.
   - `I-SUC-32` la misma clave de cobro en la otra sucursal → `CONFLICTO` con el número de la venta; sigue habiendo una sola.
   - `I-SUC-33` la firma de un regente que no trabaja en Norte → `SIN_PERMISO`, y queda como `autorizacion.fallida`; una dada en
     Centro y usada en Norte → `AUTORIZACION_INVALIDA`.
   - `I-SUC-34` una receta usada en Centro avisa en Norte: `usos` dice «En otra sucursal, el 31/12/2026», sin venta ni productos.
-- [ ] Implementar. El `FOR UPDATE` de los artículos sigue siendo de toda la empresa; el de los lotes filtra por sucursal.
-- [ ] Verificación estándar (incluye I-CON-01..06). Commit: «Vender con el stock y la caja de la sucursal».
+- [x] Implementar. El `FOR UPDATE` de los artículos sigue siendo de toda la empresa; el de los lotes filtra por sucursal.
+- [x] Verificación estándar (incluye I-CON-01..06). Commit: «Vender con el stock y la caja de la sucursal».
 
 #### M12 · Historial, anulación y devoluciones (mediano)
 
