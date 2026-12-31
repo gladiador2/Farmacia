@@ -12,6 +12,6 @@
     "incremental": false
   },
   "include": ["./**/*.ts"],
-  "//exclude": "pos-puente.test.ts importa el POS (lib/pos, lib/auth...), que no sigue estas reglas: lo revisa el tsconfig raíz.",
-  "exclude": ["./pos-puente.test.ts"]
+  "//exclude": "pos-puente.test.ts y las *.sucursales.test.ts importan el POS (lib/pos, lib/auth...), que no sigue estas reglas: las revisa el tsconfig raíz.",
+  "exclude": ["./pos-puente.test.ts", "./**/*.sucursales.test.ts"]
 }

@@ -21,6 +21,12 @@ import { obtenerEmisor } from './repositorios/emisor.ts';
 import { obtenerEstablecimiento } from './repositorios/establecimientos.ts';
 import { nominarDocumentoApi, obtenerDetalle, obtenerResumen, valoresEmision } from './servicios/documentos.ts';
 
+/** Con qué establecimiento y punto emite una sucursal. null = con los de «Emisión por defecto». */
+export interface Emision {
+  establecimiento: string;
+  punto: string;
+}
+
 export interface SnapshotEmisor {
   ruc: string | null;
   razonSocial: string | null;
@@ -81,12 +87,12 @@ export async function despuesDeConfirmar(documentoId: number, esperarSegundos: n
   return obtenerResumen(documentoId);
 }
 
-/** Copia de los datos del emisor para la venta (8.1). Con el emisor sin configurar, todo en null. */
-export async function snapshotEmisor(c: Ejecutor): Promise<SnapshotEmisor> {
+/** Copia de los datos del emisor para la venta (8.1), con el establecimiento de la sucursal que vende. Con el emisor sin configurar, todo en null. */
+export async function snapshotEmisor(c: Ejecutor, emision: Emision | null): Promise<SnapshotEmisor> {
   const ambiente = await leerConfig('sifen.ambiente', c);
   const emisor = await obtenerEmisor(c);
-  const codEst = await leerConfig('emision.establecimientoPorDefecto', c);
-  const punto = await leerConfig('emision.puntoPorDefecto', c);
+  const codEst = emision?.establecimiento ?? (await leerConfig('emision.establecimientoPorDefecto', c));
+  const punto = emision?.punto ?? (await leerConfig('emision.puntoPorDefecto', c));
   const est = codEst ? await obtenerEstablecimiento(c, codEst) : null;
   const timbrados = await consultar<{ numero: string; fecha_inicio: string; fecha_fin: string | null }>(
     `SELECT t.numero, to_char(t.fecha_inicio, 'YYYY-MM-DD') AS fecha_inicio, to_char(t.fecha_fin, 'YYYY-MM-DD') AS fecha_fin
@@ -155,8 +161,17 @@ export async function nominarFactura(documentoId: number, cliente: ClienteMinimo
   await nominarDocumentoApi(documentoId, cliente, motivo, actor);
 }
 
-export async function emitirNotaCredito(facturaId: number, nc: NotaCreditoMinima, actor: Actor): Promise<{ documentoId: number }> {
-  const r = await emitirNotaCreditoNucleo(facturaId, nc, await valoresEmision(), actor, 'interfaz');
+/**
+ * `emision`: la de la sucursal que vendió. Con null sale con la «Emisión por defecto» de hoy, aunque la factura haya salido con
+ * otra: puede ser de un local que ya cerró.
+ */
+export async function emitirNotaCredito(facturaId: number, nc: NotaCreditoMinima, actor: Actor, emision: Emision | null): Promise<{ documentoId: number }> {
+  const valores = await valoresEmision();
+  if (emision !== null) {
+    valores.establecimientoPorDefecto = emision.establecimiento;
+    valores.puntoPorDefecto = emision.punto;
+  }
+  const r = await emitirNotaCreditoNucleo(facturaId, nc, valores, actor, 'interfaz');
   return { documentoId: r.documentoId };
 }
 

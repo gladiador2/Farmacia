@@ -67,7 +67,7 @@ test('puente: mínimo inválido → VALIDACION con detalles', async () => {
 })
 
 test('puente: snapshot del emisor', async () => {
-    const s = await snapshotEmisor((await import('../pos/db.ts')).pool)
+    const s = await snapshotEmisor((await import('../pos/db.ts')).pool, null)
     assert.equal(s.ruc, '80069563-1')
     assert.equal(s.razonSocial, 'EMPRESA DE PRUEBA S.A.')
     assert.equal(s.establecimiento?.codigo, '001')

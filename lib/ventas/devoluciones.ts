@@ -6,7 +6,7 @@ import { anotarDevolucion, exigirCajaAbierta } from '../caja/movimientos.ts'
 import { MODOS_REINTEGRO } from '../caja/reintegro.ts'
 import { bloquearArticulosYLotes, registrarMovimiento } from '../inventario/movimientos.ts'
 import { registrarBitacora } from '../pos/bitacora.ts'
-import { consultar, enTransaccion } from '../pos/db.ts'
+import { consultar, enTransaccion, pool } from '../pos/db.ts'
 import { ErrorPos, traducirErrorPg } from '../pos/errores.ts'
 import { bloquearClave, hashDePedido } from '../pos/idempotencia.ts'
 import type { DevolucionResumen } from '../pos-types.ts'
@@ -15,6 +15,7 @@ import { esquemaClienteMinimo } from '../sifen/domain/esquemas.ts'
 import { emitirNotaCredito, nominarFactura, redondeoActivo, resumenDocumento } from '../sifen/pos-puente.ts'
 import { exigirActual } from '../sucursales/alcance.ts'
 import type { ActorPos } from '../sucursales/alcance.ts'
+import { emisionDe } from '../sucursales/sucursales.ts'
 import { NO_EXISTE_VENTA } from './consultas.ts'
 import { redondeoDe } from './redondeo.ts'
 
@@ -95,11 +96,10 @@ async function confirmar(c: PoolClient, devolucionId: number, usuarioId: number,
     await registrarBitacora(c, { accion: 'devolucion.confirmar', exito: true, usuarioId, entidad: 'devolucion', entidadId: String(devolucionId), detalle: { documentoNcId } })
 }
 
-/** B: nota de crédito por el puente (idempotente por la referencia D-<id>). */
+/** B: nota de crédito por el puente (idempotente por la referencia D-<id>), con el establecimiento de la sucursal que vendió. */
 async function emitirNc(devolucionId: number, usuarioId: number): Promise<number> {
-    const [d] = await consultar<{ referencia_sifen: string; motivo_sifen: number; motivo: string; documento_id: number }>(
-        // sucursal: por id, y ya se comprobó la de su venta
-        'SELECT d.referencia_sifen, d.motivo_sifen, d.motivo, v.documento_id FROM pos.devoluciones d JOIN pos.ventas v ON v.id = d.venta_id WHERE d.id = $1',
+    const [d] = await consultar<{ referencia_sifen: string; motivo_sifen: number; motivo: string; documento_id: number; sucursal_id: number }>(
+        'SELECT d.referencia_sifen, d.motivo_sifen, d.motivo, d.sucursal_id, v.documento_id FROM pos.devoluciones d JOIN pos.ventas v ON v.id = d.venta_id WHERE d.id = $1',
         [devolucionId]
     )
     // Un renglón por código y precio cobrado: el mismo producto puede estar en dos líneas (dos lotes) y solo una con
@@ -110,8 +110,9 @@ async function emitirNc(devolucionId: number, usuarioId: number): Promise<number
          WHERE di.devolucion_id = $1 GROUP BY 1, 2 ORDER BY 1, 2 DESC`,
         [devolucionId]
     )
+    const nota = { referencia: d.referencia_sifen, motivo: d.motivo_sifen, items, observacion: d.motivo.slice(0, 3000) }
     try {
-        const r = await emitirNotaCredito(d.documento_id, { referencia: d.referencia_sifen, motivo: d.motivo_sifen, items, observacion: d.motivo.slice(0, 3000) }, { usuarioId, tokenId: null })
+        const r = await emitirNotaCredito(d.documento_id, nota, { usuarioId, tokenId: null }, await emisionDe(pool, d.sucursal_id))
         return r.documentoId
     } catch (e) {
         // Un error de validación no se arregla reintentando: la devolución queda fallida (sus unidades vuelven a estar disponibles).

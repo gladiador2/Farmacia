@@ -1,5 +1,6 @@
 // De la venta al documento mínimo del motor (SPEC 8.7). Puro.
 import type { ClienteMinimo, DocumentoMinimo } from '../sifen/domain/esquemas.ts'
+import type { Emision } from '../sifen/pos-puente.ts'
 
 export interface ItemParaDocumento {
     codigoItem: string
@@ -28,6 +29,8 @@ export interface PagoParaDocumento {
 
 export interface VentaParaDocumento {
     referencia: string
+    /** Con qué factura la sucursal que vende. */
+    emision: Emision | null
     cliente: ClienteMinimo | null
     items: readonly ItemParaDocumento[]
     pagos: readonly PagoParaDocumento[]
@@ -70,5 +73,6 @@ export function ventaADocumentoMinimo(v: VentaParaDocumento): DocumentoMinimo {
         pagos: v.pagos.map(pago),
     }
     if (v.cliente) doc.cliente = v.cliente
+    if (v.emision) Object.assign(doc, v.emision)
     return doc
 }

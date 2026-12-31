@@ -15,6 +15,7 @@ import { ErrorApi } from '../sifen/domain/errores.ts'
 import { despuesDeConfirmar, emitirFacturaEnTransaccion, snapshotEmisor } from '../sifen/pos-puente.ts'
 import { enCual, sucursalDe } from '../sucursales/alcance.ts'
 import type { ActorPos } from '../sucursales/alcance.ts'
+import { emisionDe } from '../sucursales/sucursales.ts'
 import { documentoVenta, resumenVenta } from './consultas.ts'
 import { ventaADocumentoMinimo } from './documento-sifen.ts'
 import { validarPedido } from './esquemas.ts'
@@ -75,12 +76,13 @@ async function escribirVenta(
     caja: CajaAbierta,
     { usuarioId, sucursalId }: { usuarioId: number; sucursalId: number }
 ): Promise<{ ventaId: number; documentoId: number | null; advertencias: string[] }> {
-    // 10. Recetas y venta (con plantilla vigente, logo archivado y copia del emisor).
+    // 10. Recetas y venta (con plantilla vigente, logo archivado y copia del emisor con el establecimiento de la sucursal).
     const recetas = await insertarRecetas(c, plan.recetas, usuarioId)
     const plantilla = await plantillaVigente(c)
     const logo = await archivarLogoActual(c)
     const kudeFormato = await leerConfig('kude.formato', c)
-    const emisor = await snapshotEmisor(c)
+    const emision = await emisionDe(c, sucursalId)
+    const emisor = await snapshotEmisor(c, emision)
     const l = plan.liquidacion
     const [venta] = await consultar<{ id: number }>(
         `INSERT INTO pos.ventas (idempotencia, hash_pedido, usuario_id, cliente, total, descuento_total, gravada10, iva10, gravada5, iva5,
@@ -134,7 +136,7 @@ async function escribirVenta(
     let documentoId: number | null = null
     let advertencias: string[] = []
     if (plan.emitirFactura) {
-        const minimo = ventaADocumentoMinimo({ referencia, cliente: pedido.cliente ?? null, items: plan.lineas, pagos: plan.pagos })
+        const minimo = ventaADocumentoMinimo({ referencia, emision, cliente: pedido.cliente ?? null, items: plan.lineas, pagos: plan.pagos })
         const emitido = await emitirFacturaEnTransaccion(c, minimo, { usuarioId, tokenId: null })
         documentoId = emitido.documentoId
         advertencias = emitido.advertencias

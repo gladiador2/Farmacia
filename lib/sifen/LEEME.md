@@ -22,7 +22,7 @@ extensión `.ts`) y sus reglas de tipos, más estrictas que las del resto de far
 
 | Tipo | Archivos |
 |---|---|
-| Copias idénticas (salvo `.js` → `.ts` en los imports) | `completado/*` (menos `documento.ts`), `correo/*`, `domain/*` (menos `catalogos.ts` y `esquemas.ts`), `nucleo/{conciliacion,contexto,emision,posproceso}.ts`, `repositorios/*` (menos `resumen.ts`), `seguridad/cifrado.ts`, `servicios/*` (menos `sistema.ts`), `sifen/{libConfig,respuestas,semaforo}.ts`, `utils/{describirError,xml}.ts` |
+| Copias idénticas (salvo `.js` → `.ts` en los imports) | `completado/*` (menos `documento.ts`), `correo/*`, `domain/*` (menos `catalogos.ts` y `esquemas.ts`), `nucleo/{conciliacion,contexto,emision,posproceso}.ts`, `repositorios/*` (menos `resumen.ts`), `seguridad/cifrado.ts`, `servicios/*` (menos `documentos.ts` y `sistema.ts`), `sifen/{libConfig,respuestas,semaforo}.ts`, `utils/{describirError,xml}.ts` |
 | Copias con `from 'express'` → `from '../http/express.ts'` | `rutas/{catalogos,configuracion,numeracion,plantillas,respuesta,sifen,sistema}.ts` |
 | Adaptadas | ver la tabla siguiente |
 | Nuevas | `arranque.ts`, `http/express.ts`, `repositorios/resumen.ts` y `rutas/resumen.ts` (los comprobantes de un período, para «Facturación»), `seguridad/ip.ts`, `utils/global.ts`, `utils/interop.ts`, `pruebas/flujo-completo.test.ts`, `pruebas/configurar.ts`, `tsconfig.json` |
@@ -41,6 +41,7 @@ extensión `.ts`) y sus reglas de tipos, más estrictas que las del resto de far
 | `sifen/parches.ts` | `import(/* webpackIgnore: true */ ...)` del script de verificación |
 | `seguridad/autenticar.ts`, `seguridad/requerirCapacidad.ts` | Actor = usuario de la sesión del POS (`req.sesion`); cada capacidad exige un permiso del POS (SPEC 7.1); `verificarPeticion` sigue contra CSRF y DNS rebinding |
 | `rutas/index.ts` | Monta las rutas bajo `/api/sifen`, atiende el `Request` de Next.js y recibe la sesión del POS |
+| `servicios/documentos.ts` | La nota de crédito sale con el establecimiento y el punto de su factura (`valoresEmisionDe`), no con los de «Emisión por defecto»: con varias sucursales son de otra |
 | `rutas/salud.ts`, `servicios/sistema.ts` | Comentarios y datos del servidor (no hay host/puerto propios ni `AUTH_MODE`) |
 | `utils/logger.ts` | Sin el registro de peticiones de Express; el logger no falla si falta la carpeta |
 | `domain/esquemas.ts`, `completado/documento.ts` | El ítem acepta `lote`, `vencimiento` (gRasMerc), `ivaTipo` e `ivaBase` (gravado parcial, exonerado) — SPEC 8.6 |
@@ -130,5 +131,6 @@ locales o de los hosts de `SIFEN_HOSTS_PERMITIDOS` (ver docs/SIFEN.md §9).
 
 Único punto por donde el POS usa el motor (SPEC 8.6.4): `emitirFacturaEnTransaccion` (dentro de la transacción de la
 venta), `redondeoActivo`, `despuesDeConfirmar`, `snapshotEmisor`, `logoVigente`, `qrDeDocumento`, `cancelarFactura`, `inutilizarFactura`,
-`nominarFactura`, `emitirNotaCredito` y `estadoDocumento`. Su prueba (`pos-puente.test.ts`) corre con `pnpm test` (base
-del POS) y usa `configurarSifenPrueba` de `pruebas/configurar.ts`; queda fuera de `sifen:tipos` porque importa el POS.
+`nominarFactura`, `emitirNotaCredito` y `estadoDocumento`. Sus pruebas (`pos-puente.test.ts` y, con dos
+sucursales, `pos-puente.sucursales.test.ts`) corren con `pnpm test` (base del POS) y usan `configurarSifenPrueba` de
+`pruebas/configurar.ts`; quedan fuera de `sifen:tipos` porque importan el POS.

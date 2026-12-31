@@ -86,6 +86,9 @@ Notas:
   (`SELECT ... FOR UPDATE`): no hay saltos ni repetidos aunque se emita desde varias cajas. Los números que no se usen
   (por ejemplo, un documento en `error` que no se va a reenviar) se inutilizan con `POST /api/sifen/inutilizaciones`.
   `GET /api/sifen/numeracion/huecos` muestra los huecos.
+- **Sucursales:** cada una factura con su propio establecimiento y su punto, así que los pasos 2, 3 y 5 se repiten para cada
+  una (el 5, una vez para facturas y otra para notas de crédito). La que no tiene uno asignado usa «Emisión por defecto»,
+  como cuando hay una sola.
 - **Producción:** `PUT /api/sifen/configuracion/sifen` con `{ "ambiente": "prod", "modoEnvio": "sincrono",
   "confirmarProduccion": true }`. El sistema rechaza el cambio (código `CONFLICTO`, con la lista de faltantes) si no
   hay certificado activo y vigente del mismo RUC que el emisor, CSC de producción, o una numeración de factura con un
@@ -214,7 +217,8 @@ salió. Si SIFEN registra la cancelación más tarde, la venta queda «Anulació
   `{ "referencia": "DEV-000045", "motivo": 2, "items": [{ "codigo": "7840001000017", "cantidad": 1 }] }`.
   Motivos: 1 devolución y ajuste de precios, 2 devolución, 3 descuento, 4 bonificación, 5 crédito incobrable,
   6 recupero de costo, 7 recupero de gasto, 8 ajuste de precio. Los ítems se buscan por `codigo` en la factura;
-  `precioUnitario` es opcional.
+  `precioUnitario` es opcional. Desde el historial sale con el establecimiento de la sucursal que vendió (o con «Emisión por
+  defecto», si no tiene uno propio); por esta ruta, con el de la factura.
 - **SIFEN no admite notas de crédito a un receptor innominado.** Para devolver parte de una venta «sin nombre»,
   primero nominar la factura con los datos del cliente:
   `POST /api/sifen/documentos/{id}/nominar` con `{ "cliente": { "documento": "1234567", "nombre": "JUAN PEREZ" }, "motivo": "..." }`.

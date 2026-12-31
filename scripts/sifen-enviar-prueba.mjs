@@ -4,8 +4,8 @@
 // Antes de emitir verifica tres garantías y se niega si alguna falla (a pedido del usuario, «asegurá siempre que
 // sea el ambiente de prueba, el timbrado de prueba que empieza con 0 y el CSC de prueba genérico»):
 //   1. El motor está en ambiente «test».
-//   2. El timbrado activo del establecimiento/punto por defecto empieza con «0» (en pruebas el número es el RUC con
-//      ceros a la izquierda).
+//   2. El timbrado activo del establecimiento/punto con el que factura la sucursal que vende empieza con «0» (en pruebas
+//      el número es el RUC con ceros a la izquierda).
 //   3. El CSC que usará es el genérico de pruebas de SET (0001 / ABCD…): o no hay fila de ambiente test en sifen.csc
 //      —el motor cae al genérico— o la que hay es exactamente la genérica.
 //
@@ -35,18 +35,33 @@ async function main() {
     const { pool } = await importar('lib/sifen/db/pool.ts');
     const { snapshotEmisor, resumenDocumento } = await importar('lib/sifen/pos-puente.ts');
     const { descifrar } = await importar('lib/sifen/seguridad/cifrado.ts');
-    const { actorDeProceso } = await importar('lib/sucursales/sucursales.ts');
+    const { actorDeProceso, emisionDe } = await importar('lib/sucursales/sucursales.ts');
 
     try {
         const [{ base }] = await consultar('SELECT current_database() AS base');
         console.log(`Base: ${base}`);
 
-        // 1-2. Ambiente y timbrado: el snapshot del emisor trae el timbrado que una factura real usaría ahora mismo.
-        const emisor = await snapshotEmisor(pool);
+        // Un usuario con ventas.crear que trabaje en alguna sucursal (prefiere demo_regente): se vende en esa.
+        const usuarios = await consultar("SELECT id, usuario FROM sifen.usuarios WHERE activo ORDER BY (usuario = 'demo_regente') DESC, id");
+        let sesion = null;
+        let quien = null;
+        for (const u of usuarios) {
+            const actor = await actorDeProceso(u.id);
+            const donde = actor.alcance.sucursales.find((s) => s.id === actor.alcance.actual);
+            if (actor.permisos.has('ventas.crear') && donde?.propia) {
+                sesion = actor;
+                quien = `${u.usuario}, en «${donde.nombre}»`;
+                break;
+            }
+        }
+        if (!sesion) throw new Error('No hay un usuario activo con permiso ventas.crear.');
+
+        // 1-2. Ambiente y timbrado: el snapshot del emisor trae el timbrado que usaría ahora mismo una factura de esa sucursal.
+        const emisor = await snapshotEmisor(pool, await emisionDe(pool, sesion.alcance.actual));
         if (emisor.ambiente !== 'test') {
             throw new Error(`El motor está en ambiente «${emisor.ambiente}». Esta prueba solo corre en ambiente de pruebas (test). Abortada.`);
         }
-        if (!emisor.timbrado) throw new Error('No hay un timbrado activo para el establecimiento/punto por defecto. Abortada.');
+        if (!emisor.timbrado) throw new Error('No hay un timbrado activo para el establecimiento y el punto de la sucursal que vende. Abortada.');
         if (!emisor.timbrado.numero.startsWith('0')) {
             throw new Error(`El timbrado activo es «${emisor.timbrado.numero}» y no es de prueba (en pruebas el número empieza con 0). Abortada.`);
         }
@@ -80,20 +95,6 @@ async function main() {
         console.log(`  · emisor   : ${emisor.ruc ?? '(sin RUC)'} ${emisor.razonSocial ?? ''}`.trimEnd());
         console.log(`  · envío    : ${envioReal ? 'REAL al ambiente de pruebas de SET' : 'al simulador (SIFEN_SIMULADO=true)'}`);
 
-        // Un usuario con ventas.crear que trabaje en alguna sucursal (prefiere demo_regente): se vende en esa.
-        const usuarios = await consultar("SELECT id, usuario FROM sifen.usuarios WHERE activo ORDER BY (usuario = 'demo_regente') DESC, id");
-        let sesion = null;
-        let quien = null;
-        for (const u of usuarios) {
-            const actor = await actorDeProceso(u.id);
-            const donde = actor.alcance.sucursales.find((s) => s.id === actor.alcance.actual);
-            if (actor.permisos.has('ventas.crear') && donde?.propia) {
-                sesion = actor;
-                quien = `${u.usuario}, en «${donde.nombre}»`;
-                break;
-            }
-        }
-        if (!sesion) throw new Error('No hay un usuario activo con permiso ventas.crear.');
         console.log(`\nUsuario: ${quien}`);
 
         // Artículo vendible por FEFO: no controlado, presentación base, lote disponible no vencido más próximo a vencer.

@@ -636,11 +636,11 @@ export async function valoresEmisionDe(facturaId: number): Promise<ValoresEmisio
 
 `emision: null` hace lo de hoy. `emitirNotaCredito` (puente) y `emitirNotaCreditoApi` pasan a usar `valoresEmisionDe`.
 
-- [ ] Pruebas que fallan:
+- [x] Pruebas que fallan:
   - `I-SUC-39` una venta de Norte sale `002-001-0000001`, con su dirección en `dDirEmi` y en el ticket.
   - `I-SUC-40` su nota de crédito sale `002-001-…`. Hoy sale `001-001-…` (anexo B).
   - `I-SUC-41` con una sola y `establecimiento` NULL, el documento mínimo no lleva `establecimiento` ni `punto`: igual que hoy.
-- [ ] Implementar. Verificación estándar más `sifen:tipos` y `sifen:prueba`. Commit: «Facturar con el establecimiento de cada sucursal».
+- [x] Implementar. Verificación estándar más `sifen:tipos` y `sifen:prueba`. Commit: «Facturar con el establecimiento de cada sucursal».
 
 #### M14 · Una sola puerta en el motor (grande)
 

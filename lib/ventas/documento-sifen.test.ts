@@ -16,6 +16,7 @@ function item(extra: Partial<ItemParaDocumento> = {}): ItemParaDocumento {
 test('U-DOC-01: código por presentación, lote y vencimiento solo en lotes reales, ivaTipo/ivaBase y pagos aplicados', () => {
     const doc = ventaADocumentoMinimo({
         referencia: 'V-15',
+        emision: null,
         cliente: null,
         items: [
             item(),
@@ -46,8 +47,17 @@ test('U-DOC-01: código por presentación, lote y vencimiento solo en lotes real
     const r = esquemaDocumentoMinimo.safeParse(doc)
     assert.ok(r.success, JSON.stringify(r.error?.issues))
 
-    const nominado = ventaADocumentoMinimo({ referencia: 'V-16', cliente: { ruc: '80069563-1', nombre: 'Cliente SA' }, items: [item()], pagos: [{ tipo: 'efectivo', monto: 40000 }] })
+    const nominado = ventaADocumentoMinimo({ referencia: 'V-16', emision: null, cliente: { ruc: '80069563-1', nombre: 'Cliente SA' }, items: [item()], pagos: [{ tipo: 'efectivo', monto: 40000 }] })
     assert.deepEqual(nominado.cliente, { ruc: '80069563-1', nombre: 'Cliente SA' })
+})
+
+test('I-SUC-41: sin establecimiento propio, el documento no dice con cuál; con uno, lleva el suyo', () => {
+    const venta = { referencia: 'V-17', cliente: null, items: [item()], pagos: [{ tipo: 'efectivo', monto: 40000 }] }
+    const deUnaSola = ventaADocumentoMinimo({ ...venta, emision: null })
+    assert.deepEqual(['establecimiento' in deUnaSola, 'punto' in deUnaSola], [false, false])
+    const deNorte = ventaADocumentoMinimo({ ...venta, emision: { establecimiento: '002', punto: '003' } })
+    assert.deepEqual(deNorte, { ...deUnaSola, establecimiento: '002', punto: '003' })
+    assert.ok(esquemaDocumentoMinimo.safeParse(deNorte).success)
 })
 
 test('esquemas: pedido válido, receta inexistente, pago efectivo y JSON canónico', () => {

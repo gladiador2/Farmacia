@@ -1,4 +1,5 @@
 // Documentos por la API (§10.2–§10.4): emisión, vista previa, resumen, detalle, listado y acciones disponibles.
+// ADAPTADO para farmacia: la nota de crédito sale con el establecimiento de su factura (valoresEmisionDe).
 import type { z } from 'zod';
 import { completarDocumento, mapearCliente } from '../completado/documento.ts';
 import type { ValoresEmision } from '../completado/documento.ts';
@@ -26,6 +27,7 @@ import {
 import type { FilaDocumento } from '../repositorios/documentos.ts';
 import { hayEventoPendiente, listarEventosDeDocumento, notasCreditoActivas, obtenerEventoConAutor } from '../repositorios/eventos.ts';
 import type { EventoConAutor } from '../repositorios/eventos.ts';
+import { obtenerEstablecimiento, obtenerPunto } from '../repositorios/establecimientos.ts';
 import { listarHistorial } from '../repositorios/historial.ts';
 
 export interface FiltrosDocumentos {
@@ -267,6 +269,20 @@ export async function valoresEmision(): Promise<ValoresEmision> {
   };
 }
 
+/**
+ * ADAPTADO para farmacia: los de valoresEmision(), con el establecimiento y el punto de esa factura. Con varias sucursales, el
+ * «por defecto» es de otra. Si los de la factura ya no están activos, quedan los de siempre.
+ */
+export async function valoresEmisionDe(facturaId: number): Promise<ValoresEmision> {
+  const valores = await valoresEmision();
+  const factura = await obtenerDocumento(pool, facturaId);
+  if (factura === null) return valores; // que no existe lo contesta el núcleo
+  const { establecimiento, punto } = factura;
+  const [est, pto] = await Promise.all([obtenerEstablecimiento(pool, establecimiento), obtenerPunto(pool, establecimiento, punto)]);
+  if (!est?.activo || !pto?.activo) return valores;
+  return { ...valores, establecimientoPorDefecto: establecimiento, puntoPorDefecto: punto };
+}
+
 const CAMPOS_DEL_SISTEMA: ReadonlyArray<readonly [string, string]> = [
   ['numero', 'Se ignoró data.numero: el número lo asigna el sistema'],
   ['codigoSeguridadAleatorio', 'Se ignoró data.codigoSeguridadAleatorio: lo genera el sistema'],
@@ -377,7 +393,7 @@ export async function emitirNotaCreditoApi(
   origen: Origen,
   esperarSegundos: number,
 ): Promise<ResultadoEmision> {
-  return resumirEmision(await emitirNotaCredito(facturaId, nc, await valoresEmision(), actor, origen), esperarSegundos);
+  return resumirEmision(await emitirNotaCredito(facturaId, nc, await valoresEmisionDe(facturaId), actor, origen), esperarSegundos);
 }
 
 /** Arma la respuesta de un evento (§10.4): el evento con su autor y el documento afectado, ya con su estado nuevo. */

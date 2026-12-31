@@ -559,6 +559,8 @@ reglas, el modelo y las tareas (M01–M20) están en `PLAN_MULTISUCURSAL.md`; se
 - **Historial:** una venta se mira si se ve su sucursal, y se anula o se devuelve solo desde ella: a las demás `acciones` llega negado con
   el texto de `impedimento`, el mismo que lanza `exigirActual`. Lo que cambia algo por mirarlo (conciliar) va después de comprobar que se
   ve. Lo que SIFEN confirma solo no mira desde dónde: el stock y la plata vuelven a la que vendió, aunque ya haya cerrado.
+- **Factura:** cada sucursal factura y acredita con su establecimiento y su punto (`emisionDe`), y su dirección es la que va en el ticket.
+  `null` = «Emisión por defecto», como con una sola. El motor no sabe de sucursales: el puente recibe la `Emision`.
 - **Cajas:** cada una es de una sucursal, y sus arqueos y su plata también. Se cobra en las de `sucursalDe(alcance)`; al anular o devolver,
   en las de la sucursal que vendió (`exigirCajaAbierta(c, cajaId, sucursalId)`), aunque se confirme sola. `trabarCaja` y `trabarTodas`
   no frenan a las demás sucursales.
