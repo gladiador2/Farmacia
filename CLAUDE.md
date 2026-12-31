@@ -578,9 +578,16 @@ reglas, el modelo y las tareas (M01–M20) están en `PLAN_MULTISUCURSAL.md`; se
 - **Usuarios** (`lib/auth/limites-usuarios.ts`): con varias sucursales, quien administra usuarios sin administrar las sucursales no da un
   permiso que no tiene, no le cambia los datos ni la clave a quien puede más y asigna solo donde trabaja. A los de otra sucursal no
   los ve, y si alguien también trabaja en otra, editarlo no se la quita. Los roles los cambia solo quien ve todas.
+- **La pantalla** es de una sola sucursal, `useSesion().sucursal`, y no cambia mientras está abierta: `irASucursal` guarda la cookie y
+  recarga, así no queda a la vista nada de la anterior. Se fija al abrirla porque `router.refresh()` vuelve a leer la cookie, que puede ser
+  la que eligió otra pestaña. Los dos clientes la mandan (`lib/sucursales/navegador.ts`); un `REQUIERE_SUCURSAL` abre el diálogo de
+  `components/pos-sucursal.tsx`. Lo que se muestra solo con varias pregunta `unaSola(usuario.alcance)`.
+- **La venta sin cobrar** queda guardada con su sucursal. La de otra no se repone: se vuelve a ella o se descarta. Con un cobro en duda y
+  algo en el carrito no se cambia de sucursal: en la otra se cobraría de nuevo.
 - **Aislamiento** (`lib/pos/pruebas/aislamiento.sucursales.test.ts`): Centro se llena por donde se llena de verdad, marcado, y alguien que
   puede hacer de todo pero solo en Norte recorre todas las rutas del POS y del motor: la marca no puede salir en ninguna respuesta y nada
   de Centro puede cambiar. Si dos comprobaciones cuidan lo mismo (`obtenerVenta` y `exigirVentaVisible`, `cerrarArqueo` y `trabarCaja`),
   la prueba falla recién cuando faltan las dos.
 - **Pruebas:** los `*.sucursales.test.ts` corren en `farmacia_pos_sucursales_test`, con 0013 y dos sucursales (`dosSucursales()` en
-  `lib/pos/pruebas/fixtures.ts`: Centro, 001, y Norte, 002). Lo que se prueba con una sola no puede compartir la base con ellos.
+  `lib/pos/pruebas/fixtures.ts`: Centro, 001, y Norte, 002). Lo que se prueba con una sola no puede compartir la base con ellos. En el
+  E2E, `sucursales.spec.ts` corre después de todas las demás y abre la segunda; sola, `corepack pnpm test:e2e -- sucursales --no-deps`.

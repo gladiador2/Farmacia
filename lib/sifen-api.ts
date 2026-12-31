@@ -2,7 +2,8 @@
 // Solo usa fetch con rutas relativas: es para el navegador. En el servidor (route handlers, server actions) conviene
 // llamar directo a lib/sifen/servicios en lugar de hacer un pedido HTTP a sí mismo.
 // Los tipos se importan con `import type`: no se empaqueta nada del servidor. Guía completa: docs/SIFEN.md.
-import { revisarRespuesta } from './api-cliente'
+import { revisarRespuesta } from './api-cliente.ts'
+import { cabeceraSucursal } from './sucursales/navegador.ts'
 import type {
   CodigoError,
   ConfiguracionCompleta,
@@ -45,9 +46,9 @@ type RespuestaApi<T> =
   | { ok: false; error: { codigo: CodigoError; mensaje: string; detalles: DetalleError[] } }
 
 async function llamar<T>(metodo: 'GET' | 'POST' | 'PUT' | 'DELETE', ruta: string, cuerpo?: unknown): Promise<T> {
-  const init: RequestInit = { method: metodo, headers: {} }
+  const init: RequestInit = { method: metodo, headers: cabeceraSucursal() }
   if (cuerpo !== undefined) {
-    init.headers = { 'Content-Type': 'application/json' }
+    init.headers = { ...cabeceraSucursal(), 'Content-Type': 'application/json' }
     init.body = JSON.stringify(cuerpo)
   }
   const respuesta = await fetch(`${PREFIJO}${ruta}`, init)

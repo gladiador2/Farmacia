@@ -127,6 +127,8 @@ export interface LoteNuevo {
     saldo: number
     /** Motivo: deja el lote en cuarentena. */
     cuarentena?: string
+    /** En qué sucursal está; si no se dice, en la primera. */
+    sucursalId?: number
 }
 
 export interface ArticuloNuevo {
@@ -170,9 +172,9 @@ export async function crearArticulo(a: ArticuloNuevo): Promise<ArticuloCreado> {
         const lotes: Record<string, number> = {}
         for (const l of a.lotes) {
             const { rows: [lote] } = await c.query<{ id: number }>(
-                `INSERT INTO pos.lotes (articulo_id, numero, vencimiento, costo_unitario, recibido_en)
-                 VALUES ($1, $2, pos.hoy() + $3::int, 100, now() - interval '30 days') RETURNING id`,
-                [art.id, l.numero, l.diasVencimiento]
+                `INSERT INTO pos.lotes (sucursal_id, articulo_id, numero, vencimiento, costo_unitario, recibido_en)
+                 VALUES ($1, $2, $3, pos.hoy() + $4::int, 100, now() - interval '30 days') RETURNING id`,
+                [l.sucursalId ?? 1, art.id, l.numero, l.diasVencimiento]
             )
             await c.query("SELECT pos.registrar_movimiento('apertura', $1, $2, $3)", [lote.id, l.saldo, usuario('administrador').id])
             if (l.cuarentena) await c.query("UPDATE pos.lotes SET estado = 'cuarentena', motivo_estado = $2 WHERE id = $1", [lote.id, l.cuarentena])

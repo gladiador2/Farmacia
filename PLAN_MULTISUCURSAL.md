@@ -762,13 +762,13 @@ Depende de: M16.
 - La base del E2E se crea con `aplicarConPendientes`. `sucursales.spec.ts` va en un proyecto de Playwright con `dependencies` del
   resto: crea Norte cuando las demás ya probaron con una sola (`--no-deps` para correrla sola).
 
-- [ ] Pruebas que fallan:
+- [x] Pruebas que fallan:
   - `E2E-SUC-01` con una sola, un cajero no ve el selector ni la palabra «Sucursales», y el encabezado dice lo de hoy.
   - `E2E-SUC-02` dos pestañas, Centro y Norte: cada venta queda en la que dice su encabezado.
   - `E2E-SUC-03` un cobro sin respuesta: el selector no deja cambiar hasta resolverlo; si otra pestaña cambió la cookie y esta se
     recarga, ofrece volver, y queda una sola venta.
   - `E2E-SUC-04` el administrador le saca Norte a un cajero que está vendiendo: el próximo clic abre el diálogo, y puede salir.
-- [ ] Implementar. Verificación estándar y `test:e2e` completo. Commit: «Mostrar y elegir la sucursal».
+- [x] Implementar. Verificación estándar y `test:e2e` completo. Commit: «Mostrar y elegir la sucursal».
 
 #### M18 · «Sucursales» y «Usuarios» (grande)
 

@@ -38,15 +38,18 @@ export interface LineaGuardada {
 }
 
 export interface CarritoGuardado {
+    /** Donde quedó: es la única en la que se puede reponer y cobrar. */
+    sucursalId: number
     idempotencia: string | null
     lineas: LineaGuardada[]
     autorizaciones: AutorizacionVenta[]
 }
 
-export function escribirCarrito(usuarioId: number, venta: VentaEnCurso): string {
+export function escribirCarrito(usuarioId: number, sucursalId: number, venta: VentaEnCurso): string {
     return JSON.stringify({
         version: VERSION,
         usuarioId,
+        sucursalId,
         idempotencia: venta.idempotencia,
         lineas: venta.lineas.map((l): LineaGuardada => ({
             articuloId: l.articulo.id,
@@ -90,7 +93,10 @@ export function leerCarrito(texto: string | null, usuarioId: number): CarritoGua
     }
     if (!esObjeto(v) || v.version !== VERSION || v.usuarioId !== usuarioId || (v.idempotencia !== null && !esUuid(v.idempotencia))) return null
     if (!Array.isArray(v.lineas) || !v.lineas.every(esLinea) || !Array.isArray(v.autorizaciones) || !v.autorizaciones.every(esAutorizacion)) return null
-    return { idempotencia: v.idempotencia, lineas: v.lineas, autorizaciones: v.autorizaciones }
+    // Lo que guardó el programa de antes no dice la sucursal: había una sola.
+    const { sucursalId = 1 } = v
+    if (!esId(sucursalId)) return null
+    return { sucursalId, idempotencia: v.idempotencia, lineas: v.lineas, autorizaciones: v.autorizaciones }
 }
 
 /** Arma las líneas con los artículos recién pedidos. Las que ya no cierran quedan marcadas; `perdidas` cuenta las que ya no

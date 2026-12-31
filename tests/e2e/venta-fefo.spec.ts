@@ -9,8 +9,8 @@ test.beforeAll(async () => {
     const [ya] = await consultarBase("SELECT 1 FROM pos.lotes l WHERE l.numero = 'PA-CUAR'")
     if (ya) return
     const [l] = await consultarBase<{ id: number }>(
-        `INSERT INTO pos.lotes (articulo_id, numero, vencimiento, costo_unitario)
-         SELECT a.id, 'PA-CUAR', pos.hoy() + 15, 450 FROM pos.articulos a WHERE a.sku = 'PARA-500' RETURNING id`
+        `INSERT INTO pos.lotes (sucursal_id, articulo_id, numero, vencimiento, costo_unitario)
+         SELECT 1, a.id, 'PA-CUAR', pos.hoy() + 15, 450 FROM pos.articulos a WHERE a.sku = 'PARA-500' RETURNING id`
     )
     await consultarBase("SELECT pos.registrar_movimiento('apertura', $1, 30, $2)", [l.id, usuario('administrador').id])
     await consultarBase("UPDATE pos.lotes SET estado = 'cuarentena', motivo_estado = 'Prueba E2E: en revisión' WHERE id = $1", [l.id])

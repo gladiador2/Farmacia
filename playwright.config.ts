@@ -29,6 +29,11 @@ export default defineConfig({
         trace: 'retain-on-failure',
         screenshot: 'only-on-failure',
     },
+    // sucursales.spec.ts abre la segunda sucursal en la misma base: va cuando las demás ya probaron con una sola.
+    projects: [
+        { name: 'una-sucursal', testIgnore: '**/sucursales.spec.ts' },
+        { name: 'dos-sucursales', testMatch: '**/sucursales.spec.ts', dependencies: ['una-sucursal'] },
+    ],
     webServer: {
         command: `node node_modules/next/dist/bin/next start -p ${PUERTO} -H 127.0.0.1`,
         url: `${URL_BASE}/login`,

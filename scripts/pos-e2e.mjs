@@ -3,13 +3,15 @@
 //
 // 1. Compila con `next build` en .next-e2e (NEXT_DIST_DIR), sin pisar la carpeta .next de `next dev`.
 //    Si la compilación falla, no se crea ninguna base.
-// 2. Crea farmacia_e2e_test desde template0 (la borra si quedó de una corrida anterior) y la migra (sifen y pos).
+// 2. Crea farmacia_e2e_test desde template0 (la borra si quedó de una corrida anterior) y la migra (sifen y pos, con lo de
+//    db/pos/pendientes: sucursales.spec.ts abre la segunda sucursal).
 // 3. La prepara: un usuario por rol (tests/e2e/preparar-base.ts), SIFEN simulado y la semilla demo.
 // 4. Corre `playwright test` (playwright.config.ts levanta `next start` en 127.0.0.1:3200 con esa base).
 // 5. Siempre borra la base y la carpeta de datos temporal, salga bien o mal.
 //
 // Uso: corepack pnpm test:e2e                          (todo)
 //      corepack pnpm test:e2e -- humo                  (solo los specs cuyo nombre contiene «humo»)
+//      corepack pnpm test:e2e -- sucursales --no-deps  (con dos sucursales; sin --no-deps corre antes todo lo demás)
 //      corepack pnpm test:e2e -- --sin-compilar        (reusa .next-e2e de la corrida anterior)
 //      corepack pnpm test:e2e -- --headed              (cualquier otra opción va a Playwright)
 // Usa el Chrome instalado en el sistema (channel 'chrome'): no descarga navegadores.
@@ -21,6 +23,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import pg from 'pg';
+import { aplicarConPendientes } from './pos-migrar.mjs';
 
 const RAIZ = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const BASE_PRUEBA = 'farmacia_e2e_test';
@@ -80,7 +83,7 @@ async function main() {
     let codigo = 1;
     try {
         correr('La migración sifen', [join(RAIZ, 'scripts', 'sifen-migrar.mjs'), '--base', BASE_PRUEBA], process.env);
-        correr('La migración pos', [join(RAIZ, 'scripts', 'pos-migrar.mjs'), '--base', BASE_PRUEBA], process.env);
+        await conCliente(BASE_PRUEBA, (c) => aplicarConPendientes(c, { log: console.log }));
         const env = {
             ...envNext,
             DATABASE_URL: urlConBase(BASE_PRUEBA),

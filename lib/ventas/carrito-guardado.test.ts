@@ -26,7 +26,7 @@ const autorizaciones: AutorizacionVenta[] = [
     { id: FIRMA_LOTE, permiso: 'ventas.cambiar_lote', articuloIds: [1] },
     { id: FIRMA_DISPENSA, permiso: 'farmacia.controlados.dispensar', articuloIds: [1] },
 ]
-const guardar = (lineas: LineaCarrito[]) => escribirCarrito(7, { idempotencia: CLAVE, lineas, autorizaciones })
+const guardar = (lineas: LineaCarrito[]) => escribirCarrito(7, 2, { idempotencia: CLAVE, lineas, autorizaciones })
 
 test('U-CGU-01: el carrito vuelve igual después de recargar, con la clave del cobro', () => {
     const a = articulo(1, 100)
@@ -67,8 +67,15 @@ test('U-CGU-04: lo que cambió mientras tanto se marca o se saca, no se cobra en
 })
 
 test('U-CGU-05: sin un cobro en duda no hay clave que guardar, y la venta vuelve igual', () => {
-    const g = leerCarrito(escribirCarrito(7, { idempotencia: null, lineas: [linea(articulo(1, 100))], autorizaciones: [] }), 7)
+    const g = leerCarrito(escribirCarrito(7, 2, { idempotencia: null, lineas: [linea(articulo(1, 100))], autorizaciones: [] }), 7)
     assert.ok(g)
     assert.equal(g.idempotencia, null)
     assert.equal(g.lineas.length, 1)
+})
+
+test('U-CGU-06: lo guardado dice en qué sucursal quedó; lo de antes de que hubiera varias es de la 1', () => {
+    const texto = guardar([linea(articulo(1, 100))])
+    assert.equal(leerCarrito(texto, 7)?.sucursalId, 2)
+    assert.equal(leerCarrito(texto.replace('"sucursalId":2,', ''), 7)?.sucursalId, 1)
+    assert.equal(leerCarrito(texto.replace('"sucursalId":2', '"sucursalId":"2"'), 7), null)
 })

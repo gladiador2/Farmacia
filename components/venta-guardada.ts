@@ -14,10 +14,10 @@ export function leerVenta(usuarioId: number): CarritoGuardado | null {
   }
 }
 
-export function guardarVenta(usuarioId: number, venta: VentaEnCurso): void {
+export function guardarVenta(usuarioId: number, sucursalId: number, venta: VentaEnCurso): void {
   if (terminada) return
   try {
-    sessionStorage.setItem(CLAVE, escribirCarrito(usuarioId, venta))
+    sessionStorage.setItem(CLAVE, escribirCarrito(usuarioId, sucursalId, venta))
   } catch {}
 }
 
@@ -25,6 +25,6 @@ export function guardarVenta(usuarioId: number, venta: VentaEnCurso): void {
  *  carga la de ingreso: lo que la venta quiera guardar en ese rato ya no cuenta. */
 export function vaciarVenta(usuarioId: number): void {
   const guardada = leerVenta(usuarioId)
-  if (guardada) guardarVenta(usuarioId, { idempotencia: guardada.idempotencia, lineas: [], autorizaciones: [] })
+  if (guardada) guardarVenta(usuarioId, guardada.sucursalId, { idempotencia: guardada.idempotencia, lineas: [], autorizaciones: [] })
   terminada = true
 }

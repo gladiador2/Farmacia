@@ -6,6 +6,7 @@ import { Activity, AlertTriangle, Bell, BookOpen, FileText, Grid2X2, Layers3, Me
 import type { CajaEstado, PosMode, SifenState } from '@/lib/pos-types'
 import { contar } from '@/lib/format'
 import { cookieDeModo } from '@/lib/modo-venta'
+import { unaSola } from '@/lib/sucursales/alcance'
 import { ProductManager } from './pos-modules'
 import { PosPersonalization } from './pos-personalization'
 import BillingDashboard from './billing-dashboard'
@@ -13,6 +14,8 @@ import styles from './pos-workspace.module.css'
 import { llamarApi } from '@/lib/api-cliente'
 import type { Permiso } from '@/lib/auth/catalogo-permisos'
 import { useSesion } from './pos-sesion-provider'
+import { SucursalDelEncabezado } from './pos-sucursal'
+import deSucursal from './pos-sucursal.module.css'
 import { useApariencia } from './pos-apariencia-provider'
 import CajaProvider from './pos-caja-provider'
 import PosCaja from './pos-caja'
@@ -82,12 +85,13 @@ export function SifenStatusBadge({ estado }: { estado: EstadoSifen }) {
 }
 
 function TopBar({ alerts, onOpenAlerts, negocio, establecimiento, sifen }: { alerts: number; onOpenAlerts: () => void; negocio: Negocio; establecimiento: string | null; sifen: EstadoSifen | null }) {
-  const { tiene } = useSesion()
+  const { usuario, tiene, sucursal, cambiarSucursal } = useSesion()
   const nombre = negocio.nombre ?? 'Mi negocio'
+  const conSucursales = !unaSola(usuario.alcance)
   const textoAlertas = alerts > 0 ? `Alertas de stock: ${contar(alerts, 'pendiente')}` : 'Alertas de stock: ninguna pendiente'
-  return <header className={styles.topbar}>
+  return <header className={conSucursales ? `${styles.topbar} ${deSucursal.barra}` : styles.topbar}>
     <div className={styles.brand}><div className={styles.brandMark}>{negocio.logoSha256 ? <img className={styles.brandLogoImage} src={urlLogo(negocio.logoSha256)} alt={`Logo de ${nombre}`} /> : <Grid2X2 size={19} />}</div><div><strong>{nombre}</strong><small>FARMACIA POS</small></div></div>
-    <div className={styles.topRight}>{establecimiento && <div className={styles.establishment}>{establecimiento}</div>}{sifen && <SifenStatusBadge estado={sifen}/>}<BotonModo />{tiene('articulos.ver') && <button type="button" className={styles.iconButton} aria-label={textoAlertas} title={textoAlertas} onClick={onOpenAlerts}><Bell size={18}/>{alerts > 0 && <i />}</button>}<UserChip /></div>
+    <div className={styles.topRight}>{conSucursales ? <SucursalDelEncabezado alcance={usuario.alcance} sucursal={sucursal} onCambiar={cambiarSucursal}/> : establecimiento && <div className={styles.establishment}>{establecimiento}</div>}{sifen && <SifenStatusBadge estado={sifen}/>}<BotonModo />{tiene('articulos.ver') && <button type="button" className={styles.iconButton} aria-label={textoAlertas} title={textoAlertas} onClick={onOpenAlerts}><Bell size={18}/>{alerts > 0 && <i />}</button>}<UserChip /></div>
   </header>
 }
 

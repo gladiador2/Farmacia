@@ -18,6 +18,7 @@ import type { AvisoReceta } from '@/lib/farmacia/recetas-usadas'
 import { hoyParaguay } from '@/lib/pos/fechas'
 import { uuidNuevo } from '@/lib/pos/uuid'
 import type { ArticuloCatalogo, PosMode, ResultadoVenta } from '@/lib/pos-types'
+import { enCual, textoSoloMira } from '@/lib/sucursales/alcance'
 import {
   agregarPresentacion, aplicarDescuento, aplicarLote, articulosConReceta, cambiarCantidad, elegirLote, factorDe, itemsPedido, liquidacionCarrito, ponerCantidad,
   descuentoListaLinea, descuentoMaximo, descuentosCarrito, precioListaLinea, presentacionDe, presentacionesEnVenta, refrescarArticulos, totalCarrito, totalLinea,
@@ -39,6 +40,7 @@ import PosModoVenta from './pos-modo-venta'
 import PosRecetaDialog from './pos-receta-dialog'
 import PosRevisar from './pos-revisar'
 import { useSesion } from './pos-sesion-provider'
+import { AvisoSoloVer, irASucursal } from './pos-sucursal'
 import PosTicketPreview from './pos-ticket-preview'
 import { GrillaProductos, GrillaVenta } from './pos-venta-clasica'
 import { useEscape } from './usar-escape'
@@ -143,7 +145,7 @@ function ResultadoModal({ resultado, impresion, onCerrar }: { resultado: Resulta
 /** Pantalla de venta (SPEC 5.3, T44–T45): catálogo del esquema pos, carrito con un lote por línea y cobro real. Es la misma
  *  venta en los dos modos: Táctil la dibuja con tarjetas y Clásico con grillas (pos-venta-clasica.tsx). */
 export default function PosVenta({ mode, onMode }: { mode: PosMode; onMode: (mode: PosMode) => void }) {
-  const { usuario, tiene } = useSesion()
+  const { usuario, tiene, sucursal, cambiarSucursal, eligiendoSucursal } = useSesion()
   const { caja, varias: variasCajas, recargar: recargarCajas, conCaja, porLaCaja, pidiendo: pidiendoCaja } = useCaja()
   const [ajustes, setAjustes] = useState<AjustesVenta>(AJUSTES_POR_DEFECTO)
   const [ajustesLeidos, setAjustesLeidos] = useState(false)
@@ -158,6 +160,8 @@ export default function PosVenta({ mode, onMode }: { mode: PosMode; onMode: (mod
   // La venta que había antes de recargar la página: undefined hasta leerla; null cuando ya está en el carrito (o no había).
   const [porRecuperar, setPorRecuperar] = useState<CarritoGuardado | null | undefined>(undefined)
   const [errorRecuperar, setErrorRecuperar] = useState(false)
+  // Quedó en otra sucursal: acá no se repone, porque los lotes y la caja son de allá. Se vuelve a ella o se descarta.
+  const quedoEnOtra = porRecuperar && porRecuperar.sucursalId !== sucursal.id ? porRecuperar : null
   const [cobroAbierto, setCobroAbierto] = useState(false)
   // La clave del cobro no cambia con el carrito: si se pierde la respuesta puede que la venta ya esté registrada, y con la
   // misma clave el servidor dice cuál es en lugar de cobrar otra.
@@ -182,7 +186,7 @@ export default function PosVenta({ mode, onMode }: { mode: PosMode; onMode: (mod
   const carrito = useRef<HTMLElement>(null)
   const [verCarrito, setVerCarrito] = useState(false)
   const clasico = mode === 'keyboard'
-  const hayDialogo = cobroAbierto || recetaAbierta || pedidoAutorizacion !== null || resultado !== null || pidiendoCaja
+  const hayDialogo = cobroAbierto || recetaAbierta || pedidoAutorizacion !== null || resultado !== null || pidiendoCaja || eligiendoSucursal
 
   const ctx: ContextoFefo = useMemo(() => ({ hoy: hoyParaguay(), diasBloqueo: ajustes.diasBloqueo }), [ajustes.diasBloqueo])
   const suma = totalCarrito(lineas)
@@ -208,16 +212,20 @@ export default function PosVenta({ mode, onMode }: { mode: PosMode; onMode: (mod
   // reconoce la venta en lugar de cobrarla otra vez.
   useEffect(() => {
     const guardada = leerVenta(usuario.id)
+    if (guardada && guardada.sucursalId !== sucursal.id) {
+      setPorRecuperar(guardada.lineas.length > 0 || guardada.idempotencia ? guardada : null)
+      return
+    }
     if (guardada?.idempotencia) {
       setIdempotencia(guardada.idempotencia)
       setSinRespuesta(true)
     }
     if (guardada) setAutorizaciones(guardada.autorizaciones)
     setPorRecuperar(guardada && guardada.lineas.length > 0 ? guardada : null)
-  }, [usuario.id])
+  }, [usuario.id, sucursal.id])
 
   useEffect(() => {
-    if (!porRecuperar || !ajustesLeidos || errorRecuperar) return
+    if (!porRecuperar || quedoEnOtra || !ajustesLeidos || errorRecuperar) return
     let vivo = true
     const ids = [...new Set(porRecuperar.lineas.map((l) => l.articuloId))]
     Promise.all(ids.map((id) => llamarApi<ArticuloCatalogo>('GET', `/api/articulos/${id}`).catch((e: unknown) => {
@@ -233,11 +241,11 @@ export default function PosVenta({ mode, onMode }: { mode: PosMode; onMode: (mod
       })
       .catch(() => { if (vivo) setErrorRecuperar(true) })
     return () => { vivo = false }
-  }, [porRecuperar, ajustesLeidos, errorRecuperar, ctx, avisar])
+  }, [porRecuperar, quedoEnOtra, ajustesLeidos, errorRecuperar, ctx, avisar])
 
   useEffect(() => {
-    if (porRecuperar === null) guardarVenta(usuario.id, { idempotencia: sinRespuesta ? idempotencia : null, lineas, autorizaciones })
-  }, [porRecuperar, usuario.id, idempotencia, sinRespuesta, lineas, autorizaciones])
+    if (porRecuperar === null) guardarVenta(usuario.id, sucursal.id, { idempotencia: sinRespuesta ? idempotencia : null, lineas, autorizaciones })
+  }, [porRecuperar, usuario.id, sucursal.id, idempotencia, sinRespuesta, lineas, autorizaciones])
 
   // Catálogo: sin texto, la primera página; con texto, la búsqueda rápida (código de barras o nombre/principio).
   useEffect(() => {
@@ -342,6 +350,7 @@ export default function PosVenta({ mode, onMode }: { mode: PosMode; onMode: (mod
 
   const abrirCobro = useCallback(() => {
     if (lineas.length === 0) return
+    if (!sucursal.propia) return avisar(textoSoloMira(sucursal))
     if (lineas.some((l) => l.revisar)) return avisar('Revisá las líneas marcadas antes de cobrar')
     conCaja(() => {
       setEntregado(String(total))
@@ -350,7 +359,7 @@ export default function PosVenta({ mode, onMode }: { mode: PosMode; onMode: (mod
       setPorAceptar(null)
       setCobroAbierto(true)
     })
-  }, [lineas, total, avisar, conCaja])
+  }, [lineas, total, avisar, conCaja, sucursal])
 
   useEffect(() => {
     const tecla = (e: KeyboardEvent) => {
@@ -487,11 +496,23 @@ export default function PosVenta({ mode, onMode }: { mode: PosMode; onMode: (mod
   const fecha = new Intl.DateTimeFormat('es-PY', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'America/Asuncion' }).format(new Date()).toUpperCase()
 
   // Lo que se muestra igual en los dos modos.
-  const elegirModo = <><CajaDeLaTerminal/><PosModoVenta modo={mode} onModo={onMode}/></>
+  const avisoCaja = (clase?: string) => (sucursal.propia ? <AvisoCaja className={clase}/> : <AvisoSoloVer className={clase} sucursal={sucursal} onCambiar={cambiarSucursal}/>)
+  const elegirModo = <>{sucursal.propia && <CajaDeLaTerminal/>}<PosModoVenta modo={mode} onModo={onMode}/></>
   const conteo = cargando ? 'Buscando…' : encontrados > articulos.length ? `${articulos.length} de ${contar(encontrados, 'producto')} · escribí para encontrar los demás` : contar(encontrados, 'producto')
   const sinProductos = 'No se encontraron productos para esta búsqueda.'
   const botonLimpiar = <button onClick={limpiar} disabled={!lineas.length} className={styles.clearButton}>Limpiar</button>
-  const sinLineas = porRecuperar ? <div className={styles.emptyCart}>
+  const dondeQuedo = quedoEnOtra && usuario.alcance.sucursales.find((s) => s.id === quedoEnOtra.sucursalId && s.propia)
+  const sinLineas = quedoEnOtra ? <div className={styles.emptyCart}>
+    <div><AlertTriangle size={22}/></div>
+    <b>{quedoEnOtra.idempotencia ? 'Quedó un cobro sin confirmar' : 'Hay una venta sin cobrar'} {enCual(usuario.alcance, quedoEnOtra.sucursalId)}</b>
+    <span>{!quedoEnOtra.idempotencia ? `Tiene ${contar(quedoEnOtra.lineas.length, 'línea')}`
+      : dondeQuedo && quedoEnOtra.lineas.length > 0 ? 'Si ya estaba registrado, al confirmarlo allá no se cobra otra vez' : 'Antes de cobrarlo de nuevo, hay que fijarse en «Ventas» si se registró'}</span>
+    <p className={estilos.recuperar}>
+      {dondeQuedo && <button type="button" className={styles.primarySmall} onClick={() => irASucursal(dondeQuedo.id)}>Volver a «{dondeQuedo.nombre}»</button>}
+      <button type="button" className={styles.secondaryButton} onClick={() => setPorRecuperar(null)}>Descartar</button>
+    </p>
+  </div>
+    : porRecuperar ? <div className={styles.emptyCart}>
     <div>{errorRecuperar ? <AlertTriangle size={22}/> : <RefreshCw size={22}/>}</div>
     <b>{errorRecuperar ? 'No se pudo recuperar la venta' : 'Recuperando la venta…'}</b>
     <span>{errorRecuperar ? `Quedó sin cobrar una venta de ${contar(porRecuperar.lineas.length, 'línea')}. Revisá la conexión.` : 'Estaba sin cobrar cuando se recargó la página'}</span>
@@ -518,7 +539,7 @@ export default function PosVenta({ mode, onMode }: { mode: PosMode; onMode: (mod
 
   const clasica = () => <div className={estilosClasica.contenido} inert={hayDialogo}>
     <h1 className={styles.visuallyHidden}>Punto de venta</h1>
-    <AvisoCaja/>
+    {avisoCaja()}
     <GrillaProductos entrada={entrada} query={query} onQuery={setQuery} onCodigo={(e) => void alEnter(e)} articulos={errorCatalogo ? [] : articulos} conteo={conteo}
       mensaje={errorCatalogo ?? (cargando ? 'Buscando…' : sinProductos)} onAgregar={agregar}>{elegirModo}</GrillaProductos>
     <section className={estilosClasica.panelVenta}>
@@ -537,8 +558,8 @@ export default function PosVenta({ mode, onMode }: { mode: PosMode; onMode: (mod
 
   const tactil = () => <>
     <section className={styles.catalogPane}>
-      <AvisoCaja className={estilos.avisoCaja}/>
-      <div className={styles.pageHeading}><div><span className={styles.eyebrow}>{fecha}</span><h1>Hola, {usuario.nombre.split(' ')[0]}</h1><p>Lista para una nueva venta.</p></div><div className={estilos.modo}>{elegirModo}</div></div>
+      {avisoCaja(estilos.avisoCaja)}
+      <div className={styles.pageHeading}><div><span className={styles.eyebrow}>{fecha}</span><h1>Hola, {usuario.nombre.split(' ')[0]}</h1><p>{sucursal.propia ? 'Lista para una nueva venta.' : 'Precios y stock de esta sucursal.'}</p></div><div className={estilos.modo}>{elegirModo}</div></div>
       <div className={styles.searchBox}>
         <Search size={17}/>
         <input ref={entrada} value={query} onChange={(e) => setQuery(e.target.value)} onKeyDown={(e) => void alEnter(e)} placeholder="Escanear código de barras o buscar por nombre, principio activo o SKU" aria-label="Buscar producto"/>
@@ -552,8 +573,8 @@ export default function PosVenta({ mode, onMode }: { mode: PosMode; onMode: (mod
         </div>}
     </section>
 
-    {(lineas.length > 0 || errorRecuperar) && <button type="button" className={estilos.resumen} onClick={() => setVerCarrito(true)}>
-      <ShoppingBag size={17} aria-hidden="true"/> {errorRecuperar ? <span>Hay una venta sin recuperar</span> : <><span>Ver la venta ({lineas.length})</span> <b>Gs. {money(total)}</b></>}
+    {(lineas.length > 0 || errorRecuperar || quedoEnOtra) && <button type="button" className={estilos.resumen} onClick={() => setVerCarrito(true)}>
+      <ShoppingBag size={17} aria-hidden="true"/> {errorRecuperar || quedoEnOtra ? <span>Hay una venta sin recuperar</span> : <><span>Ver la venta ({lineas.length})</span> <b>Gs. {money(total)}</b></>}
     </button>}
 
     <section ref={carrito} className={`${styles.cartPanel} ${estilos.carrito}`}>

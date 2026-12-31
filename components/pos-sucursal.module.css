@@ -1,0 +1,169 @@
+/* La sucursal: en el encabezado, el diálogo para elegirla y el aviso de que en esa solo se mira. */
+
+/* --- Encabezado ------------------------------------------------------------ */
+/* El nombre se ve en cualquier ancho: si falta lugar se achica primero la marca, que es la misma en todas. */
+.barra > div:first-child > div:last-child,
+.barra > div:last-child {
+  min-width: 0;
+}
+
+.barra > div:last-child > :not(.actual) {
+  flex: none;
+}
+
+@media (max-width: 1120px) {
+  .barra > div:first-child {
+    min-width: 0;
+  }
+
+  .barra > div:last-child {
+    flex: none;
+    max-width: calc(100% - 60px);
+  }
+}
+
+@media (max-width: 650px) {
+  .barra {
+    flex-wrap: nowrap;
+  }
+}
+
+.barra .actual {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  max-width: 180px;
+  height: 34px;
+  padding: 0 10px;
+  border: 1px solid var(--borde);
+  border-radius: var(--radio);
+  background: var(--superficie-2);
+  color: var(--texto);
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+@media (min-width: 1121px) {
+  .barra .actual {
+    max-width: 260px;
+  }
+}
+
+.barra button.actual:hover {
+  border-color: var(--borde-fuerte);
+}
+
+.actual svg {
+  flex: none;
+  color: var(--texto-suave);
+}
+
+.nombre {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.actual small {
+  flex: none;
+  color: color-mix(in oklab, var(--aviso) 85%, var(--texto));
+  font-size: 11px;
+}
+
+/* --- Diálogo ---------------------------------------------------------------- */
+/* Va fuera de la aplicación, que puede no estar: esta capa solo le presta sus estilos. */
+.capa {
+  display: contents;
+}
+
+.dialogo:focus {
+  outline: none;
+}
+
+.mensaje {
+  margin: 0 0 14px;
+  color: var(--texto);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.nota {
+  margin: 12px 0 0;
+  color: var(--texto-suave);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.opciones {
+  display: grid;
+  gap: 7px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.opciones button {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 46px;
+  padding: 8px 13px;
+  border: 1px solid var(--borde);
+  border-radius: var(--radio);
+  background: var(--superficie);
+  font-size: 14px;
+  text-align: left;
+}
+
+.opciones button:hover:enabled {
+  border-color: var(--acento);
+  background: var(--acento-suave);
+}
+
+.opciones button:disabled {
+  background: var(--superficie-2);
+  cursor: default;
+}
+
+.opciones svg {
+  flex: none;
+  color: var(--texto-suave);
+}
+
+.opciones b {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.opciones small {
+  flex: none;
+  margin-left: auto;
+  color: var(--texto-suave);
+  font-size: 11px;
+}
+
+/* --- En la venta ------------------------------------------------------------ */
+.aviso {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 9px;
+  padding: 9px 13px;
+  border: 1px solid var(--aviso-borde);
+  border-radius: var(--radio);
+  background: var(--aviso-suave);
+  color: var(--texto);
+  font-size: 12px;
+}
+
+.aviso > svg {
+  flex: none;
+  color: var(--aviso);
+}
+
+.aviso > span {
+  flex: 1 1 180px;
+}

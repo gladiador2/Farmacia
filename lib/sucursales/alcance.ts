@@ -106,14 +106,19 @@ function requiere(mensaje: string, opciones: readonly SucursalRef[]): ErrorPos {
     return new ErrorPos('REQUIERE_SUCURSAL', mensaje, opciones.map(({ id, nombre }) => ({ id, nombre })))
 }
 
-function faltaElegir(a: AlcanceSucursales): ErrorPos {
-    if (a.sucursales.length === 0) return requiere('No tenés ninguna sucursal asignada: pedile a quien administra los usuarios', [])
-    return requiere(a.ajena ? 'Ya no podés ver esa sucursal: elegí otra' : 'Elegí en qué sucursal estás trabajando', a.sucursales)
+/** Por qué hay que elegir una sucursal. Lo dicen igual el servidor y las pantallas. */
+export function textoFaltaElegir(a: AlcanceSucursales): string {
+    if (a.sucursales.length === 0) return 'No tenés ninguna sucursal asignada: pedile a quien administra los usuarios'
+    return a.ajena ? 'Ya no podés ver esa sucursal: elegí otra' : 'Elegí en qué sucursal estás trabajando'
 }
 
-function soloMira(s: SucursalVisible): ErrorPos {
-    return new ErrorPos('SIN_PERMISO', s.activa ? `No trabajás en «${s.nombre}»: solo podés ver sus datos` : `«${s.nombre}» está cerrada: solo podés ver sus datos`)
-}
+/** Por qué en esa sucursal se mira y no se opera. */
+export const textoSoloMira = (s: SucursalVisible): string =>
+    s.activa ? `No trabajás en «${s.nombre}»: solo podés ver sus datos` : `«${s.nombre}» está cerrada: solo podés ver sus datos`
+
+const faltaElegir = (a: AlcanceSucursales): ErrorPos => requiere(textoFaltaElegir(a), a.sucursales)
+
+const soloMira = (s: SucursalVisible): ErrorPos => new ErrorPos('SIN_PERMISO', textoSoloMira(s))
 
 /** Para mirar: la actual. */
 export function sucursalVista(a: AlcanceSucursales): number {
