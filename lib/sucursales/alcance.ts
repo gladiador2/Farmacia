@@ -1,0 +1,116 @@
+// Qué sucursales alcanza quien hace un pedido: cuáles ve y en cuál trabaja. Son cosas distintas: ver todas no habilita a
+// vender, anular ni ajustar en una que no se tiene asignada. Puro: las sucursales y los permisos los lee sucursales.ts.
+import type { Permiso } from '../auth/catalogo-permisos.ts'
+import { ErrorPos } from '../pos/errores.ts'
+import { sucursalDeTexto } from './terminal.ts'
+
+export interface SucursalRef {
+    id: number
+    nombre: string
+}
+
+export interface SucursalVisible extends SucursalRef {
+    activa: boolean
+    /** Puede trabajar en ella. */
+    propia: boolean
+    /** Con qué establecimiento factura; null = el de «Emisión por defecto». */
+    establecimiento: string | null
+}
+
+export interface AlcanceSucursales {
+    /** La sucursal de este pedido; null = falta elegirla. */
+    actual: number | null
+    /** Pidió una que no puede ver, o la perdió mientras trabajaba. */
+    ajena: boolean
+    /** Ve todas y también lo que es de toda la empresa. */
+    todas: boolean
+    /** Solo las que ve. */
+    sucursales: readonly SucursalVisible[]
+}
+
+/** Quién pide y desde dónde. No es el `Actor` del motor (lib/sifen/domain/actor.ts). */
+export interface ActorPos {
+    usuarioId: number
+    permisos: ReadonlySet<Permiso>
+    alcance: AlcanceSucursales
+}
+
+export interface FilaSucursal extends SucursalRef {
+    activa: boolean
+    asignada: boolean
+    establecimiento: string | null
+}
+
+/** Recibe todas las sucursales, también las cerradas: cerrar una no puede devolverle a nadie el alcance de cuando había una sola. */
+export function armarAlcance(filas: readonly FilaSucursal[], permisos: ReadonlySet<Permiso>): AlcanceSucursales {
+    const unica = filas.length === 1
+    const administra = permisos.has('sucursales.administrar')
+    const todas = unica || administra || permisos.has('sucursales.ver_todas')
+    return {
+        actual: null,
+        ajena: false,
+        todas,
+        sucursales: filas
+            .filter((f) => todas || f.asignada)
+            .map((f) => ({ id: f.id, nombre: f.nombre, activa: f.activa, propia: f.activa && (unica || administra || f.asignada), establecimiento: f.establecimiento })),
+    }
+}
+
+const siLaVe = (a: AlcanceSucursales, id: number | null): number | null => (a.sucursales.some((s) => s.id === id) ? id : null)
+
+/**
+ * La sucursal de este pedido: la que dice la pantalla, la de la terminal o la única posible. No lanza: salir o cambiar la clave
+ * tienen que andar aunque la sucursal ya no sirva.
+ */
+export function elegirSucursal(a: AlcanceSucursales, pedida: { cabecera: string | null; cookie: string | null }): AlcanceSucursales {
+    if (pedida.cabecera !== null) {
+        const actual = siLaVe(a, sucursalDeTexto(pedida.cabecera))
+        return { ...a, actual, ajena: actual === null }
+    }
+    const propias = a.sucursales.filter((s) => s.propia)
+    const posibles = propias.length === 1 ? propias : a.sucursales
+    return { ...a, actual: siLaVe(a, sucursalDeTexto(pedida.cookie)) ?? (posibles.length === 1 ? posibles[0].id : null), ajena: false }
+}
+
+export const idsVisibles = (a: AlcanceSucursales): number[] => a.sucursales.map((s) => s.id)
+
+function requiere(mensaje: string, opciones: readonly SucursalRef[]): ErrorPos {
+    return new ErrorPos('REQUIERE_SUCURSAL', mensaje, opciones.map(({ id, nombre }) => ({ id, nombre })))
+}
+
+function faltaElegir(a: AlcanceSucursales): ErrorPos {
+    if (a.sucursales.length === 0) return requiere('No tenés ninguna sucursal asignada: pedile a quien administra los usuarios', [])
+    return requiere(a.ajena ? 'Ya no podés ver esa sucursal: elegí otra' : 'Elegí en qué sucursal estás trabajando', a.sucursales)
+}
+
+function soloMira(s: SucursalVisible): ErrorPos {
+    return new ErrorPos('SIN_PERMISO', s.activa ? `No trabajás en «${s.nombre}»: solo podés ver sus datos` : `«${s.nombre}» está cerrada: solo podés ver sus datos`)
+}
+
+/** Para mirar: la actual. */
+export function sucursalVista(a: AlcanceSucursales): number {
+    if (a.actual === null) throw faltaElegir(a)
+    return a.actual
+}
+
+/** Para operar: la actual, si trabaja en ella. */
+export function sucursalDe(a: AlcanceSucursales): number {
+    const id = sucursalVista(a)
+    const s = a.sucursales.find((x) => x.id === id)
+    if (!s) throw faltaElegir(a)
+    if (!s.propia) throw soloMira(s)
+    return id
+}
+
+/** Lo de una sucursal que no ve se contesta igual que lo que no existe: `noExiste` es ese mismo texto. */
+export function exigirVisible(a: AlcanceSucursales, sucursalId: number, noExiste: string): void {
+    if (siLaVe(a, sucursalId) === null) throw new ErrorPos('NO_ENCONTRADO', noExiste)
+}
+
+/** Se opera solo en la sucursal que muestra la pantalla: para tocar lo de otra propia hay que cambiarse antes. */
+export function exigirActual(a: AlcanceSucursales, sucursalId: number, noExiste: string): void {
+    const s = a.sucursales.find((x) => x.id === sucursalId)
+    if (!s) throw new ErrorPos('NO_ENCONTRADO', noExiste)
+    if (!s.propia) throw soloMira(s)
+    if (a.actual !== sucursalId) throw requiere(`Es de «${s.nombre}»: cambiá a esa sucursal para seguir`, [s])
+}

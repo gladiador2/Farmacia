@@ -14,6 +14,7 @@ export type CodigoErrorPos =
     | 'CONFLICTO'
     | 'STOCK_INSUFICIENTE'
     | 'CAJA_CERRADA'
+    | 'REQUIERE_SUCURSAL'
     | 'LOTE_NO_VENDIBLE'
     | 'ESTADO_NO_PERMITE'
     | 'RECETA_REQUERIDA'
@@ -37,6 +38,7 @@ export const ESTADO_HTTP: Record<CodigoErrorPos, number> = {
     CONFLICTO: 409,
     STOCK_INSUFICIENTE: 409,
     CAJA_CERRADA: 409,
+    REQUIERE_SUCURSAL: 409,
     LOTE_NO_VENDIBLE: 409,
     ESTADO_NO_PERMITE: 409,
     RECETA_REQUERIDA: 422,

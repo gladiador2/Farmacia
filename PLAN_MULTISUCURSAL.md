@@ -309,16 +309,16 @@ Depende de: decisiones 1, 2 y 4.
 
 **Deja:** las tablas, las funciones, la vista y los permisos del anexo A.1.
 
-- [ ] Pruebas que fallan:
+- [x] Pruebas que fallan:
   - `I-SUC-01` lo que se inserta sin sucursal queda en la 1: `INSERT INTO pos.lotes (articulo_id, numero, vencimiento)` devuelve
     `sucursal_id === 1`.
   - `I-SUC-02` todavía no se puede crear la segunda: `INSERT INTO pos.sucursales (nombre) VALUES ('Norte')` → `code === '23505'`,
     `constraint === 'sucursales_una_sola'`.
   - `I-SUC-03` con una sola, los dos `verificar_libro` dan lo mismo: `pos.verificar_libro($1)` y `pos.verificar_libro(1, $1)` → `[]`.
-- [ ] `corepack pnpm test migraciones` → falla: no existe `pos.sucursales`.
-- [ ] Copiar el anexo A.1 y agregar los dos permisos a `PERMISOS`, con el mismo texto que en la migración (I-MIG-02 los compara).
-- [ ] Verificación estándar y `corepack pnpm test:e2e`: 0 fallas **sin tocar ninguna prueba ni otra línea del programa**.
-- [ ] Commit: «Agregar las sucursales a la base».
+- [x] `corepack pnpm test migraciones` → falla: no existe `pos.sucursales`.
+- [x] Copiar el anexo A.1 y agregar los dos permisos a `PERMISOS`, con el mismo texto que en la migración (I-MIG-02 los compara).
+- [x] Verificación estándar y `corepack pnpm test:e2e`: 0 fallas **sin tocar ninguna prueba ni otra línea del programa**.
+- [x] Commit: «Agregar las sucursales a la base».
 
 #### M02 · La base de dos sucursales para probar (mediano)
 
@@ -345,17 +345,17 @@ export async function dosSucursales(usuarioId: number): Promise<{ centro: Sucurs
 (probado; con la de pendientes sola, el migrador corta). El corredor manda los `*.sucursales.test.ts` a una segunda base,
 `farmacia_pos_sucursales_test`, creada así, y también la borra al terminar.
 
-- [ ] Pruebas que fallan:
+- [x] Pruebas que fallan:
   - `I-SUC-04` en dos sucursales se repiten el número de lote, el lote «S/L», el folio 1 y «Caja 1»; los dos libros, `[]`.
   - `I-SUC-05` la base rechaza: vender en Centro un lote de Norte (`23503`, `movimientos_venta_sucursal`), mudar un lote
     (`23514`), devolver en la caja de Norte una venta de Centro (`23503`), insertar un lote sin sucursal (`23502`) y correr
     `deshacer_0013.sql` («Ya hay más de una sucursal»).
   - `I-SUC-06` (en `migraciones.test.ts`, dentro de una transacción que se descarta) con una sola, correr 0013 y después
     `deshacer_0013.sql` deja iguales `pg_indexes`, `pg_constraint` y los `column_default` del esquema `pos`.
-- [ ] `corepack pnpm test sucursales migraciones` → falla: no existen la segunda base ni los archivos.
-- [ ] Implementar. `configurarSifenPrueba`, que ya existe, carga el 001, y el 002 va por la API del motor. Norte y su caja se
+- [x] `corepack pnpm test sucursales migraciones` → falla: no existen la segunda base ni los archivos.
+- [x] Implementar. `configurarSifenPrueba`, que ya existe, carga el 001, y el 002 va por la API del motor. Norte y su caja se
   crean por SQL; las cajas se abren con `abrirCaja`.
-- [ ] Verificación estándar. Commit: «Probar con dos sucursales».
+- [x] Verificación estándar. Commit: «Probar con dos sucursales».
 
 ### Etapa 2 — Quién puede qué
 
@@ -374,7 +374,7 @@ export const sucursalDeTexto: (valor: string | null | undefined) => number | nul
 export const cookieDeSucursal: (id: number) => string                              // como cookieDeCaja
 ```
 
-- [ ] Pruebas que fallan (`C` = Centro, id 1; `N` = Norte, id 2; `cajero` = `new Set(['ventas.crear'])`):
+- [x] Pruebas que fallan (`C` = Centro, id 1; `N` = Norte, id 2; `cajero` = `new Set(['ventas.crear'])`):
   - `U-SUC-01` una sola, sin asignar: `armarAlcance([C], cajero)` → `todas === true`, `propia === true`; sin cabecera ni cookie,
     `elegirSucursal` deja `actual === 1`.
   - `U-SUC-02` dos, asignada N: `idsVisibles(a)` → `[2]`, `todas === false`; sin cabecera ni cookie, `actual === 2`.
@@ -387,8 +387,8 @@ export const cookieDeSucursal: (id: number) => string                           
   - `U-SUC-06` `exigirVisible(a, 1, 'No existe la venta')` desde N lanza `NO_ENCONTRADO` con ese texto; `exigirActual` sigue la
     tabla de la sección 9.
   - `U-SUC-07` una cerrada se ve (si estaba asignada) y no es propia; con dos filas y una cerrada, el alcance **no** pasa a `todas`.
-- [ ] `corepack pnpm test alcance` → falla: no existe el módulo.
-- [ ] Implementar. Verificación estándar. Commit: «Definir qué sucursales alcanza cada usuario».
+- [x] `corepack pnpm test alcance` → falla: no existe el módulo.
+- [x] Implementar. Verificación estándar. Commit: «Definir qué sucursales alcanza cada usuario».
 
 #### M04 · Sesión y guarda (grande)
 
