@@ -16,7 +16,7 @@ import { diaDeFiltro } from '../pos/fechas.ts'
 import { bloquearClave, hashDePedido } from '../pos/idempotencia.ts'
 import { datosDelNegocio } from '../pos/negocio.ts'
 import type { ArqueoDetalle, ArqueoResumen, CuentasArqueo, ImporteMedio, MedioCaja, OperacionCaja, TipoMovimientoCaja } from '../pos-types.ts'
-import { enCual, exigirActual, exigirVisible } from '../sucursales/alcance.ts'
+import { enCual, exigirActual, exigirVisible, textoSoloMira } from '../sucursales/alcance.ts'
 import type { ActorPos } from '../sucursales/alcance.ts'
 import { sucursalImpresa } from '../sucursales/sucursales.ts'
 import { conciliarVentas } from '../ventas/conciliar.ts'
@@ -153,6 +153,9 @@ export async function abrirCaja(cajaId: number, datos: unknown, s: ActorPos): Pr
     const { fondoInicial } = validar(esquemaApertura, datos)
     const id = await enTransaccion(async (c) => {
         const caja = await trabarCaja(c, cajaId, s)
+        // Se lee con la caja trabada: el alcance es de cuando empezó el pedido, y mientras tanto pueden haber cerrado la sucursal.
+        const [sucursal] = await consultar<{ nombre: string; activa: boolean }>('SELECT nombre, activa FROM pos.sucursales WHERE id = $1', [caja.sucursal_id], c)
+        if (!sucursal.activa) throw new ErrorPos('SIN_PERMISO', textoSoloMira(sucursal))
         if (!caja.activa) throw new ErrorPos('ESTADO_NO_PERMITE', `«${caja.nombre}» está desactivada`)
         const abierto = await arqueoAbiertoDe(c, cajaId)
         if (abierto) throw new ErrorPos('CONFLICTO', `«${caja.nombre}» ya está abierta: la abrió ${abierto.abierto_por} el ${fechaHora(abierto.abierto_en.toISOString())}`, [{ arqueoId: abierto.id }])

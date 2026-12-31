@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from 'react'
 import { flushSync } from 'react-dom'
-import { Activity, AlertTriangle, Bell, BookOpen, FileText, Grid2X2, Layers3, Menu, Moon, Package, Settings2, ShieldCheck, ScrollText, ShoppingCart, Siren, SlidersHorizontal, Sun, Truck, Wallet, X } from 'lucide-react'
+import { Activity, AlertTriangle, Bell, BookOpen, FileText, Grid2X2, Layers3, Menu, Moon, Package, Settings2, ShieldCheck, ScrollText, ShoppingCart, Siren, SlidersHorizontal, Store, Sun, Truck, Wallet, X } from 'lucide-react'
 import type { CajaEstado, PosMode, SifenState } from '@/lib/pos-types'
 import { contar } from '@/lib/format'
 import { cookieDeModo } from '@/lib/modo-venta'
@@ -19,6 +19,7 @@ import deSucursal from './pos-sucursal.module.css'
 import { useApariencia } from './pos-apariencia-provider'
 import CajaProvider from './pos-caja-provider'
 import PosCaja from './pos-caja'
+import PosSucursales from './pos-sucursales'
 import PosUsuarios from './pos-usuarios'
 import PosKardex from './pos-kardex'
 import PosComprobantesConfig from './pos-comprobantes-config'
@@ -67,6 +68,7 @@ const navItems: { id: string; label: string; icon: typeof Activity; permiso: Per
   { id: 'semaforo', label: 'Estado de SIFEN', icon: Siren, permiso: 'facturacion_electronica.ver' },
   { id: 'receipts', label: 'Ticket y KuDE', icon: FileText, permiso: 'comprobantes.configurar' },
   { id: 'ajustes', label: 'Ajustes del POS', icon: SlidersHorizontal, permiso: 'ajustes.editar' },
+  { id: 'sucursales', label: 'Sucursales', icon: Store, permiso: 'sucursales.administrar' },
   { id: 'users', label: 'Usuarios', icon: ShieldCheck, permiso: 'usuarios.administrar' },
   { id: 'bitacora', label: 'Bitácora', icon: ScrollText, permiso: 'auditoria.ver' },
 ]
@@ -132,6 +134,7 @@ function Sidebar({ active, setActive, alerts, negocio, sifen }: { active: string
 
 function OperationsView({ section, onTotalAlertas }: { section: string; onTotalAlertas: (n: number) => void }) {
   if (section === 'users') return <PosUsuarios/>
+  if (section === 'sucursales') return <PosSucursales/>
   if (section === 'caja') return <PosCaja/>
   if (section === 'libro') return <PosLibroControlados/>
   if (section === 'bitacora') return <PosBitacora/>

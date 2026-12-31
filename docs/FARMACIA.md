@@ -70,7 +70,8 @@ Los 27 permisos tienen su descripción en «Usuarios». Los que más se usan:
 | `sucursales.ver_todas`, `sucursales.administrar` | Ver los datos de todas las sucursales; crearlas y elegir dónde trabaja cada uno. Con una sola sucursal no cambian nada |
 
 Reglas: no se puede desactivar ni quitarle el rol al último administrador activo, y nadie puede quitarse a sí mismo
-el permiso de administrar usuarios. Un cambio de permisos vale desde la siguiente acción del usuario.
+el permiso de administrar usuarios. Un cambio de permisos vale desde la siguiente acción del usuario. Con varias sucursales, en
+la misma pantalla se elige dónde trabaja cada uno (sección 13).
 
 ### Sesión
 
@@ -451,3 +452,47 @@ ingreso y en los comprobantes nuevos. El logo es el del ticket y el KuDE (`compr
 - Respaldo diario de la base `farmacia` (incluye ventas, stock, libro y facturas).
 - Guardar aparte, en lugar seguro, el valor de `SIFEN_CLAVE_CIFRADO` del `.env`: sin él hay que volver a cargar el
   certificado y el CSC.
+
+## 13. Varias sucursales
+
+Todas son de la misma empresa (un solo RUC) y trabajan contra el mismo servidor. Mientras hay una sola, el sistema no la nombra
+en ninguna pantalla: solo quien administra las sucursales ve la sección «Sucursales» en el menú.
+
+| Es de toda la empresa | Es de cada sucursal |
+|---|---|
+| Productos, precios y códigos de barra | Stock, lotes, ingresos y ajustes |
+| Usuarios, roles y permisos | Cajas, con sus arqueos y su plata |
+| Ajustes, ticket, nombre y logo | Ventas, anulaciones y devoluciones |
+| Emisor, timbrado y certificado | Establecimiento y punto con los que factura, y su numeración |
+| | Libro de controlados, con sus folios y su saldo |
+
+### Abrir una sucursal
+
+1. En «Factura electrónica», cargar su establecimiento (con su dirección, que es la que sale en el ticket), su punto de expedición
+   y dos numeraciones, una de facturas y otra de notas de crédito ([docs/SIFEN.md](./SIFEN.md) §3). Cada sucursal usa un
+   establecimiento propio.
+2. En «Sucursales», escribir el nombre, elegir con qué punto factura y «Agregar sucursal». Empieza **cerrada**, sin stock y con una
+   caja. Con qué establecimiento factura no se puede cambiar después.
+3. En «Usuarios», elegir quién trabaja ahí.
+4. En «Sucursales», «Activar». Mientras falte algo, la lista «Para activarla» dice qué es.
+
+Al agregar la segunda, la primera queda facturando con el establecimiento y el punto que tenía en «Emisión por defecto». Desde ese
+momento cambiar «Emisión por defecto» solo vale para lo que se emite a mano.
+
+### Cerrar una sucursal
+
+«Cerrar» no borra nada: sus ventas, sus facturas y su libro se siguen viendo, y se puede volver a activar. En una cerrada no se
+vende, no se ingresa ni se ajusta stock y no se abre ninguna caja. Para cerrarla no puede quedar nada a medias: sus cajas van
+cerradas con su arqueo y sus anulaciones y devoluciones, confirmadas. Si todavía tiene stock, el sistema avisa y pide confirmar.
+Siempre queda una activa por lo menos, y el establecimiento de una cerrada no se puede usar en otra.
+
+### Quién trabaja en cada una
+
+En «Usuarios», la columna «Sucursales» dice dónde trabaja cada uno; se cambia con «Cambiar», y puede ser más de una.
+
+- **Trabajar** en una sucursal es poder hacer ahí lo que permite el rol. **Ver** otra es mirar sus datos sin cambiar nada: lo da
+  «Puede ver todas, sin trabajar en ellas» (permiso `sucursales.ver_todas`), por ejemplo para un auditor o un contador.
+- Quien no trabaja en una sucursal y no ve todas no encuentra nada de ella: ni sus ventas, ni su stock, ni sus usuarios.
+- Quien administra las sucursales (`sucursales.administrar`) ve todas y puede trabajar en cualquiera.
+- Un encargado que administra usuarios pero no sucursales asigna solo donde él trabaja, no puede dar un permiso que no tiene y no
+  toca a quien puede más que él. Los roles los cambia quien ve todas: valen para toda la empresa.

@@ -19,6 +19,8 @@ interface ContextoSesion {
   permisos: ReadonlySet<Permiso>
   tiene: (p: Permiso) => boolean
   salir: () => Promise<void>
+  /** Vuelve a preguntar los permisos y las sucursales, si se cambiaron desde acá. */
+  actualizar: () => Promise<void>
   /** La de esta pantalla, siempre la misma: para cambiarla se carga de nuevo. */
   sucursal: SucursalVisible
   cambiarSucursal: () => void
@@ -136,8 +138,8 @@ export default function SesionProvider({ inicial, children }: { inicial: EstadoS
   const valor = useMemo<ContextoSesion | null>(() => {
     if (!usuario || !sucursal) return null
     const permisos = new Set<Permiso>(usuario.permisos)
-    return { usuario, permisos, tiene: (p) => permisos.has(p), salir, sucursal, cambiarSucursal, eligiendoSucursal }
-  }, [usuario, salir, sucursal, cambiarSucursal, eligiendoSucursal])
+    return { usuario, permisos, tiene: (p) => permisos.has(p), salir, actualizar: renovar, sucursal, cambiarSucursal, eligiendoSucursal }
+  }, [usuario, salir, renovar, sucursal, cambiarSucursal, eligiendoSucursal])
 
   if (!usuario) return null
   const deLaApi = !sinSucursal && pedidoSucursal !== null && pedidoSucursal !== 'cambiar' ? pedidoSucursal : null

@@ -7,6 +7,7 @@ import { leerConfig } from './config/configuracion.ts';
 import { completarDocumento } from './completado/documento.ts';
 import type { Actor } from './domain/actor.ts';
 import { ubicacionDeCiudad } from './domain/catalogos.ts';
+import { ahoraParaguay } from './domain/fechas.ts';
 import type { DocumentoDetalle, DocumentoResumen, EstadoDocumento } from './domain/contratos.ts';
 import { ErrorApi } from './domain/errores.ts';
 import { ETIQUETAS_ESTADO } from './domain/estados.ts';
@@ -18,13 +19,48 @@ import { cancelarDocumento, inutilizarNumeros } from './nucleo/eventos.ts';
 import { obtenerArchivo } from './repositorios/archivos.ts';
 import { obtenerDocumento } from './repositorios/documentos.ts';
 import { obtenerEmisor } from './repositorios/emisor.ts';
-import { obtenerEstablecimiento } from './repositorios/establecimientos.ts';
+import { listarEstablecimientos, listarPuntos, obtenerEstablecimiento, obtenerPunto } from './repositorios/establecimientos.ts';
+import { seleccionarNumeracion } from './repositorios/numeraciones.ts';
 import { nominarDocumentoApi, obtenerDetalle, obtenerResumen, valoresEmision } from './servicios/documentos.ts';
 
 /** Con qué establecimiento y punto emite una sucursal. null = con los de «Emisión por defecto». */
 export interface Emision {
   establecimiento: string;
   punto: string;
+}
+
+/** La «Emisión por defecto»: con la que factura la sucursal que no tiene una propia. */
+export async function emisionPorDefecto(c: Ejecutor): Promise<Emision> {
+  return { establecimiento: await leerConfig('emision.establecimientoPorDefecto', c), punto: await leerConfig('emision.puntoPorDefecto', c) };
+}
+
+export async function existePunto(c: Ejecutor, e: Emision): Promise<boolean> {
+  return (await obtenerPunto(c, e.establecimiento, e.punto)) !== null;
+}
+
+/** Los puntos de expedición activos, con el nombre de su establecimiento. */
+export async function puntosActivos(c: Ejecutor): Promise<(Emision & { nombre: string | null })[]> {
+  const nombres = new Map((await listarEstablecimientos(c, { soloActivos: true })).map((e) => [e.codigo, e.denominacion]));
+  return (await listarPuntos(c)).flatMap((p) => {
+    const nombre = nombres.get(p.establecimiento);
+    return p.activo && nombre !== undefined ? [{ establecimiento: p.establecimiento, punto: p.codigo, nombre }] : [];
+  });
+}
+
+/** Lo que falta para facturar y acreditar hoy con ese punto, en el ambiente configurado. Vacío = nada. */
+export async function faltaParaEmitir(c: Ejecutor, e: Emision): Promise<string[]> {
+  const cual = `${e.establecimiento}-${e.punto}`;
+  const [establecimiento, punto] = [await obtenerEstablecimiento(c, e.establecimiento), await obtenerPunto(c, e.establecimiento, e.punto)];
+  if (!establecimiento?.activo || !punto?.activo) return [`El punto ${cual} está inactivo`];
+  const ambiente = await leerConfig('sifen.ambiente', c);
+  const fecha = ahoraParaguay().slice(0, 10);
+  const faltan: string[] = [];
+  for (const [tipoDocumento, nombre] of [[1, 'factura'], [5, 'nota de crédito']] as const) {
+    if ((await seleccionarNumeracion(c, { tipoDocumento, ...e, ambiente, fecha }, false)) === null) {
+      faltan.push(`Falta una numeración de ${nombre} para ${cual} con un timbrado de ${ambiente === 'prod' ? 'producción' : 'pruebas'} vigente: se agrega en «Factura electrónica»`);
+    }
+  }
+  return faltan;
 }
 
 export interface SnapshotEmisor {

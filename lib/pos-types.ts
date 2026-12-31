@@ -198,6 +198,34 @@ export interface ImporteMedio {
   monto: number
 }
 
+/** Una sucursal, para administrarla. Lo que ve cada usuario de ellas va en su sesión (lib/sucursales/alcance.ts). */
+export interface SucursalDetalle {
+  id: number
+  nombre: string
+  activa: boolean
+  /** Con qué factura; null = con «Emisión por defecto»: es la que ya estaba y todavía no hay otra. */
+  establecimiento: string | null
+  punto: string | null
+  /** Cuántos trabajan ahí, de los que pueden entrar al sistema. */
+  usuarios: number
+  /** Lo que le falta para abrir, o para seguir facturando si ya está abierta. */
+  faltantes: string[]
+}
+
+/** Un punto de expedición de un establecimiento con el que no factura ninguna sucursal. */
+export interface PuntoLibre {
+  establecimiento: string
+  punto: string
+  nombre: string | null
+}
+
+export interface ListaSucursales {
+  sucursales: SucursalDetalle[]
+  /** Falso mientras la base admite una sola. */
+  puedeCrear: boolean
+  puntosLibres: PuntoLibre[]
+}
+
 /** Una caja y, si está abierta, el arqueo que tiene en curso. */
 export interface CajaEstado {
   id: number

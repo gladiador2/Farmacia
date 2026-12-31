@@ -10,6 +10,7 @@ import {
   obtenerConfiguracion, saludSifen, semaforoSifen,
   type AjusteEmisionSifen, type ConfiguracionCompleta, type ElementoCatalogo, type HuecosNumeracion, type SaludSistema, type SemaforoSifen,
 } from '@/lib/sifen-api'
+import { unaSola } from '@/lib/sucursales/alcance'
 import { leerArchivoBase64 } from './archivo-base64'
 import { useSesion } from './pos-sesion-provider'
 import styles from './pos-workspace.module.css'
@@ -36,9 +37,10 @@ function Seccion({ titulo, children }: { titulo: string; children: ReactNode }) 
 }
 
 export default function PosSifenSettings() {
-  const { tiene } = useSesion()
+  const { tiene, usuario } = useSesion()
   const router = useRouter()
-  const editar = tiene('facturacion_electronica.configurar')
+  const configura = tiene('facturacion_electronica.configurar')
+  const editar = configura && usuario.alcance.todas
   const [pestana, setPestana] = useState<Pestana>('general')
   const [config, setConfig] = useState<ConfiguracionCompleta | null>(null)
   const [fallo, setFallo] = useState<Fallo | null>(null)
@@ -76,7 +78,7 @@ export default function PosSifenSettings() {
     {config && config.faltantes.length === 0 && <p className={styles.moduleNotice} role="status">Todo listo para emitir en este ambiente.</p>}
     {aviso && <p className={styles.moduleNotice} role="status">{aviso}</p>}
     {fallo && <div className={styles.logoError} role="alert">{fallo.mensaje}{fallo.detalles.length > 0 && <ul>{fallo.detalles.map((d, i) => <li key={i}><b>{d.ruta}</b>: {d.mensaje}</li>)}</ul>}</div>}
-    {!editar && <p className={styles.personalizeHint}>Solo lectura: para editar hace falta el permiso «facturacion_electronica.configurar».</p>}
+    {!editar && <p className={styles.personalizeHint}>Solo lectura: {configura ? 'es la configuración de toda la empresa y la cambia quien ve todas las sucursales.' : 'para editar hace falta el permiso «facturacion_electronica.configurar».'}</p>}
     <div className={styles.categoryRow} role="tablist">{PESTANAS.map(([id, etiqueta]) => <button key={id} role="tab" aria-selected={pestana === id} className={pestana === id ? styles.categoryActive : ''} onClick={() => setPestana(id)}>{etiqueta}</button>)}</div>
     {/* Sin `minWidth: 0` un fieldset no se achica por debajo de sus tablas, y en el celular ensancha la página. */}
     {config && <fieldset disabled={!editar || ocupado} style={{ minWidth: 0, border: 0, padding: 0, margin: 0 }}>
@@ -91,6 +93,7 @@ export default function PosSifenSettings() {
 type Hacer = (accion: () => Promise<ConfiguracionCompleta | void>, ok: string) => Promise<boolean>
 
 function General({ config, hacer }: { config: ConfiguracionCompleta; hacer: Hacer }) {
+  const { usuario } = useSesion()
   const [ambiente, setAmbiente] = useState(config.sifen.ambiente)
   const [modoEnvio, setModoEnvio] = useState(config.sifen.modoEnvio)
   const [emision, setEmision] = useState<AjusteEmisionSifen>(config.emision)
@@ -118,6 +121,7 @@ function General({ config, hacer }: { config: ConfiguracionCompleta; hacer: Hace
       </form>
     </Seccion>
     <Seccion titulo="Emisión por defecto">
+      {!unaSola(usuario.alcance) && <p className={styles.personalizeHint}>El establecimiento y el punto valen para lo que se emite a mano: en la venta, cada sucursal factura con el suyo.</p>}
       <form className={FORMULARIO} onSubmit={(e) => { e.preventDefault(); void hacer(() => cambiarAjusteEmision(emision), 'Emisión guardada') }}>
         <label>Establecimiento<select value={emision.establecimientoPorDefecto} onChange={(e) => setEmision({ ...emision, establecimientoPorDefecto: e.target.value })}>{config.establecimientos.map((x) => <option key={x.codigo} value={x.codigo}>{x.codigo} · {x.denominacion ?? x.direccion}</option>)}{!config.establecimientos.some((x) => x.codigo === emision.establecimientoPorDefecto) && <option value={emision.establecimientoPorDefecto}>{emision.establecimientoPorDefecto}</option>}</select></label>
         <label>Punto de expedición<input value={emision.puntoPorDefecto} pattern="\d{3}" onChange={(e) => setEmision({ ...emision, puntoPorDefecto: e.target.value })}/></label>

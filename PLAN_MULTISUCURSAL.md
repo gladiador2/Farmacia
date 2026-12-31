@@ -799,14 +799,14 @@ export async function editarSucursal(id: number, datos: unknown, actor: ActorPos
 - El establecimiento no se cambia después de crearla. «Emisión por defecto» pasa a decir que vale para lo que se emite a mano.
 - Hasta 0013, `puedeCrear` es falso y la pantalla no ofrece crear: solo cambiar el nombre.
 
-- [ ] Pruebas que fallan:
+- [x] Pruebas que fallan:
   - `I-SUC-51` (base de una sola) antes de 0013, `puedeCrear === false` y crear la segunda → `ESTADO_NO_PERMITE`, sin dejar nada a
     medias.
   - `I-SUC-52` después, con Centro en NULL: queda con `001-001` explícito y la nueva, inactiva y con sus faltantes; no se activa hasta
     completarlos.
   - `I-SUC-53` no se cierra la única activa ni una con la caja abierta; un establecimiento usado por una cerrada no se puede repetir.
   - `E2E-SUC-05` crear una, completar lo que falta, activarla, asignarle un cajero y vender en ella.
-- [ ] Implementar. Verificación estándar y `test:e2e`. Commit: «Administrar las sucursales».
+- [x] Implementar. Verificación estándar y `test:e2e`. Commit: «Administrar las sucursales».
 
 #### M19 · Columnas, filtros y textos (grande)
 

@@ -39,7 +39,7 @@ farmacia/
 │   ├── farmacia/                  # FEFO, vencimientos, recetas (y las ya usadas), alertas, libro de controlados
 │   ├── comprobantes/, ventas/     # impuestos, ticket, plantillas, KuDE histórico; venta, anulación, devoluciones
 │   ├── caja/                      # cajas, movimientos, cuentas del arqueo, con qué se devuelve la plata
-│   ├── sucursales/                # qué sucursales alcanza cada uno (puro) y sus datos; cookie y cabecera
+│   ├── sucursales/                # qué sucursales alcanza cada uno (puro) y sus datos; cookie y cabecera; administrarlas
 │   ├── sifen/                     # Motor SIFEN copiado de BackendApp (ver lib/sifen/LEEME.md); pos-puente.ts
 │   ├── apariencia.ts              # Sistema de apariencia: tema, claro/oscuro, densidad, tamaño, bordes, contraste
 │   ├── api-cliente.ts, sifen-api.ts  # clientes del navegador
@@ -577,7 +577,12 @@ reglas, el modelo y las tareas (M01–M20) están en `PLAN_MULTISUCURSAL.md`; se
   sucursal se arma con `soloLaActual(alcance)`.
 - **Usuarios** (`lib/auth/limites-usuarios.ts`): con varias sucursales, quien administra usuarios sin administrar las sucursales no da un
   permiso que no tiene, no le cambia los datos ni la clave a quien puede más y asigna solo donde trabaja. A los de otra sucursal no
-  los ve, y si alguien también trabaja en otra, editarlo no se la quita. Los roles los cambia solo quien ve todas.
+  los ve, y si alguien también trabaja en otra, editarlo no se la quita. Los roles los cambia solo quien ve todas. En la pantalla,
+  «ver todas» es una excepción del usuario y se guarda solo si cambia lo que ya da su rol (`pos-usuario-sucursales.tsx`).
+- **Administrarlas** (`lib/sucursales/administrar.ts`, sección «Sucursales»): va aparte de `sucursales.ts`, que lo carga cada pedido y no
+  puede arrastrar el motor. Nace cerrada, y al crear la segunda se le escribe a la primera el establecimiento de «Emisión por defecto».
+  Se activa cuando `faltantes` está vacío y se cierra cuando no le queda nada a medias: `abrirCaja` vuelve a mirar, con la caja
+  trabada, que su sucursal siga activa. Lo que no pueda quedar pendiente en una cerrada se agrega en `exigirTerminada`.
 - **La pantalla** es de una sola sucursal, `useSesion().sucursal`, y no cambia mientras está abierta: `irASucursal` guarda la cookie y
   recarga, así no queda a la vista nada de la anterior. Se fija al abrirla porque `router.refresh()` vuelve a leer la cookie, que puede ser
   la que eligió otra pestaña. Los dos clientes la mandan (`lib/sucursales/navegador.ts`); un `REQUIERE_SUCURSAL` abre el diálogo de

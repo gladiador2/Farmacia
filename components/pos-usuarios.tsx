@@ -5,7 +5,10 @@ import { ErrorApiPos, llamarApi } from '@/lib/api-cliente'
 import { PERMISOS, type Permiso } from '@/lib/auth/catalogo-permisos'
 import type { RolListado, UsuarioListado } from '@/lib/auth/usuarios'
 import { contar } from '@/lib/format'
+import { unaSola } from '@/lib/sucursales/alcance'
 import { useSesion } from './pos-sesion-provider'
+import deSucursales from './pos-sucursales.module.css'
+import { DondeTrabaja, SucursalesDeUsuario, useAsignables } from './pos-usuario-sucursales'
 import styles from './pos-workspace.module.css'
 
 function mensaje(e: unknown): string {
@@ -16,12 +19,15 @@ function UsuarioNuevo({ roles, onCreado }: { roles: RolListado[]; onCreado: (avi
   const [usuario, setUsuario] = useState('')
   const [nombre, setNombre] = useState('')
   const [rol, setRol] = useState('cajero')
+  const { sucursal } = useSesion()
+  const asignables = useAsignables()
+  const [sucursales, setSucursales] = useState(() => asignables.filter((s) => s.id === sucursal.id).map((s) => s.id))
   const [error, setError] = useState<string | null>(null)
   async function crear(e: FormEvent) {
     e.preventDefault()
     setError(null)
     try {
-      const r = await llamarApi<{ id: number; claveTemporal: string | null }>('POST', '/api/usuarios', { usuario, nombre, roles: [rol] })
+      const r = await llamarApi<{ id: number; claveTemporal: string | null }>('POST', '/api/usuarios', { usuario, nombre, roles: [rol], ...(asignables.length > 0 ? { sucursales } : {}) })
       setUsuario('')
       setNombre('')
       onCreado(`Usuario creado. Clave temporal (se muestra una sola vez): ${r.claveTemporal ?? ''}`)
@@ -33,20 +39,23 @@ function UsuarioNuevo({ roles, onCreado }: { roles: RolListado[]; onCreado: (avi
     <label className={styles.fieldLabel}>Usuario<input required value={usuario} onChange={(e) => setUsuario(e.target.value)} /></label>
     <label className={styles.fieldLabel}>Nombre<input required value={nombre} onChange={(e) => setNombre(e.target.value)} /></label>
     <label className={styles.fieldLabel}>Rol<select value={rol} onChange={(e) => setRol(e.target.value)}>{roles.map((r) => <option key={r.id} value={r.codigo}>{r.nombre}</option>)}</select></label>
-    <div className={styles.formActions}><button className={styles.primarySmall} type="submit">Crear usuario</button></div>
+    {asignables.length > 0 && <DondeTrabaja opciones={asignables} elegidas={sucursales} onCambiar={setSucursales}/>}
+    <div className={asignables.length > 0 ? `${styles.formActions} ${deSucursales.alFinal}` : styles.formActions}><button className={styles.primarySmall} type="submit">Crear usuario</button></div>
     {error && <p className={styles.logoError} role="alert">{error}</p>}
   </form>
 }
 
-function FilaUsuario({ u, roles, propio, onCambio }: { u: UsuarioListado; roles: RolListado[]; propio: boolean; onCambio: (aviso: string) => void }) {
+function FilaUsuario({ u, roles, propio, conSucursales, onCambio }: { u: UsuarioListado; roles: RolListado[]; propio: boolean; conSucursales: boolean; onCambio: (aviso: string) => void }) {
   const [error, setError] = useState<string | null>(null)
-  async function editar(cambios: Record<string, unknown>, aviso: string) {
+  async function editar(cambios: Record<string, unknown>, aviso: string): Promise<boolean> {
     setError(null)
     try {
       await llamarApi('PUT', `/api/usuarios/${u.id}`, cambios)
       onCambio(aviso)
+      return true
     } catch (err) {
       setError(mensaje(err))
+      return false
     }
   }
   async function restablecer() {
@@ -61,23 +70,25 @@ function FilaUsuario({ u, roles, propio, onCambio }: { u: UsuarioListado; roles:
   return <tr>
     <td><b>{u.usuario}</b><small>{u.nombre}</small></td>
     <td>
-      <select aria-label={`Rol de ${u.usuario}`} value={u.roles[0] ?? ''} onChange={(e) => void editar({ roles: [e.target.value] }, `Rol de ${u.usuario} actualizado`)}>
+      <select aria-label={`Rol de ${u.usuario}`} disabled={!u.editable} value={u.roles[0] ?? ''} onChange={(e) => void editar({ roles: [e.target.value] }, `Rol de ${u.usuario} actualizado`)}>
         {roles.map((r) => <option key={r.id} value={r.codigo}>{r.nombre}</option>)}
       </select>
       {u.roles.length > 1 && <small>{u.roles.join(', ')}</small>}
     </td>
+    {conSucursales && <td><SucursalesDeUsuario u={u} roles={roles} onGuardar={(cambios) => editar(cambios, `Sucursales de ${u.usuario} actualizadas`)}/></td>}
     <td>{u.activo ? 'Activo' : 'Inactivo'}{u.debeCambiarClave ? ' · debe cambiar la clave' : ''}</td>
     <td className={styles.productRowActions}>
-      <button type="button" className={styles.rowAction} disabled={propio} onClick={() => void editar({ activo: !u.activo }, `${u.usuario} ${u.activo ? 'desactivado' : 'activado'}`)}>{u.activo ? 'Desactivar' : 'Activar'}</button>
-      <button type="button" className={styles.rowAction} onClick={() => void restablecer()}>Restablecer clave</button>
+      <button type="button" className={styles.rowAction} disabled={propio || !u.editable} onClick={() => void editar({ activo: !u.activo }, `${u.usuario} ${u.activo ? 'desactivado' : 'activado'}`)}>{u.activo ? 'Desactivar' : 'Activar'}</button>
+      <button type="button" className={styles.rowAction} disabled={!u.editable} onClick={() => void restablecer()}>Restablecer clave</button>
+      {!u.editable && <small>Tiene permisos que vos no tenés</small>}
       {error && <small className={styles.logoError} role="alert">{error}</small>}
     </td>
   </tr>
 }
 
-function EditorRol({ rol, onCambio }: { rol: RolListado; onCambio: (aviso: string) => void }) {
+function EditorRol({ rol, deTodas, onCambio }: { rol: RolListado; deTodas: boolean; onCambio: (aviso: string) => void }) {
   const [error, setError] = useState<string | null>(null)
-  const editable = rol.codigo !== 'administrador'
+  const editable = deTodas && rol.codigo !== 'administrador'
   async function alternar(p: Permiso) {
     setError(null)
     const permisos = rol.permisos.includes(p) ? rol.permisos.filter((x) => x !== p) : [...rol.permisos, p]
@@ -98,7 +109,8 @@ function EditorRol({ rol, onCambio }: { rol: RolListado; onCambio: (aviso: strin
 }
 
 export default function PosUsuarios() {
-  const { usuario } = useSesion()
+  const { usuario, actualizar } = useSesion()
+  const conSucursales = !unaSola(usuario.alcance)
   const [usuarios, setUsuarios] = useState<UsuarioListado[] | null>(null)
   const [roles, setRoles] = useState<RolListado[]>([])
   const [aviso, setAviso] = useState('')
@@ -114,7 +126,12 @@ export default function PosUsuarios() {
     }
   }, [])
   useEffect(() => { void cargar() }, [cargar])
-  const cambio = (texto: string) => { setAviso(texto); void cargar() }
+  const cambio = (texto: string) => {
+    setAviso(texto)
+    void cargar()
+    // Puede haber cambiado lo suyo: dónde trabaja o qué permite su rol.
+    void actualizar()
+  }
   return <section className={styles.contentView} aria-labelledby="titulo-usuarios">
     <div className={styles.sectionTitle}>
       <div>
@@ -132,11 +149,11 @@ export default function PosUsuarios() {
     <div className={styles.tablePanel}>
       <div className={styles.tableToolbar}><b>Usuarios</b><small>{usuarios ? `${usuarios.length} en total` : !error && 'Cargando…'}</small></div>
       <div className={styles.tableWrap}><table className={styles.dataTable}>
-        <thead><tr><th>Usuario</th><th>Rol</th><th>Estado</th><th>Acciones</th></tr></thead>
-        <tbody>{usuarios?.map((u) => <FilaUsuario key={u.id} u={u} roles={roles} propio={u.id === usuario.id} onCambio={cambio} />)}</tbody>
+        <thead><tr><th>Usuario</th><th>Rol</th>{conSucursales && <th>Sucursales</th>}<th>Estado</th><th>Acciones</th></tr></thead>
+        <tbody>{usuarios?.map((u) => <FilaUsuario key={u.id} u={u} roles={roles} propio={u.id === usuario.id} conSucursales={conSucursales} onCambio={cambio} />)}</tbody>
       </table></div>
     </div>
-    <div className={styles.subTitulo}><b>Roles y permisos</b><small>Un permiso de más abre pantallas enteras: revisalo con calma.</small></div>
-    <div className={styles.moduleGrid}>{roles.map((r) => <EditorRol key={r.id} rol={r} onCambio={cambio} />)}</div>
+    <div className={styles.subTitulo}><b>Roles y permisos</b><small>{usuario.alcance.todas ? 'Un permiso de más abre pantallas enteras: revisalo con calma.' : 'Son de toda la empresa: los cambia quien ve todas las sucursales.'}</small></div>
+    <div className={styles.moduleGrid}>{roles.map((r) => <EditorRol key={r.id} rol={r} deTodas={usuario.alcance.todas} onCambio={cambio} />)}</div>
   </section>
 }

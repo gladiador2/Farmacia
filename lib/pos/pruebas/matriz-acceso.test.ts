@@ -14,6 +14,7 @@ import * as farmacia from '../../farmacia/rutas.ts'
 import * as comprobantes from '../../comprobantes/rutas.ts'
 import * as ajustesRutas from '../rutas.ts'
 import * as ventas from '../../ventas/rutas.ts'
+import * as sucursales from '../../sucursales/rutas.ts'
 import { actorDeProceso } from '../../sucursales/sucursales.ts'
 
 type Manejador = (req: Request, ctx: { params: Promise<{ id: string }> }) => Promise<Response>
@@ -51,6 +52,9 @@ const CASOS: Caso[] = [
     { nombre: 'roles', metodo: 'GET', ruta: '/api/roles', sinPermiso: 'auditor', conPermiso: 'administrador', atender: deManejador(listarRolesRuta) },
     { nombre: 'crear rol', metodo: 'POST', ruta: '/api/roles', sinPermiso: 'auditor', conPermiso: 'administrador', atender: deManejador(crearRolRuta) },
     { nombre: 'editar rol', metodo: 'PUT', ruta: '/api/roles/999999', sinPermiso: 'auditor', conPermiso: 'administrador', atender: deManejador(editarRolRuta, 999999) },
+    { nombre: 'sucursales', metodo: 'GET', ruta: '/api/sucursales', sinPermiso: 'auditor', conPermiso: 'administrador', atender: deManejador(sucursales.listar) },
+    { nombre: 'crear sucursal', metodo: 'POST', ruta: '/api/sucursales', sinPermiso: 'regente', conPermiso: 'administrador', atender: deManejador(sucursales.crear) },
+    { nombre: 'editar sucursal', metodo: 'PUT', ruta: '/api/sucursales/999999', sinPermiso: 'auditor', conPermiso: 'administrador', atender: deManejador(sucursales.editar, 999999) },
     { nombre: 'artículos', metodo: 'GET', ruta: '/api/articulos', sinPermiso: null, conPermiso: 'auxiliar', atender: deManejador(catalogo.listar) },
     { nombre: 'buscar', metodo: 'GET', ruta: '/api/articulos/buscar?q=para', sinPermiso: null, conPermiso: 'cajero', atender: deManejador(catalogo.buscar) },
     { nombre: 'artículo', metodo: 'GET', ruta: '/api/articulos/999999', sinPermiso: null, conPermiso: 'auditor', atender: deManejador(catalogo.obtener, 999999) },

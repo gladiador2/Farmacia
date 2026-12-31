@@ -113,7 +113,7 @@ export function textoFaltaElegir(a: AlcanceSucursales): string {
 }
 
 /** Por qué en esa sucursal se mira y no se opera. */
-export const textoSoloMira = (s: SucursalVisible): string =>
+export const textoSoloMira = (s: Pick<SucursalVisible, 'nombre' | 'activa'>): string =>
     s.activa ? `No trabajás en «${s.nombre}»: solo podés ver sus datos` : `«${s.nombre}» está cerrada: solo podés ver sus datos`
 
 const faltaElegir = (a: AlcanceSucursales): ErrorPos => requiere(textoFaltaElegir(a), a.sucursales)

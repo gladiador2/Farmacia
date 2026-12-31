@@ -87,8 +87,10 @@ Notas:
   (por ejemplo, un documento en `error` que no se va a reenviar) se inutilizan con `POST /api/sifen/inutilizaciones`.
   `GET /api/sifen/numeracion/huecos` muestra los huecos.
 - **Sucursales:** cada una factura con su propio establecimiento y su punto, así que los pasos 2, 3 y 5 se repiten para cada
-  una (el 5, una vez para facturas y otra para notas de crédito). La que no tiene uno asignado usa «Emisión por defecto»,
-  como cuando hay una sola.
+  una (el 5, una vez para facturas y otra para notas de crédito). Recién con eso se la puede activar en «Sucursales»
+  ([docs/FARMACIA.md](./FARMACIA.md) §13). Con una sola se usa «Emisión por defecto»; al agregar la segunda, la primera se queda con
+  ese establecimiento y ese punto, y «Emisión por defecto» vale solo para lo que se emite a mano. La configuración es de toda la
+  empresa: la cambia quien ve todas las sucursales.
 - **Producción:** `PUT /api/sifen/configuracion/sifen` con `{ "ambiente": "prod", "modoEnvio": "sincrono",
   "confirmarProduccion": true }`. El sistema rechaza el cambio (código `CONFLICTO`, con la lista de faltantes) si no
   hay certificado activo y vigente del mismo RUC que el emisor, CSC de producción, o una numeración de factura con un
@@ -313,7 +315,7 @@ de las respuestas están en `lib/sifen/domain/contratos.ts`.
   |---|---|---|
   | Listados, KuDE, XML y detalle | Solo los de sus sucursales; los demás se contestan como si no existieran (404) | Todos |
   | Cancelar, corregir, reenviar, inutilizar… | Solo los de la sucursal donde está trabajando (403 en las otras) | Igual: tiene que estar en esa sucursal |
-  | Emitir por la API, la configuración, los registros del sistema | No (403) | Sí, con su permiso |
+  | Emitir por la API, cambiar la configuración, los registros del sistema | No (403) | Sí, con su permiso |
 
   Un documento de un establecimiento que no es de ninguna sucursal lo ve solo quien ve todas. Con una sola sucursal no cambia
   nada. Lo resuelve `lib/sifen/seguridad/establecimientos.ts`, antes que cualquier ruta.

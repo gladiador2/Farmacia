@@ -28,6 +28,7 @@ import { atenderPedidoSifen } from '../../sifen/rutas/index.ts'
 import { CLASE_DE_RUTA } from '../../sifen/seguridad/establecimientos.ts'
 import { alcanceSifen } from '../../sucursales/alcance.ts'
 import type { ActorPos } from '../../sucursales/alcance.ts'
+import * as sucursales from '../../sucursales/rutas.ts'
 import { actorDeProceso } from '../../sucursales/sucursales.ts'
 import { anularVenta } from '../../ventas/anular-venta.ts'
 import { crearVenta } from '../../ventas/crear-venta.ts'
@@ -105,7 +106,7 @@ let veTodas: string
 let casos: Caso[]
 
 type Manejador = (req: Request, ctx: { params: Promise<{ id: string }> }) => Promise<Response>
-const MODULOS: Record<string, Record<string, unknown>> = { auth, caja, catalogo, comprobantes, farmacia, inventario, pos, ventas }
+const MODULOS: Record<string, Record<string, unknown>> = { auth, caja, catalogo, comprobantes, farmacia, inventario, pos, sucursales, ventas }
 
 interface Respuesta {
     estado: number
@@ -311,6 +312,7 @@ async function cargarCentro(): Promise<void> {
         cambiar('POST /documentos/:id/nominar', facturada.documentoId, { cliente: delMotor.cliente, motivo }),
         cambiar('POST /documentos/:id/notas-credito', facturada.documentoId, { referencia: `NC-${unico}`, motivo: 2, items: [{ codigo: 'P-1', cantidad: 1 }] }),
         cambiar('POST /inutilizaciones', numeracionId, { numeracionId, desde: 1, hasta: 1, motivo }),
+        ...['listar', 'crear', 'editar'].map((ruta): Caso => ({ clave: `sucursales/${ruta}`, tipo: 'empresa' })),
         ...Object.keys(CLASE_DE_RUTA).filter((r) => CLASE_DE_RUTA[r] === 'empresa').map((clave): Caso => ({ clave, tipo: 'empresa' })),
     ]
 }

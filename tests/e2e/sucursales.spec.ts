@@ -1,5 +1,6 @@
 // E2E-SUC: dos sucursales en la misma base. La pantalla dice en cuál está y lo que se vende queda ahí, aunque otra pestaña trabaje en
-// otra; con un cobro en duda no se cambia; y a quien le sacan la sucursal mientras vende se le pide otra.
+// otra; con un cobro en duda no se cambia; a quien le sacan la sucursal mientras vende se le pide otra; y se abre una tercera desde las
+// pantallas, hasta vender en ella.
 // Corre después de todas las demás (playwright.config.ts): ellas prueban con una sola y acá se abre la segunda. Sola, con
 // corepack pnpm test:e2e -- sucursales --no-deps
 import { execFileSync } from 'node:child_process'
@@ -7,7 +8,7 @@ import type { Locator, Page } from '@playwright/test'
 import type { SucursalDePrueba } from '../../lib/pos/pruebas/fixtures.ts'
 import {
     abrirCobro, agregar, apiComo, cerrarResultado, cobrar, consultarBase, contraste, cortados, crearArticulo, datoDe, dialogoCobro, dialogoResultado, entrar, expect, menu,
-    perderRespuesta, saldoLote, test, usuario,
+    otroNavegador, perderRespuesta, saldoLote, test, usuario, ventaRegistrada,
 } from './utils.ts'
 import type { ArticuloCreado, ClaveE2E } from './utils.ts'
 
@@ -28,10 +29,10 @@ async function cambiarA(page: Page, nombre: string): Promise<void> {
     await expect(dialogo(page)).toHaveCount(0)
 }
 
-/** Lo que hace quien administra los usuarios: dónde trabaja y, si hace falta, un permiso de más. */
-async function trabajaEn(clave: ClaveE2E, sucursales: SucursalDePrueba[], permiso?: string): Promise<void> {
+/** Lo que hace quien administra los usuarios: dónde trabaja y, si hace falta, permisos de más. */
+async function trabajaEn(clave: ClaveE2E, sucursales: SucursalDePrueba[], ...permisos: string[]): Promise<void> {
     const admin = await apiComo('administrador')
-    const data = { sucursales: sucursales.map((s) => s.id), excepciones: permiso ? [{ permiso, concedido: true }] : [] }
+    const data = { sucursales: sucursales.map((s) => s.id), excepciones: permisos.map((permiso) => ({ permiso, concedido: true })) }
     await datoDe(await admin.put(`/api/usuarios/${usuario(clave).id}`, { data }))
     await admin.dispose()
 }
@@ -319,5 +320,125 @@ test.describe('con Centro y Norte', () => {
         await expect(dialogoCobro(page)).toHaveCount(0)
         await dialogo(page).getByRole('button', { name: 'Salir' }).click()
         await expect(page).toHaveURL(/\/login/)
+    })
+
+    test('E2E-SUC-05: quien administra usuarios pero no sucursales asigna solo la suya, y no toca lo que es de toda la empresa', async ({ page }) => {
+        await trabajaEn('cajero', [norte])
+        await trabajaEn('regente', [centro], 'usuarios.administrar', 'facturacion_electronica.configurar')
+        await entrar(page, 'regente')
+        await estaEn(page, 'Centro')
+        await expect(menu(page, 'Usuarios')).toBeVisible()
+        await expect(menu(page, 'Sucursales')).toHaveCount(0)
+        await menu(page, 'Usuarios').click()
+        const fila = (clave: ClaveE2E) => page.getByRole('row').filter({ has: page.getByText(usuario(clave).usuario, { exact: true }) })
+        // El que trabaja solo en Norte no está; a quien puede más se lo ve, y no se lo toca.
+        await expect(fila('auxiliar')).toContainText('Centro')
+        await expect(fila('cajero')).toHaveCount(0)
+        await expect(fila('administrador')).toContainText('Tiene permisos que vos no tenés')
+        await expect(fila('administrador').getByRole('button').or(fila('administrador').getByRole('combobox')).and(page.locator(':enabled'))).toHaveCount(0)
+        await fila('auxiliar').getByRole('button', { name: /^Cambiar las sucursales/ }).click()
+        await expect(fila('auxiliar').getByRole('checkbox')).toHaveCount(1)
+        await fila('auxiliar').getByRole('checkbox', { name: 'Centro' }).uncheck()
+        await fila('auxiliar').getByRole('button', { name: 'Guardar' }).click()
+        await expect(fila('auxiliar').getByRole('alert')).toHaveText('Elegí en qué sucursales trabaja')
+        await fila('auxiliar').getByRole('button', { name: 'Cancelar' }).click()
+
+        const nuevo = page.getByRole('form', { name: 'Nuevo usuario' })
+        await nuevo.getByLabel('Usuario').fill('e2e_de_centro')
+        await nuevo.getByLabel('Nombre').fill('E2E De Centro')
+        await expect(nuevo.getByRole('checkbox')).toHaveCount(1)
+        await expect(nuevo.getByRole('checkbox', { name: 'Centro' })).toBeChecked()
+        await nuevo.getByLabel('Rol').selectOption({ label: 'Auxiliar de farmacia' })
+        await nuevo.getByRole('button', { name: 'Crear usuario' }).click()
+        await expect(page.getByRole('status').filter({ hasText: 'Usuario creado' })).toBeVisible()
+        await expect(page.getByRole('row').filter({ hasText: 'e2e_de_centro' }).getByRole('cell').nth(2)).toHaveText(/^Centro/)
+
+        await page.getByText('Son de toda la empresa: los cambia quien ve todas las sucursales.').scrollIntoViewIfNeeded()
+        await page.locator('summary').filter({ hasText: 'Cajero' }).click()
+        await expect(page.locator('details[open]').getByRole('checkbox').first()).toBeDisabled()
+
+        await menu(page, 'Factura electrónica').click()
+        await expect(page.getByText('Solo lectura: es la configuración de toda la empresa y la cambia quien ve todas las sucursales.')).toBeVisible()
+        await expect(page.getByRole('button', { name: 'Guardar' }).first()).toBeDisabled()
+    })
+
+    test('E2E-SUC-05: se abre otra sucursal desde las pantallas: se completa lo que le falta, se le asigna un cajero, se activa y se vende en ella', async ({ page, browser }) => {
+        const nombre = 'Sur'
+        const admin = await apiComo('administrador')
+        await datoDe(await admin.post('/api/sifen/configuracion/establecimientos', { data: { codigo: '003', denominacion: 'Sucursal Sur', direccion: 'Ruta Sur', numeroCasa: 55, ciudad: 1, telefono: '0982000000', email: 'sur@prueba.com.py' } }))
+        await datoDe(await admin.post('/api/sifen/configuracion/establecimientos/003/puntos', { data: { codigo: '001', descripcion: 'Caja 1' } }))
+        await admin.dispose()
+
+        await entrar(page, 'administrador')
+        await opcion(page, 'Centro').click()
+        await menu(page, 'Sucursales').click()
+        const lista = page.getByRole('list', { name: 'Sucursales' })
+        await expect(lista.getByRole('listitem').filter({ hasText: 'Centro' })).toContainText('Factura con 001-001')
+        await page.getByLabel('Nombre de la sucursal nueva').fill(nombre)
+        await page.getByLabel('Con qué factura').selectOption({ label: '003-001 · Sucursal Sur' })
+        await page.getByRole('button', { name: 'Agregar sucursal' }).click()
+        const sur = lista.getByRole('listitem').filter({ has: page.getByText(nombre, { exact: true }) })
+        await expect(sur).toContainText('Cerrada')
+        const faltan = sur.getByRole('list', { name: 'Para activarla' }).getByRole('listitem')
+        await expect(faltan).toHaveCount(3)
+        await expect(faltan.last()).toContainText('se elige en «Usuarios»')
+        // Ya no queda ningún establecimiento con el que abrir otra.
+        await expect(page.getByLabel('Nombre de la sucursal nueva')).toHaveCount(0)
+        await expect(page.getByText('Para agregar otra hace falta un establecimiento')).toBeVisible()
+        await sur.getByRole('button', { name: 'Activar' }).click()
+        await expect(sur.getByRole('alert')).toHaveText('«Sur» todavía no se puede activar: falta completarla')
+
+        await menu(page, 'Factura electrónica').click()
+        await expect(page.getByText('cada sucursal factura con el suyo')).toBeVisible()
+        await page.getByRole('tab', { name: 'Timbrados y numeración' }).click()
+        const numeraciones = page.locator('form').filter({ has: page.getByRole('button', { name: 'Agregar numeración' }) })
+        for (const documento of ['Factura', 'Nota de crédito']) {
+            await numeraciones.getByLabel('Documento').selectOption({ label: documento })
+            await numeraciones.getByLabel('Establecimiento').fill('003')
+            await numeraciones.getByLabel('Punto').fill('001')
+            await numeraciones.getByRole('button', { name: 'Agregar numeración' }).click()
+            await expect(page.getByRole('row').filter({ hasText: '003-001-0000001' }).filter({ hasText: new RegExp(`^${documento}`, 'i') })).toBeVisible()
+        }
+
+        await menu(page, 'Usuarios').click()
+        const fila = page.getByRole('row').filter({ has: page.getByText(usuario('cajero').usuario, { exact: true }) })
+        await fila.getByRole('button', { name: /^Cambiar las sucursales/ }).click()
+        await expect(fila.getByRole('checkbox', { name: 'Puede ver todas' })).not.toBeChecked()
+        for (const s of ['Centro', 'Norte']) await fila.getByRole('checkbox', { name: s }).uncheck()
+        await fila.getByRole('checkbox', { name: nombre }).check()
+        await fila.getByRole('button', { name: 'Guardar' }).click()
+        await expect(fila.getByRole('checkbox')).toHaveCount(0)
+        await expect(fila.getByRole('cell').nth(2)).toHaveText(new RegExp(`^${nombre}`))
+
+        await menu(page, 'Sucursales').click()
+        await expect(sur).toContainText('1 usuario asignado')
+        await expect(faltan).toHaveCount(0)
+        await sur.getByRole('button', { name: 'Activar' }).click()
+        await expect(sur.getByRole('button', { name: 'Cerrar', exact: true })).toBeVisible()
+        await expect(sur).toContainText('Activa')
+
+        const [{ id }] = await consultarBase<{ id: number }>('SELECT s.id FROM pos.sucursales s WHERE s.nombre = $1', [nombre])
+        const producto = 'E2E En Sur'
+        const art = await crearArticulo({ sku: 'E2E-SUC-5', nombre: producto, precio: 5000, lotes: [{ numero: 'E2E-SUC-5-S', diasVencimiento: 300, saldo: 10, sucursalId: id }] })
+        const mostrador = await otroNavegador(browser, 'sur')
+        const cajero = await mostrador.newPage()
+        await entrar(cajero, 'cajero')
+        await estaEn(cajero, nombre)
+        await agregar(cajero, producto, producto, 'Unidad')
+        // Su «Caja 1» nació cerrada.
+        await cajero.getByRole('button', { name: /^Cobrar/ }).click()
+        const caja = cajero.getByRole('dialog', { name: 'Abrir la caja' })
+        await caja.getByLabel(/^Fondo/).fill('100000')
+        await caja.getByRole('button', { name: 'Abrir caja' }).click()
+        await dialogoCobro(cajero).getByRole('button', { name: 'Confirmar cobro' }).click()
+        const venta = await ventaRegistrada(cajero)
+        await expect(dialogoResultado(cajero)).toContainText('003-001-0000001')
+        expect(await ventasDe(art)).toEqual([{ id: venta, sucursal_id: id }])
+        await mostrador.close()
+
+        // Con la caja abierta no se cierra.
+        await sur.getByRole('button', { name: 'Cerrar', exact: true }).click()
+        await expect(sur.getByRole('alert')).toContainText('Tiene cajas abiertas: «Caja 1». Cerralas antes')
+        await cambiarA(page, nombre)
     })
 })

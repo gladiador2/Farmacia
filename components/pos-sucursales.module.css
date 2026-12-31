@@ -1,0 +1,163 @@
+/* «Sucursales», para administrarlas, y en «Usuarios», dónde trabaja cada uno. */
+
+.nueva {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 10px;
+  padding: 14px var(--pad-tarjeta);
+  border-bottom: 1px solid var(--borde);
+}
+
+.nueva label {
+  display: grid;
+  flex: 1 1 220px;
+  gap: 5px;
+  max-width: 320px;
+  margin: 0;
+  font-size: 11px;
+  letter-spacing: normal;
+}
+
+.nota {
+  flex: 1 1 100%;
+  margin: 0;
+  color: var(--texto-suave);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.sola {
+  padding: 14px var(--pad-tarjeta);
+}
+
+.nota + .lista {
+  border-top: 1px solid var(--borde);
+}
+
+.lista {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.lista > li {
+  display: grid;
+  gap: 10px;
+  padding: 14px var(--pad-tarjeta);
+}
+
+.lista > li + li {
+  border-top: 1px solid var(--borde);
+}
+
+.renglon {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+}
+
+.datos {
+  display: grid;
+  flex: 1 1 220px;
+  gap: 3px;
+  min-width: 0;
+  color: var(--texto-suave);
+  font-size: 12px;
+}
+
+.datos b {
+  color: var(--texto);
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+
+.datos input {
+  width: min(100%, 320px);
+  height: max(var(--alto-control), 34px);
+  padding: 0 9px;
+  border: 1px solid var(--borde-fuerte);
+  border-radius: var(--radio-chico);
+  background: var(--superficie);
+  color: var(--texto);
+  font-size: 13px;
+}
+
+.acciones {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+/* Cerrada, es lo que hay que hacer para abrirla; abierta, algo que se venció o se sacó. */
+.faltantes {
+  display: grid;
+  gap: 5px;
+  padding: 10px 13px;
+  border: 1px solid var(--borde);
+  border-radius: var(--radio);
+  background: var(--superficie-2);
+  color: var(--texto);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.faltantes.urgente {
+  border-color: var(--aviso-borde);
+  background: var(--aviso-suave);
+}
+
+.faltantes ul {
+  display: grid;
+  gap: 3px;
+  margin: 0;
+  padding-left: 18px;
+  list-style: disc;
+}
+
+/* --- En «Usuarios» --------------------------------------------------------- */
+.donde {
+  display: flex;
+  flex-wrap: wrap;
+  align-self: start;
+  gap: 7px 16px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.donde legend {
+  margin-bottom: 6px;
+  padding: 0;
+  color: var(--texto-suave);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.donde label {
+  white-space: normal;
+}
+
+/* En el formulario las casillas van al lado del rol, y el botón, abajo de todo. */
+fieldset.donde + .alFinal {
+  grid-column: 1 / -1;
+}
+
+.donde input[type='checkbox'] {
+  flex: none;
+  width: 17px;
+  height: 17px;
+  margin: 0;
+  accent-color: var(--acento);
+}
+
+.cambiar {
+  display: grid;
+  gap: 9px;
+  min-width: 190px;
+  max-width: 340px;
+  white-space: normal;
+}

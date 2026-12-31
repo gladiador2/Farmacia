@@ -68,17 +68,26 @@ async function pedidosDePrueba(usuarioId: number): Promise<(metodo: string, ruta
 }
 
 /** Agrega un establecimiento con su punto 001 y sus numeraciones (factura y nota de crédito) al timbrado de prueba. */
-export async function agregarEstablecimientoPrueba(usuarioId: number, e: { codigo: string; denominacion: string; direccion: string }): Promise<void> {
+export async function agregarEstablecimientoPrueba(
+  usuarioId: number,
+  e: { codigo: string; denominacion: string; direccion: string },
+  { conNumeracion = true }: { conNumeracion?: boolean } = {},
+): Promise<void> {
   const { pool } = await import('../db/pool.ts');
   const ya = await pool.query('SELECT 1 FROM establecimientos WHERE codigo = $1', [e.codigo]);
   if ((ya.rowCount ?? 0) > 0) return;
   const pedir = await pedidosDePrueba(usuarioId);
   await pedir('POST', '/configuracion/establecimientos', { ...e, numeroCasa: 55, ciudad: 1, telefono: '0982000000', email: 'sucursal@prueba.com.py' });
   await pedir('POST', `/configuracion/establecimientos/${e.codigo}/puntos`, { codigo: '001', descripcion: 'Caja 1' });
+  if (conNumeracion) for (const tipoDocumento of [1, 5] as const) await agregarNumeracionPrueba(usuarioId, e.codigo, tipoDocumento);
+}
+
+/** Desde el 1, para el punto 001 de ese establecimiento, en el timbrado de prueba. */
+export async function agregarNumeracionPrueba(usuarioId: number, establecimiento: string, tipoDocumento: 1 | 5): Promise<void> {
+  const { pool } = await import('../db/pool.ts');
+  const pedir = await pedidosDePrueba(usuarioId);
   const { rows: [timbrado] } = await pool.query<{ id: number }>("SELECT id FROM timbrados WHERE ambiente = 'test' ORDER BY id LIMIT 1");
-  for (const tipoDocumento of [1, 5]) {
-    await pedir('POST', '/configuracion/numeraciones', { timbradoId: timbrado?.id, tipoDocumento, establecimiento: e.codigo, punto: '001' });
-  }
+  await pedir('POST', '/configuracion/numeraciones', { timbradoId: timbrado?.id, tipoDocumento, establecimiento, punto: '001' });
 }
 
 async function configurarSifenPruebaSinBloqueo(usuarioId: number): Promise<void> {
