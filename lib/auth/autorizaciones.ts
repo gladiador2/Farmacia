@@ -64,19 +64,19 @@ export async function crearAutorizacion(
     }
     // Los intentos fallidos se confirman: la transacción termina bien y el error se lanza afuera.
     const resultado = await enTransaccion<ResultadoCreacion>(async (c) => {
-        const cred = await comprobarCredenciales(c, d, { ahora, ip: ctx.ip, accionFallida: 'autorizacion.fallida' })
+        const cred = await comprobarCredenciales(c, d, { ahora, ip: ctx.ip, accionFallida: 'autorizacion.fallida', sucursalId })
         if (cred.tipo !== 'ok') return cred
         if (cred.usuarioId === actor.usuarioId) {
             return { tipo: 'error', error: new ErrorPos('AUTORIZACION_INVALIDA', 'La autorización debe darla otra persona') }
         }
         const permisos = await permisosDeUsuario(cred.usuarioId, c)
         if (!permisos.has(d.permiso)) {
-            await registrarBitacora(c, { accion: 'autorizacion.fallida', exito: false, usuarioId: cred.usuarioId, detalle: { motivo: 'sin_permiso', permiso: d.permiso }, ip: ctx.ip ?? undefined })
+            await registrarBitacora(c, { accion: 'autorizacion.fallida', exito: false, sucursalId, usuarioId: cred.usuarioId, detalle: { motivo: 'sin_permiso', permiso: d.permiso }, ip: ctx.ip ?? undefined })
             return { tipo: 'error', error: new ErrorPos('SIN_PERMISO', 'Quien autoriza no tiene el permiso necesario') }
         }
         const { sucursales } = await alcanceDeUsuario(cred.usuarioId, permisos, c)
         if (!sucursales.some((x) => x.id === sucursalId && x.propia)) {
-            await registrarBitacora(c, { accion: 'autorizacion.fallida', exito: false, usuarioId: cred.usuarioId, detalle: { motivo: 'otra_sucursal', permiso: d.permiso }, ip: ctx.ip ?? undefined })
+            await registrarBitacora(c, { accion: 'autorizacion.fallida', exito: false, sucursalId, usuarioId: cred.usuarioId, detalle: { motivo: 'otra_sucursal', permiso: d.permiso }, ip: ctx.ip ?? undefined })
             return { tipo: 'error', error: new ErrorPos('SIN_PERMISO', 'Quien autoriza no trabaja en esta sucursal') }
         }
         const minutos = Number((await leerAjustes(c))['farmacia.autorizacionMinutos'])
@@ -90,6 +90,7 @@ export async function crearAutorizacion(
         await registrarBitacora(c, {
             accion: 'autorizacion.crear',
             exito: true,
+            sucursalId,
             usuarioId: cred.usuarioId,
             entidad: 'autorizacion',
             entidadId: fila.id,

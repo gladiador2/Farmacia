@@ -71,7 +71,7 @@ export async function crearCaja(datos: unknown, s: ActorPos): Promise<CajaEstado
     const id = await enTransaccion(async (c) => {
         await trabarTodas(c, sucursalId, d.nombre, null)
         const [caja] = await consultar<{ id: number }>('INSERT INTO pos.cajas (sucursal_id, nombre, creada_por) VALUES ($1, $2, $3) RETURNING id', [sucursalId, d.nombre, s.usuarioId], c)
-        await registrarBitacora(c, { accion: 'caja.crear', exito: true, usuarioId: s.usuarioId, entidad: 'caja', entidadId: String(caja.id), detalle: { nombre: d.nombre } })
+        await registrarBitacora(c, { accion: 'caja.crear', exito: true, sucursalId, usuarioId: s.usuarioId, entidad: 'caja', entidadId: String(caja.id), detalle: { nombre: d.nombre } })
         return caja.id
     }).catch(lanzar)
     return cajaPorId(id, sucursalId)
@@ -103,7 +103,7 @@ export async function editarCaja(id: number, datos: unknown, s: ActorPos): Promi
         // sucursal: por id, y ya se comprobó
         await consultar('UPDATE pos.cajas SET nombre = $2, activa = $3 WHERE id = $1', [id, despues.nombre, despues.activa], c)
         const cambios = Object.fromEntries((['nombre', 'activa'] as const).filter((k) => antes[k] !== despues[k]).map((k) => [k, { antes: antes[k], despues: despues[k] }]))
-        await registrarBitacora(c, { accion: 'caja.editar', exito: true, usuarioId: s.usuarioId, entidad: 'caja', entidadId: String(id), detalle: { cambios } })
+        await registrarBitacora(c, { accion: 'caja.editar', exito: true, sucursalId: propia.sucursal_id, usuarioId: s.usuarioId, entidad: 'caja', entidadId: String(id), detalle: { cambios } })
     }).catch(lanzar)
     return cajaPorId(id, propia.sucursal_id)
 }

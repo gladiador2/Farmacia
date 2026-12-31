@@ -214,6 +214,7 @@ export async function crearUsuario(datos: DatosCrearUsuario, actor: ActorPos | n
             await registrarBitacora(c, {
                 accion: 'usuario.crear',
                 exito: true,
+                sucursalId: null,
                 usuarioId: actor?.usuarioId,
                 entidad: 'usuario',
                 entidadId: String(u.id),
@@ -287,6 +288,7 @@ export async function editarUsuario(usuarioId: number, cambios: CambiosUsuario, 
         await registrarBitacora(c, {
             accion: cambiaPermisos ? 'usuario.cambiar_permisos' : 'usuario.editar',
             exito: true,
+            sucursalId: null,
             usuarioId: actor.usuarioId,
             entidad: 'usuario',
             entidadId: String(usuarioId),
@@ -315,7 +317,7 @@ export async function restablecerClave(usuarioId: number, actor: ActorPos): Prom
              WHERE id = $1`,
             [usuarioId, hash]
         )
-        await registrarBitacora(c, { accion: 'usuario.restablecer_clave', exito: true, usuarioId: actor.usuarioId, entidad: 'usuario', entidadId: String(usuarioId) })
+        await registrarBitacora(c, { accion: 'usuario.restablecer_clave', exito: true, sucursalId: null, usuarioId: actor.usuarioId, entidad: 'usuario', entidadId: String(usuarioId) })
     })
     return claveTemporal
 }
@@ -447,7 +449,7 @@ export async function crearRol(datos: z.input<typeof esquemaRolNuevo>, actor: Ac
         return await enTransaccion(async (c) => {
             const [r] = await consultar<{ id: number }>('INSERT INTO pos.roles (codigo, nombre, descripcion) VALUES ($1, $2, $3) RETURNING id', [d.codigo, d.nombre, d.descripcion ?? null], c)
             await guardarPermisosDeRol(c, r.id, d.permisos)
-            await registrarBitacora(c, { accion: 'rol.crear', exito: true, usuarioId: actor.usuarioId, entidad: 'rol', entidadId: String(r.id), detalle: { codigo: d.codigo, permisos: d.permisos } })
+            await registrarBitacora(c, { accion: 'rol.crear', exito: true, sucursalId: null, usuarioId: actor.usuarioId, entidad: 'rol', entidadId: String(r.id), detalle: { codigo: d.codigo, permisos: d.permisos } })
             return { id: r.id }
         })
     } catch (e) {
@@ -483,7 +485,7 @@ export async function editarRol(rolId: number, cambios: z.input<typeof esquemaRo
                     throw new ErrorPos('ESTADO_NO_PERMITE', 'No puede quitarse a sí mismo el permiso de administrar usuarios')
                 }
             }
-            await registrarBitacora(c, { accion: 'rol.editar', exito: true, usuarioId: actor.usuarioId, entidad: 'rol', entidadId: String(rolId), detalle: d })
+            await registrarBitacora(c, { accion: 'rol.editar', exito: true, sucursalId: null, usuarioId: actor.usuarioId, entidad: 'rol', entidadId: String(rolId), detalle: d })
         })
     } catch (e) {
         if (esUnicoUsuario(e)) throw new ErrorPos('CONFLICTO', `Ya existe el rol ${d.codigo ?? ''}`)

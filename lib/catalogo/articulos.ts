@@ -144,7 +144,7 @@ export async function crearArticulo(datos: ArticuloEntrada, actor: ActorPos): Pr
             await guardarPrincipios(c, fila.id, a.principios)
             await guardarPresentaciones(c, fila.id, a.presentaciones)
             if (!a.controlaLote) await asegurarLotesGenericos(c, { articuloId: fila.id })
-            await registrarBitacora(c, { accion: 'articulo.crear', exito: true, usuarioId, entidad: 'articulo', entidadId: String(fila.id), detalle: { sku: a.sku } })
+            await registrarBitacora(c, { accion: 'articulo.crear', exito: true, sucursalId: null, usuarioId, entidad: 'articulo', entidadId: String(fila.id), detalle: { sku: a.sku } })
             return fila.id
         })
         return await obtenerArticulo(id, sucursalId)
@@ -170,7 +170,7 @@ export async function editarArticulo(id: number, datos: ArticuloEntrada, actor: 
             if (!a.controlaLote) await asegurarLotesGenericos(c, { articuloId: id })
             const despues = await obtenerArticulo(id, sucursalId, c)
             await registrarBitacora(c, {
-                accion: 'articulo.editar', exito: true, usuarioId, entidad: 'articulo', entidadId: String(id),
+                accion: 'articulo.editar', exito: true, sucursalId: null, usuarioId, entidad: 'articulo', entidadId: String(id),
                 detalle: { sku: a.sku, cambios: cambiosDeArticulo(antes, despues) },
             })
             return despues

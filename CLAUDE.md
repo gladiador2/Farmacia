@@ -571,6 +571,9 @@ reglas, el modelo y las tareas (M01–M20) están en `PLAN_MULTISUCURSAL.md`; se
   (`sucursalDeFiltro`; las listas, con `sucursalesDeFiltro`). Un enlace que abre el navegador no lleva la cabecera `X-Sucursal`: el
   que descarga algo de una sucursal lleva `?sucursal=`. Lo que se imprime o se exporta la nombra solo si hay más de una
   (`sucursalImpresa`).
+- **Bitácora:** `registrarBitacora` exige `sucursalId`: donde pasó, o `null` si es de toda la empresa (sesiones, usuarios, roles, productos,
+  ajustes, plantillas), que lo ve solo quien ve todas y pide todas. La lee gente que ve menos que quien lo hizo: un texto que nombra otra
+  sucursal se arma con `soloLaActual(alcance)`.
 - **Usuarios** (`lib/auth/limites-usuarios.ts`): con varias sucursales, quien administra usuarios sin administrar las sucursales no da un
   permiso que no tiene, no le cambia los datos ni la clave a quien puede más y asigna solo donde trabaja. A los de otra sucursal no
   los ve, y si alguien también trabaja en otra, editarlo no se la quita. Los roles los cambia solo quien ve todas.

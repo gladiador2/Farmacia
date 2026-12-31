@@ -391,6 +391,10 @@ permisos y ajustes, con filtros por acción, usuario, fecha y «solo fallidas».
 cada dato con el valor anterior y el nuevo (por ejemplo, «presentación Caja x 20: precio: 18.500 → **19.900**»). La
 columna IP es la dirección de la terminal. No guarda claves ni datos de pacientes, y no se puede borrar.
 
+Con varias sucursales, cada renglón es de la sucursal donde pasó, y se ve la de quien mira. Lo que es de toda la empresa
+(entradas y salidas, usuarios, permisos, productos y ajustes) no es de ninguna: lo ve solo quien tiene «Ver todas las
+sucursales», cuando pide todas.
+
 ## 10. Ajustes
 
 | Ajuste | Por defecto | Qué hace |

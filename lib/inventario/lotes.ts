@@ -126,6 +126,7 @@ export async function cambiarEstadoLote(loteId: number, datos: z.input<typeof es
         await registrarBitacora(c, {
             accion: 'lote.cambiar_estado',
             exito: true,
+            sucursalId: lote.sucursal_id,
             usuarioId: actor.usuarioId,
             entidad: 'lote',
             entidadId: String(loteId),

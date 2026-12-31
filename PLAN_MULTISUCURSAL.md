@@ -714,10 +714,10 @@ Depende de: M12.
 Con sucursal: ventas, recetas, cajas, arqueos, lotes, stock, ingresos, devoluciones y autorizaciones. De la empresa (NULL): sesiones,
 usuarios, roles, productos, ajustes, comprobantes y sucursales; estas las ve solo quien ve todas.
 
-- [ ] Pruebas que fallan:
+- [x] Pruebas que fallan:
   - `I-SUC-46` un auditor de Norte sin `ver_todas` no ve entradas de Centro ni de la empresa, y el filtro de usuarios no los nombra.
   - `I-SUC-47` con una sola sucursal ve todo, también lo que está en NULL.
-- [ ] Implementar. Verificación estándar. Commit: «Anotar la sucursal en la bitácora».
+- [x] Implementar. Verificación estándar. Commit: «Anotar la sucursal en la bitácora».
 
 #### M16 · Matriz de aislamiento (chico)
 

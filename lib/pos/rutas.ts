@@ -4,7 +4,7 @@ import { escribirAjustes, leerAjustes } from './ajustes.ts'
 import { listarBitacora, registrarBitacora } from './bitacora.ts'
 import { redondeoActivo } from '../sifen/pos-puente.ts'
 import { pool } from './db.ts'
-import { cuerpo, enteroDeFiltro, marcaDeFiltro, parametro, usuarioDe } from './http.ts'
+import { actorDe, cuerpo, enteroDeFiltro, marcaDeFiltro, parametro, sucursalesDeFiltro, usuarioDe } from './http.ts'
 import { ok } from './respuesta.ts'
 
 /**
@@ -23,20 +23,22 @@ export const guardarAjustes = conPermiso('ajustes.editar', async (req, _ctx, s) 
     await escribirAjustes(cambios, usuarioId)
     if (Object.keys(cambios).length === 0) return Response.json(ok(antes))
     await registrarBitacora(pool, {
-        accion: 'ajustes.cambiar', exito: true, usuarioId, entidad: 'ajustes',
+        accion: 'ajustes.cambiar', exito: true, sucursalId: null, usuarioId, entidad: 'ajustes',
         detalle: Object.fromEntries(Object.keys(cambios).map((k) => [k, { antes: antes[k], despues: cambios[k] }])),
     })
     return Response.json(ok(await leerAjustes()))
 })
 
-/** GET /api/bitacora?accion&usuarioId&desde&hasta&fallidas&pagina */
-export const bitacora = conPermiso('auditoria.ver', async (req) =>
-    Response.json(ok(await listarBitacora({
+/** GET /api/bitacora?accion&usuarioId&desde&hasta&fallidas&pagina&sucursal */
+export const bitacora = conPermiso('auditoria.ver', async (req, _ctx, s) => {
+    const { alcance } = actorDe(s)
+    return Response.json(ok(await listarBitacora({
+        sucursales: sucursalesDeFiltro(req, alcance),
         accion: parametro(req, 'accion'),
         usuarioId: enteroDeFiltro(req, 'usuarioId'),
         desde: parametro(req, 'desde'),
         hasta: parametro(req, 'hasta'),
         soloFallidas: marcaDeFiltro(req, 'fallidas'),
         pagina: enteroDeFiltro(req, 'pagina') ?? 1,
-    })))
-)
+    }, alcance)))
+})

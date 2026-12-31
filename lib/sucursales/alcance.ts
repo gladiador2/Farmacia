@@ -78,6 +78,12 @@ export const unaSola = (a: AlcanceSucursales): boolean => a.todas && a.sucursale
 
 export const idsVisibles = (a: AlcanceSucursales): number[] => a.sucursales.map((s) => s.id)
 
+/**
+ * Como si viera solo la sucursal donde está: para lo que se guarda escrito y va a leer alguien que quizás ve menos que quien lo
+ * hizo (la bitácora).
+ */
+export const soloLaActual = (a: AlcanceSucursales): AlcanceSucursales => ({ ...a, todas: false, sucursales: a.sucursales.filter((s) => s.id === a.actual) })
+
 /** El mismo alcance para la API de facturación, que sabe de establecimientos y no de sucursales. null = sin límite: hay una sola. */
 export function alcanceSifen(a: AlcanceSucursales): AlcanceSifen | null {
     if (unaSola(a)) return null

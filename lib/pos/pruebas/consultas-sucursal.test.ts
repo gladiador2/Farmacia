@@ -9,9 +9,7 @@ import { archivosDelPos, literales, RAIZ } from './literales-sql.ts'
 const DE_UNA_SUCURSAL = /\bpos\.(lotes|ingresos|movimientos_stock|libro_controlados|ventas|devoluciones|cajas|arqueos|movimientos_caja|autorizaciones|bitacora|v_stock_articulos)\b/
 
 /** Lo que falta, por archivo. Cada tarea del plan baja los suyos; termina vacío. */
-const PENDIENTES: Record<string, number> = {
-    'lib/pos/bitacora.ts': 4,
-}
+const PENDIENTES: Record<string, number> = {}
 
 const deUnaSucursal = (fuente: string) => literales(fuente).filter((l) => DE_UNA_SUCURSAL.test(l.texto))
 

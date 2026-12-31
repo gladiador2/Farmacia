@@ -125,12 +125,13 @@ export type ResultadoCredenciales =
 /**
  * Verifica usuario y clave con el bloqueo por intentos del motor (7.2). Lo usan el login y las autorizaciones de
  * supervisor (7.5). Escribe los intentos fallidos y la bitácora en `c`: quien llama debe CONFIRMAR la transacción
- * aunque el resultado no sea 'ok' (si no, los intentos no cuentan) y lanzar el error después.
+ * aunque el resultado no sea 'ok' (si no, los intentos no cuentan) y lanzar el error después. `sucursalId`: dónde se anotan
+ * los intentos fallidos (null, los de entrar: son de toda la empresa).
  */
 export async function comprobarCredenciales(
     c: PoolClient,
     datos: { usuario: string; clave: string },
-    opciones: { ahora: Date; ip?: string | null; accionFallida: string }
+    opciones: { ahora: Date; ip?: string | null; accionFallida: string; sucursalId: number | null }
 ): Promise<ResultadoCredenciales> {
     const { ahora } = opciones
     const usuario = String(datos.usuario ?? '').trim().toLowerCase()
@@ -141,7 +142,7 @@ export async function comprobarCredenciales(
         c
     )
     const fallida = async (motivo: string, usuarioId?: number) =>
-        registrarBitacora(c, { accion: opciones.accionFallida, exito: false, usuarioId, detalle: { usuario: usuario.slice(0, 40), motivo }, ip: opciones.ip ?? undefined })
+        registrarBitacora(c, { accion: opciones.accionFallida, exito: false, sucursalId: opciones.sucursalId, usuarioId, detalle: { usuario: usuario.slice(0, 40), motivo }, ip: opciones.ip ?? undefined })
 
     if (!u || !u.activo) {
         await verificarClave(clave, await relleno())
@@ -185,11 +186,11 @@ export async function entrar(datos: { usuario: string; clave: string }, ctx: Con
     }
 
     const r = await enTransaccion<{ tipo: 'ok'; creada: SesionCreada } | Exclude<ResultadoCredenciales, { tipo: 'ok' }>>(async (c) => {
-        const cred = await comprobarCredenciales(c, datos, { ahora, ip: ctx.ip, accionFallida: 'sesion.fallida' })
+        const cred = await comprobarCredenciales(c, datos, { ahora, ip: ctx.ip, accionFallida: 'sesion.fallida', sucursalId: null })
         if (cred.tipo !== 'ok') return cred
         await c.query('UPDATE sifen.usuarios SET ultimo_acceso_en = $2 WHERE id = $1', [cred.usuarioId, ahora])
         const creada = await crearSesion(c, cred.usuarioId, ctx, ahora)
-        await registrarBitacora(c, { accion: 'sesion.iniciar', exito: true, usuarioId: cred.usuarioId, entidad: 'sesion', entidadId: creada.sesion.id, ip: ctx.ip ?? undefined })
+        await registrarBitacora(c, { accion: 'sesion.iniciar', exito: true, sucursalId: null, usuarioId: cred.usuarioId, entidad: 'sesion', entidadId: creada.sesion.id, ip: ctx.ip ?? undefined })
         return { tipo: 'ok', creada }
     })
 
@@ -252,7 +253,7 @@ export async function salir(token: string | null, ctx: Contexto = {}): Promise<v
             [hashToken(token), ahora],
             c
         )
-        if (s) await registrarBitacora(c, { accion: 'sesion.salir', exito: true, usuarioId: s.usuario_id, entidad: 'sesion', entidadId: s.id, ip: ctx.ip ?? undefined })
+        if (s) await registrarBitacora(c, { accion: 'sesion.salir', exito: true, sucursalId: null, usuarioId: s.usuario_id, entidad: 'sesion', entidadId: s.id, ip: ctx.ip ?? undefined })
     })
 }
 
@@ -283,7 +284,7 @@ export async function cambiarClave(token: string | null, datos: { claveActual: s
             [sesion.usuarioId, ahora]
         )
         const creada = await crearSesion(c, sesion.usuarioId, ctx, ahora)
-        await registrarBitacora(c, { accion: 'sesion.cambiar_clave', exito: true, usuarioId: sesion.usuarioId, entidad: 'usuario', entidadId: String(sesion.usuarioId), ip: ctx.ip ?? undefined })
+        await registrarBitacora(c, { accion: 'sesion.cambiar_clave', exito: true, sucursalId: null, usuarioId: sesion.usuarioId, entidad: 'usuario', entidadId: String(sesion.usuarioId), ip: ctx.ip ?? undefined })
         return creada
     })
 }

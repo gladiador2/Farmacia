@@ -11,7 +11,7 @@ import type { Listado } from '../catalogo/articulos.ts'
 import { escaparLike, normalizar } from '../catalogo/busqueda.ts'
 import { bajaPorVencimiento } from '../farmacia/fefo.ts'
 import { contar, fechaDia } from '../format.ts'
-import { enCual, exigirActual, sucursalDe } from '../sucursales/alcance.ts'
+import { enCual, exigirActual, soloLaActual, sucursalDe } from '../sucursales/alcance.ts'
 import type { ActorPos, SucursalRef } from '../sucursales/alcance.ts'
 import { AVISOS_INGRESO, avisosDelIngreso } from './avisos-ingreso.ts'
 import type { LoteQueEntra } from './avisos-ingreso.ts'
@@ -170,6 +170,8 @@ export async function ingresarMercaderia(datos: IngresoEntrada, actor: ActorPos)
             const avisos = await avisosDelIngreso(c, d, entran, actor.alcance)
             const pendientes = avisos.filter((a) => !confirmar.includes(a.aviso))
             if (pendientes.length > 0) throw new ErrorPos('REQUIERE_CONFIRMACION', pendientes.map((a) => a.mensaje).join('. '), pendientes)
+            // Lo que se aceptó va a la bitácora sin decir qué pasó en otra sucursal: la puede leer alguien que ve solo esta.
+            const aceptados = avisos.length > 0 ? await avisosDelIngreso(c, d, entran, soloLaActual(actor.alcance)) : []
             const [ingreso] = await consultar<{ id: number }>(
                 'INSERT INTO pos.ingresos (sucursal_id, proveedor, comprobante, usuario_id, observacion, idempotencia, hash_pedido) VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id',
                 [sucursalId, d.proveedor, d.comprobante ?? null, usuarioId, d.observacion ?? null, idempotencia ?? null, hash],
@@ -217,8 +219,8 @@ export async function ingresarMercaderia(datos: IngresoEntrada, actor: ActorPos)
                 movimientos.push({ articuloId: p.articuloId, loteId: p.loteId, movimientoId, unidadesBase: p.unidadesBase })
             }
             await registrarBitacora(c, {
-                accion: 'stock.ingresar', exito: true, usuarioId, entidad: 'ingreso', entidadId: String(ingreso.id),
-                detalle: { items: d.items.length, ...(avisos.length > 0 ? { confirmado: avisos.map((a) => a.mensaje) } : {}) },
+                accion: 'stock.ingresar', exito: true, sucursalId, usuarioId, entidad: 'ingreso', entidadId: String(ingreso.id),
+                detalle: { items: d.items.length, ...(aceptados.length > 0 ? { confirmado: aceptados.map((a) => a.mensaje) } : {}) },
             })
             return { ingresoId: ingreso.id, movimientos, yaExistia: false }
         })
@@ -303,7 +305,7 @@ export async function ajustar(datos: AjusteEntrada, actor: ActorPos): Promise<Re
             const hecho = await ajusteYaHecho(c, d, lote.numero, cantidad, usuarioId)
             if (hecho) return hecho
             const movimientoId = await registrarMovimiento(c, d.tipo, d.loteId, cantidad, usuarioId, { motivo: d.motivo, libro: { observacion: d.motivo } })
-            await registrarBitacora(c, { accion: 'stock.ajustar', exito: true, usuarioId, entidad: 'lote', entidadId: String(d.loteId), detalle: { tipo: d.tipo, cantidad: d.cantidad, motivo: d.motivo } })
+            await registrarBitacora(c, { accion: 'stock.ajustar', exito: true, sucursalId: lote.sucursal_id, usuarioId, entidad: 'lote', entidadId: String(d.loteId), detalle: { tipo: d.tipo, cantidad: d.cantidad, motivo: d.motivo } })
             // sucursal: por id, el que se acaba de ajustar
             const [{ saldo }] = await consultar<{ saldo: number }>('SELECT saldo FROM pos.lotes WHERE id = $1', [d.loteId], c)
             return { movimientoId, saldoLote: saldo, yaExistia: false }

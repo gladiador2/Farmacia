@@ -106,7 +106,7 @@ export async function guardarPlantilla(entrada: unknown, usuarioId: number): Pro
         const n = nueva[0]
         if (!n) throw new ErrorPos('INTERNO', 'No se pudo guardar la plantilla')
         await registrarBitacora(c, {
-            accion: 'plantilla.cambiar', exito: true, usuarioId, entidad: 'plantilla_comprobante', entidadId: String(n.id),
+            accion: 'plantilla.cambiar', exito: true, sucursalId: null, usuarioId, entidad: 'plantilla_comprobante', entidadId: String(n.id),
             detalle: { versionAnterior: previa?.version ?? null, version: n.version },
         })
         return { id: n.id, version: n.version, config: v.datos, creadaEn: n.creada_en.toISOString() }

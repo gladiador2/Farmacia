@@ -231,7 +231,7 @@ export async function exportarLibro(
     const libro = await consultarLibro(articuloId, periodo, sucursalId)
     const { hayVarias } = await sucursalImpresa(sucursalId)
     await registrarBitacora(pool, {
-        accion: 'libro.exportar', exito: true, usuarioId, entidad: 'articulo', entidadId: String(articuloId),
+        accion: 'libro.exportar', exito: true, sucursalId, usuarioId, entidad: 'articulo', entidadId: String(articuloId),
         detalle: { desde: libro.desde, hasta: libro.hasta, folios: libro.renglones.length }, ip,
     })
     // El nombre va en una cabecera HTTP: sin tildes ni espacios.

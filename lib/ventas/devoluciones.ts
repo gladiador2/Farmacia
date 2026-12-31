@@ -60,8 +60,8 @@ async function resumen(id: number, c?: PoolClient): Promise<DevolucionResumen> {
 
 /** C: mueve el stock al mismo lote de cada línea, saca la plata de la caja y confirma. Idempotente (si ya está confirmada, no hace nada). */
 async function confirmar(c: PoolClient, devolucionId: number, usuarioId: number, documentoNcId: number | null): Promise<void> {
-    // sucursal: por id; el stock vuelve a su lote, y la plata sale de una caja de la que vendió
-    const [d] = await consultar<{ estado: string; venta_id: number }>('SELECT estado, venta_id FROM pos.devoluciones WHERE id = $1 FOR UPDATE', [devolucionId], c)
+    // El stock vuelve a su lote, y la plata sale de una caja de la que vendió.
+    const [d] = await consultar<{ estado: string; venta_id: number; sucursal_id: number }>('SELECT estado, venta_id, sucursal_id FROM pos.devoluciones WHERE id = $1 FOR UPDATE', [devolucionId], c)
     if (!d || d.estado !== 'borrador') return
     const items = await consultar<{
         id: number; cantidad_base: number; articulo_id: number; lote_id: number; movimiento_id: number; es_controlado: boolean; receta_id: number | null
@@ -93,7 +93,7 @@ async function confirmar(c: PoolClient, devolucionId: number, usuarioId: number,
     await anotarDevolucion(c, devolucionId, usuarioId)
     // sucursal: por id
     await consultar("UPDATE pos.devoluciones SET estado = 'confirmada', confirmada_en = now(), documento_nc_id = $2, error = NULL WHERE id = $1", [devolucionId, documentoNcId], c)
-    await registrarBitacora(c, { accion: 'devolucion.confirmar', exito: true, usuarioId, entidad: 'devolucion', entidadId: String(devolucionId), detalle: { documentoNcId } })
+    await registrarBitacora(c, { accion: 'devolucion.confirmar', exito: true, sucursalId: d.sucursal_id, usuarioId, entidad: 'devolucion', entidadId: String(devolucionId), detalle: { documentoNcId } })
 }
 
 /** B: nota de crédito por el puente (idempotente por la referencia D-<id>), con el establecimiento de la sucursal que vendió. */
@@ -211,7 +211,7 @@ export async function crearDevolucion(ventaId: number, datos: unknown, { usuario
                 const it = porId.get(ventaItemId) as { factor: number }
                 await consultar('INSERT INTO pos.devolucion_items (devolucion_id, venta_item_id, cantidad, cantidad_base) VALUES ($1, $2, $3, $4)', [nueva.id, ventaItemId, cantidad, cantidad * it.factor], c)
             }
-            await registrarBitacora(c, { accion: 'devolucion.crear', exito: true, usuarioId, entidad: 'devolucion', entidadId: String(nueva.id), detalle: { ventaId, total, motivo: d.motivo } })
+            await registrarBitacora(c, { accion: 'devolucion.crear', exito: true, sucursalId: venta.sucursal_id, usuarioId, entidad: 'devolucion', entidadId: String(nueva.id), detalle: { ventaId, total, motivo: d.motivo } })
             // Sin factura: C en la misma transacción.
             if (v.documento_id === null) await confirmar(c, nueva.id, usuarioId, null)
             return { devolucionId: nueva.id, yaExistia: false }

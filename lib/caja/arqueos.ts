@@ -160,7 +160,7 @@ export async function abrirCaja(cajaId: number, datos: unknown, s: ActorPos): Pr
         const [nuevo] = await consultar<{ id: number }>('INSERT INTO pos.arqueos (caja_id, fondo_inicial, abierto_por) VALUES ($1, $2, $3) RETURNING id', [cajaId, fondoInicial, s.usuarioId], c)
         // sucursal: los de esa caja
         const esperaban = await consultar('UPDATE pos.movimientos_caja SET arqueo_id = $1 WHERE caja_id = $2 AND arqueo_id IS NULL RETURNING id', [nuevo.id, cajaId], c)
-        await registrarBitacora(c, { accion: 'caja.abrir', exito: true, usuarioId: s.usuarioId, entidad: 'arqueo', entidadId: String(nuevo.id), detalle: { caja: caja.nombre, fondoInicial, ...(esperaban.length > 0 ? { movimientosEnEspera: esperaban.length } : {}) } })
+        await registrarBitacora(c, { accion: 'caja.abrir', exito: true, sucursalId: caja.sucursal_id, usuarioId: s.usuarioId, entidad: 'arqueo', entidadId: String(nuevo.id), detalle: { caja: caja.nombre, fondoInicial, ...(esperaban.length > 0 ? { movimientosEnEspera: esperaban.length } : {}) } })
         return nuevo.id
     }).catch(lanzar)
     return obtenerArqueo(id, s)
@@ -191,7 +191,7 @@ export async function cerrarArqueo(id: number, datos: unknown, s: ActorPos): Pro
     const { caja_id: cajaId, sucursal_id: sucursalId } = await filaArqueo(id)
     exigirActual(s.alcance, sucursalId, NO_EXISTE)
     await ponerAlDia()
-    const bitacora = { accion: 'caja.cerrar', usuarioId: s.usuarioId, entidad: 'arqueo', entidadId: String(id) }
+    const bitacora = { accion: 'caja.cerrar', sucursalId, usuarioId: s.usuarioId, entidad: 'arqueo', entidadId: String(id) }
     try {
         await enTransaccion(async (c) => {
             await trabarCaja(c, cajaId, s)
@@ -246,7 +246,7 @@ export async function anotarManual(cajaId: number, datos: unknown, s: ActorPos):
             [caja.sucursal_id, cajaId, a.id, d.tipo, d.tipo === 'ingreso' ? d.monto : -d.monto, d.motivo, s.usuarioId, idempotencia, hash],
             c
         )
-        await registrarBitacora(c, { accion: 'caja.movimiento', exito: true, usuarioId: s.usuarioId, entidad: 'arqueo', entidadId: String(a.id), detalle: { caja: caja.nombre, ...d } })
+        await registrarBitacora(c, { accion: 'caja.movimiento', exito: true, sucursalId: caja.sucursal_id, usuarioId: s.usuarioId, entidad: 'arqueo', entidadId: String(a.id), detalle: { caja: caja.nombre, ...d } })
         return { arqueoId: a.id, yaExistia: false }
     }).catch(lanzar)
 }

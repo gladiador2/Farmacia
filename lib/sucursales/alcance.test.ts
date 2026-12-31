@@ -2,7 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import type { Permiso } from '../auth/catalogo-permisos.ts'
 import { ErrorPos } from '../pos/errores.ts'
-import { alcanceSifen, armarAlcance, elegirSucursal, enCual, exigirActual, exigirVisible, idsVisibles, sucursalDe, sucursalVista } from './alcance.ts'
+import { alcanceSifen, armarAlcance, elegirSucursal, enCual, exigirActual, exigirVisible, idsVisibles, soloLaActual, sucursalDe, sucursalVista } from './alcance.ts'
 import type { AlcanceSucursales, FilaSucursal } from './alcance.ts'
 import { cookieDeSucursal, sucursalDeTexto } from './terminal.ts'
 
@@ -117,6 +117,13 @@ test('U-SUC-08: para la API de facturación, el alcance se dice en establecimien
     assert.deepEqual(alcanceSifen(en(enLasDos, cajero, null)), { todas: false, visibles: ['001', '002'], actual: null, opera: null })
     assert.deepEqual(alcanceSifen(en([C, N], cajero, null)), { todas: false, visibles: [], actual: null, opera: null }, 'sin ninguna asignada no ve nada')
     assert.deepEqual(alcanceSifen(en([{ ...C, establecimiento: null, asignada: true }, N], cajero, 1)), { todas: false, visibles: [], actual: null, opera: null }, 'le falta el establecimiento')
+})
+
+test('U-SUC-09: lo que queda escrito para que lo lea cualquiera de la sucursal no nombra a las otras', () => {
+    const dueno = en(enLasDos, permisos('sucursales.administrar'), 2)
+    assert.equal(enCual(soloLaActual(dueno), 1), 'en otra sucursal')
+    assert.equal(enCual(soloLaActual(dueno), 2), 'en «Norte»')
+    assert.deepEqual([soloLaActual(dueno).todas, idsVisibles(soloLaActual(dueno)), idsVisibles(dueno)], [false, [2], [1, 2]], 'no cambia el alcance de quien lo hizo')
 })
 
 test('U-SUC-03: la sucursal de la terminal va en una cookie que el servidor puede leer', () => {

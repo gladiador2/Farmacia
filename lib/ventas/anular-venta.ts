@@ -56,9 +56,8 @@ interface ItemReversion {
  * No mira desde qué sucursal se pide (eso lo comprueba `anularVenta`): todo vuelve a la que vendió, aunque ya haya cerrado.
  */
 export async function revertirVenta(c: PoolClient, ventaId: number, motivo: string, usuarioId: number | null): Promise<boolean> {
-    const [v] = await consultar<{ estado: EstadoVenta; usuario_id: number; anulada_por: number | null }>(
-        // sucursal: por id; el stock vuelve a su lote, y la plata, a una caja de la que vendió
-        'SELECT estado, usuario_id, anulada_por FROM pos.ventas WHERE id = $1 FOR UPDATE',
+    const [v] = await consultar<{ estado: EstadoVenta; usuario_id: number; anulada_por: number | null; sucursal_id: number }>(
+        'SELECT estado, usuario_id, anulada_por, sucursal_id FROM pos.ventas WHERE id = $1 FOR UPDATE',
         [ventaId],
         c
     )
@@ -107,7 +106,7 @@ export async function revertirVenta(c: PoolClient, ventaId: number, motivo: stri
         c
     )
     await anotarAnulacion(c, ventaId, responsable)
-    await registrarBitacora(c, { accion: 'venta.anular', exito: true, usuarioId: usuarioId ?? undefined, entidad: 'venta', entidadId: String(ventaId), detalle: { motivo } })
+    await registrarBitacora(c, { accion: 'venta.anular', exito: true, sucursalId: v.sucursal_id, usuarioId: usuarioId ?? undefined, entidad: 'venta', entidadId: String(ventaId), detalle: { motivo } })
     return true
 }
 
