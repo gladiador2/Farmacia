@@ -47,11 +47,12 @@ export async function configurarSifenPrueba(usuarioId: number): Promise<void> {
   }
 }
 
-async function configurarSifenPruebaSinBloqueo(usuarioId: number): Promise<void> {
+/** Un pedido a la configuración del motor, como administrador. Lanza si no responde 2xx. */
+async function pedidosDePrueba(usuarioId: number): Promise<(metodo: string, ruta: string, cuerpo: unknown) => Promise<unknown>> {
   const { atenderPedidoSifen } = await import('../rutas/index.ts');
   const { PERMISO_DE_CAPACIDAD } = await import('../seguridad/requerirCapacidad.ts');
   const sesion = { usuarioId, permisos: new Set(Object.values(PERMISO_DE_CAPACIDAD).filter((p): p is string => p !== null)), debeCambiarClave: false };
-  const pedir = async (metodo: string, ruta: string, cuerpo: unknown): Promise<unknown> => {
+  return async (metodo, ruta, cuerpo) => {
     const r = await atenderPedidoSifen(
       new Request(`http://localhost:3000/api/sifen${ruta}`, {
         method: metodo,
@@ -64,6 +65,24 @@ async function configurarSifenPruebaSinBloqueo(usuarioId: number): Promise<void>
     if (r.status >= 300) throw new Error(`${metodo} ${ruta} → ${r.status} ${JSON.stringify(json.error)}`);
     return json.data;
   };
+}
+
+/** Agrega un establecimiento con su punto 001 y sus numeraciones (factura y nota de crédito) al timbrado de prueba. */
+export async function agregarEstablecimientoPrueba(usuarioId: number, e: { codigo: string; denominacion: string; direccion: string }): Promise<void> {
+  const { pool } = await import('../db/pool.ts');
+  const ya = await pool.query('SELECT 1 FROM establecimientos WHERE codigo = $1', [e.codigo]);
+  if ((ya.rowCount ?? 0) > 0) return;
+  const pedir = await pedidosDePrueba(usuarioId);
+  await pedir('POST', '/configuracion/establecimientos', { ...e, numeroCasa: 55, ciudad: 1, telefono: '0982000000', email: 'sucursal@prueba.com.py' });
+  await pedir('POST', `/configuracion/establecimientos/${e.codigo}/puntos`, { codigo: '001', descripcion: 'Caja 1' });
+  const { rows: [timbrado] } = await pool.query<{ id: number }>("SELECT id FROM timbrados WHERE ambiente = 'test' ORDER BY id LIMIT 1");
+  for (const tipoDocumento of [1, 5]) {
+    await pedir('POST', '/configuracion/numeraciones', { timbradoId: timbrado?.id, tipoDocumento, establecimiento: e.codigo, punto: '001' });
+  }
+}
+
+async function configurarSifenPruebaSinBloqueo(usuarioId: number): Promise<void> {
+  const pedir = await pedidosDePrueba(usuarioId);
   await pedir('PUT', '/configuracion/emisor', {
     ruc: RUC, razonSocial: 'EMPRESA DE PRUEBA S.A.', nombreFantasia: 'FARMACIA DE PRUEBA', tipoContribuyente: 2, tipoRegimen: null,
     actividades: [{ codigo: '47721', descripcion: 'Comercio al por menor de productos farmacéuticos' }],

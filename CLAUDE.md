@@ -44,7 +44,7 @@ farmacia/
 │   ├── api-cliente.ts, sifen-api.ts  # clientes del navegador
 │   └── pos-types.ts               # Tipos del dominio del POS
 ├── db/
-│   ├── pos/                       # Migraciones del esquema pos (0001–0011) y semillas/demo.sql
+│   ├── pos/                       # Migraciones del esquema pos (0001–0012), pendientes/ (todavía no se publican) y semillas/demo.sql
 │   └── sifen/                     # Migraciones del esquema sifen
 ├── docs/                          # FARMACIA.md (operación), SIFEN.md (facturación)
 ├── tests/e2e/                     # Specs de Playwright (playwright.config.ts en la raíz)
@@ -76,7 +76,7 @@ farmacia/
 corepack pnpm dev                     # Servidor de desarrollo (localhost:3000)
 corepack pnpm build                   # Compilar para producción
 corepack pnpm start                   # Servidor de producción
-corepack pnpm test [palabra…]         # Pruebas del POS (base temporal `farmacia_pos_test`); con palabras, solo esos archivos
+corepack pnpm test [palabra…]         # Pruebas del POS (base temporal `farmacia_pos_test`; las `*.sucursales.test.ts`, en otra); con palabras, solo esos archivos
 corepack pnpm test:e2e                # E2E con Playwright y Chrome del sistema (compila en .next-e2e, base `farmacia_e2e_test`)
 corepack pnpm capturas                # Capturas del diseño en 6 resoluciones y 6 variantes de apariencia → datos/capturas/
 corepack pnpm pos:migrar              # Crear/actualizar el esquema pos (después de sifen:migrar)
@@ -527,3 +527,16 @@ Migración `0011_cajas.sql` (solo agrega). El uso está en `docs/FARMACIA.md` §
 - Pruebas: U-CAJ-01..07, U-IMP-01..03, I-CAJ-01..12, I-MIG-04/05 y E2E-CAJ-01..07. En las pruebas, `fixtures.ts` y
   `preparar-base.ts` dejan «Caja 1» abierta. Verificado: `tsc`, `test` 373/373, `build` y `test:e2e` 85/85. Sin probar: el
   arqueo impreso en papel de 80 mm.
+
+## Varias sucursales (en curso, 2026-12-31)
+
+Pedido del usuario: «hacer esta aplicacion multisucursal sin romper nada, permisos por roles para que los usuarios no puedan ver
+cosas de otra sucursal a no ser tengan el permiso». Decidió: mismo RUC para todas y un solo servidor (se vende con internet). Las
+reglas, el modelo y las tareas (M01–M20) están en `PLAN_MULTISUCURSAL.md`; se trabaja en la rama `multisucursal`.
+
+- **Con una sola sucursal nada cambia**: ni un texto, ni un dato, ni un permiso. Es la regla que no se negocia.
+- **Base** (0012): `sucursal_id` en lo que es de un local, y claves foráneas de dos columnas que impiden mezclar dos sucursales en
+  una operación. `db/pos/pendientes/` no lo lee `pos:migrar`: 0013 saca lo que impide la segunda sucursal y, con ella, el código que
+  no escribe la sucursal no puede vender.
+- **Pruebas:** los `*.sucursales.test.ts` corren en `farmacia_pos_sucursales_test`, con 0013 y dos sucursales (`dosSucursales()` en
+  `lib/pos/pruebas/fixtures.ts`: Centro, 001, y Norte, 002). Lo que se prueba con una sola no puede compartir la base con ellos.

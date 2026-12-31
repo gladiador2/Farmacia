@@ -8,18 +8,20 @@ export interface UsuarioDePrueba {
     clave: string
 }
 
-/** Crea un usuario único con los roles indicados y una clave conocida. */
-export async function crearUsuarioConRol(roles: string | string[], excepciones: Excepcion[] = []): Promise<UsuarioDePrueba> {
+/** Crea un usuario único con los roles indicados y una clave conocida. `sucursales`: dónde trabaja. */
+export async function crearUsuarioConRol(roles: string | string[], excepciones: Excepcion[] = [], sucursales: readonly number[] = []): Promise<UsuarioDePrueba> {
     const usuario = `prueba_${randomBytes(5).toString('hex')}`
     const clave = `clave-${randomBytes(8).toString('hex')}`
     const { id } = await crearUsuario({ usuario, nombre: `Usuario ${usuario}`, clave, roles: Array.isArray(roles) ? roles : [roles], excepciones })
+    const { consultar } = await import('../db.ts')
+    await consultar('INSERT INTO pos.usuario_sucursales (usuario_id, sucursal_id) SELECT $1, unnest($2::int[])', [id, sucursales])
     return { id, usuario, clave }
 }
 
 /** Usuario con rol y sesión iniciada (token de la cookie). */
-export async function usuarioConSesion(roles: string | string[], ahora: Date = new Date()): Promise<UsuarioDePrueba & { token: string }> {
+export async function usuarioConSesion(roles: string | string[], ahora: Date = new Date(), sucursales: readonly number[] = []): Promise<UsuarioDePrueba & { token: string }> {
     const { entrar } = await import('../../auth/sesiones.ts')
-    const u = await crearUsuarioConRol(roles)
+    const u = await crearUsuarioConRol(roles, [], sucursales)
     const { token } = await entrar({ usuario: u.usuario, clave: u.clave }, { ip: `fixture-${u.id}`, ahora })
     return { ...u, token }
 }
@@ -31,6 +33,56 @@ export async function abrirCajaDePrueba(usuarioId: number): Promise<void> {
     const { permisosDeUsuario } = await import('../../auth/usuarios.ts')
     const caja = (await listarCajas()).find((c) => c.activa)
     if (caja?.arqueo === null) await abrirCaja(caja.id, { fondoInicial: 0 }, { usuarioId, permisos: await permisosDeUsuario(usuarioId) })
+}
+
+export interface SucursalDePrueba {
+    id: number
+    nombre: string
+    establecimiento: string
+    cajaId: number
+}
+
+/**
+ * Centro (001) y Norte (002): SIFEN simulado, numeración de factura y de nota de crédito, y una caja abierta en cada una. Crea
+ * lo que falte, así cada archivo la puede llamar. Solo en la base de las *.sucursales.test.ts.
+ */
+export async function dosSucursales(usuarioId: number): Promise<{ centro: SucursalDePrueba; norte: SucursalDePrueba }> {
+    const { consultar } = await import('../db.ts')
+    const { agregarEstablecimientoPrueba, configurarSifenPrueba } = await import('../../sifen/pruebas/configurar.ts')
+    const { abrirCaja } = await import('../../caja/arqueos.ts')
+    const { permisosDeUsuario } = await import('../../auth/usuarios.ts')
+    await configurarSifenPrueba(usuarioId)
+    await agregarEstablecimientoPrueba(usuarioId, { codigo: '002', denominacion: 'Sucursal Norte', direccion: 'Ruta Norte' })
+    await consultar("UPDATE pos.sucursales SET nombre = 'Centro', establecimiento = '001', punto = '001', activa = true WHERE id = 1")
+    await consultar("INSERT INTO pos.sucursales (nombre, establecimiento, punto) SELECT 'Norte', '002', '001' WHERE NOT EXISTS (SELECT 1 FROM pos.sucursales WHERE establecimiento = '002')")
+    await consultar("UPDATE pos.sucursales SET nombre = 'Norte', activa = true WHERE establecimiento = '002'")
+    await consultar("INSERT INTO pos.cajas (sucursal_id, nombre) SELECT s.id, 'Caja 1' FROM pos.sucursales s WHERE NOT EXISTS (SELECT 1 FROM pos.cajas k WHERE k.sucursal_id = s.id)")
+    const filas = await consultar<{ id: number; nombre: string; establecimiento: string; caja_id: number; abierta: boolean }>(
+        `SELECT s.id, s.nombre, s.establecimiento, k.id AS caja_id, EXISTS (SELECT 1 FROM pos.arqueos a WHERE a.caja_id = k.id AND a.cerrado_en IS NULL) AS abierta
+         FROM pos.sucursales s JOIN pos.cajas k ON k.sucursal_id = s.id AND k.nombre = 'Caja 1' WHERE s.establecimiento IN ('001', '002') ORDER BY s.establecimiento`
+    )
+    for (const f of filas.filter((x) => !x.abierta)) await abrirCaja(f.caja_id, { fondoInicial: 0 }, { usuarioId, permisos: await permisosDeUsuario(usuarioId) })
+    const [centro, norte] = filas.map((f) => ({ id: f.id, nombre: f.nombre, establecimiento: f.establecimiento, cajaId: f.caja_id }))
+    return { centro, norte }
+}
+
+/** Una venta en efectivo guardada directo en la base, sin factura ni productos. Con `cajaId`, la cobró esa caja, que tiene que estar abierta. */
+export async function ventaCargada(v: { sucursalId: number; usuarioId: number; total: number; cajaId?: number }): Promise<number> {
+    const { consultar } = await import('../db.ts')
+    const [venta] = await consultar<{ id: number }>(
+        `INSERT INTO pos.ventas (sucursal_id, idempotencia, hash_pedido, usuario_id, total, exenta, plantilla_ticket_id, snapshot_emisor)
+         SELECT $1, gen_random_uuid(), repeat('0', 64), $2, $3, $3, min(id), '{}' FROM pos.plantillas_comprobante RETURNING id`,
+        [v.sucursalId, v.usuarioId, v.total]
+    )
+    await consultar("INSERT INTO pos.venta_pagos (venta_id, tipo, monto) VALUES ($1, 'efectivo', $2)", [venta.id, v.total])
+    if (v.cajaId !== undefined) {
+        await consultar(
+            `INSERT INTO pos.movimientos_caja (sucursal_id, caja_id, arqueo_id, tipo, medio, monto, venta_id, usuario_id)
+             SELECT $1, $2, a.id, 'venta', 'efectivo', $3, $4, $5 FROM pos.arqueos a WHERE a.caja_id = $2 AND a.cerrado_en IS NULL`,
+            [v.sucursalId, v.cajaId, v.total, venta.id, v.usuarioId]
+        )
+    }
+    return venta.id
 }
 
 let secuencia = 0
@@ -51,9 +103,9 @@ export function datosArticulo(extra: Record<string, unknown> = {}): import('../.
     } as import('../../catalogo/esquemas.ts').ArticuloEntrada
 }
 
-/** Artículo con un lote con stock (apertura). Devuelve el artículo creado y el id del lote. */
+/** Artículo con un lote con stock (apertura) en esa sucursal; si no se dice, en la 1. Devuelve el artículo creado y el id del lote. */
 export async function articuloConLote(
-    opciones: { usuarioId: number; extra?: Record<string, unknown>; numero?: string; vencimiento?: string | null; cantidad?: number }
+    opciones: { usuarioId: number; extra?: Record<string, unknown>; numero?: string; vencimiento?: string | null; cantidad?: number; sucursalId?: number }
 ): Promise<{ articulo: import('../../pos-types.ts').ArticuloCatalogo; loteId: number }> {
     const { crearArticulo } = await import('../../catalogo/articulos.ts')
     const { abrirStock } = await import('../../inventario/movimientos.ts')
@@ -61,8 +113,8 @@ export async function articuloConLote(
     const extra = opciones.extra ?? {}
     const articulo = await crearArticulo(datosArticulo({ controlaLote: true, ...extra }), opciones.usuarioId)
     const [lote] = await consultar<{ id: number }>(
-        'INSERT INTO pos.lotes (articulo_id, numero, vencimiento) VALUES ($1, $2, $3) RETURNING id',
-        [articulo.id, opciones.numero ?? `L${randomBytes(3).toString('hex').toUpperCase()}`, opciones.vencimiento === undefined ? '2099-12-31' : opciones.vencimiento]
+        'INSERT INTO pos.lotes (sucursal_id, articulo_id, numero, vencimiento) VALUES ($1, $2, $3, $4) RETURNING id',
+        [opciones.sucursalId ?? 1, articulo.id, opciones.numero ?? `L${randomBytes(3).toString('hex').toUpperCase()}`, opciones.vencimiento === undefined ? '2099-12-31' : opciones.vencimiento]
     )
     if ((opciones.cantidad ?? 100) > 0) await abrirStock(lote.id, opciones.cantidad ?? 100, opciones.usuarioId)
     return { articulo, loteId: lote.id }

@@ -266,3 +266,28 @@ test('I-SUC-03: con una sola sucursal, su libro y el de la empresa son el mismo'
         await c.end()
     }
 })
+
+test('I-SUC-06: con una sola sucursal, 0013 se aplica y se deshace sin dejar rastro', async () => {
+    const c = new pg.Client({ connectionString: process.env.DATABASE_URL })
+    await c.connect()
+    const archivo = (nombre: string) => readFileSync(join(CARPETA, 'pendientes', nombre), 'utf8')
+    const esquema = async () => {
+        const { rows: indices } = await c.query("SELECT indexname, indexdef FROM pg_indexes WHERE schemaname = 'pos' ORDER BY 1")
+        const { rows: columnas } = await c.query("SELECT table_name, column_name, column_default, is_nullable FROM information_schema.columns WHERE table_schema = 'pos' ORDER BY 1, 2")
+        const { rows: reglas } = await c.query("SELECT conrelid::regclass::text AS tabla, conname, pg_get_constraintdef(oid) AS regla FROM pg_constraint WHERE connamespace = 'pos'::regnamespace ORDER BY 1, 2")
+        return { indices, columnas, reglas }
+    }
+    try {
+        await c.query('BEGIN')
+        const antes = await esquema()
+        await c.query(archivo('0013_varias_sucursales.sql'))
+        const abierta = await esquema()
+        assert.ok(!abierta.indices.some((i) => i.indexname === 'sucursales_una_sola'))
+        assert.deepEqual(abierta.columnas.filter((k) => k.column_name === 'sucursal_id' && k.column_default !== null), [], 'la sucursal deja de tener un valor por defecto')
+        await c.query(archivo('deshacer_0013.sql'))
+        assert.deepEqual(await esquema(), antes)
+    } finally {
+        await c.query('ROLLBACK')
+        await c.end()
+    }
+})
