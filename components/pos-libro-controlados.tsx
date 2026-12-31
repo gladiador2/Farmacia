@@ -59,7 +59,8 @@ export default function PosLibroControlados() {
     }
   }
 
-  const exportar = libro ? `/api/farmacia/libro/exportar?${new URLSearchParams({ articuloId: String(libro.articulo.id), desde: libro.desde, hasta: libro.hasta }).toString()}` : null
+  // Un enlace no lleva la sucursal de la pestaña: la dice el libro que está en pantalla.
+  const exportar = libro ? `/api/farmacia/libro/exportar?${new URLSearchParams({ articuloId: String(libro.articulo.id), desde: libro.desde, hasta: libro.hasta, sucursal: String(libro.sucursal.id) }).toString()}` : null
 
   const sinArticulos = articulos ? 'No hay artículos controlados' : error ? 'No se pudieron cargar' : 'Cargando…'
 

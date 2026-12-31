@@ -534,11 +534,11 @@ Depende de: M08.
 `exportarLibro(articuloId, periodo, sucursalId: number)`, `verificarLibro(sucursales: readonly number[], articuloId?: number)`.
 El stock mínimo es uno por producto y se compara con el stock de cada sucursal.
 
-- [ ] Pruebas que fallan:
+- [x] Pruebas que fallan:
   - `I-SUC-25` el libro de Norte empieza en el folio 1 y su saldo es el de Norte; el CSV dice la sucursal cuando hay más de una.
   - `I-SUC-26` si se altera el libro de Centro (como en I-LIB), `verificarLibro([norte.id])` da íntegro y `verificarLibro([centro.id])`, no.
   - `I-SUC-27` una alerta de Centro no aparece en Norte.
-- [ ] Implementar. Verificación estándar. Commit: «Llevar un libro de controlados por sucursal».
+- [x] Implementar. Verificación estándar. Commit: «Llevar un libro de controlados por sucursal».
 
 ### Etapa 4 — Ventas y caja
 

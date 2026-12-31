@@ -553,6 +553,10 @@ reglas, el modelo y las tareas (M01–M20) están en `PLAN_MULTISUCURSAL.md`; se
 - **Ingresos, ajustes y kardex:** cada lote es de una sucursal, así que el mismo número puede tener otro vencimiento en otra. Lo que no
   se repite en toda la empresa (la clave de reintento, la factura de un proveedor) se busca en todas: si está en otra, se avisa con
   `enCual`, que dice «en otra sucursal» a quien no la ve.
+- **Libro de controlados y alertas:** cada sucursal lleva el suyo, con sus folios y su saldo, y se consulta de a una
+  (`sucursalDeFiltro`; las listas, con `sucursalesDeFiltro`). Un enlace que abre el navegador no lleva la cabecera `X-Sucursal`: el
+  que descarga algo de una sucursal lleva `?sucursal=`. Lo que se imprime o se exporta la nombra solo si hay más de una
+  (`sucursalImpresa`).
 - **Usuarios** (`lib/auth/limites-usuarios.ts`): con varias sucursales, quien administra usuarios sin administrar las sucursales no da un
   permiso que no tiene, no le cambia los datos ni la clave a quien puede más y asigna solo donde trabaja. A los de otra sucursal no
   los ve, y si alguien también trabaja en otra, editarlo no se la quita. Los roles los cambia solo quien ve todas.

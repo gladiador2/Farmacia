@@ -2,12 +2,14 @@
 import { consultar, pool } from '../pos/db.ts'
 import type { Ejecutor } from '../pos/db.ts'
 import { contextoLotes } from '../inventario/lotes.ts'
+import type { SucursalRef } from '../sucursales/alcance.ts'
 import { bajaPorVencimiento, motivoNoVendible } from './fefo.ts'
 import type { EstadoLote, MotivoNoVendible } from './fefo.ts'
 import { nivelVencimiento } from './vencimientos.ts'
 
 export interface LoteAlerta {
     loteId: number
+    sucursal: SucursalRef
     articuloId: number
     articulo: string
     sku: string
@@ -29,6 +31,7 @@ export interface LoteAlerta {
 }
 
 export interface StockBajo {
+    sucursal: SucursalRef
     articuloId: number
     articulo: string
     sku: string
@@ -49,25 +52,28 @@ export interface Alertas {
     stockBajo: StockBajo[]
 }
 
-export async function obtenerAlertas(ejecutor: Ejecutor = pool, ahora: Date = new Date()): Promise<Alertas> {
+/** Lo que hay que atender en esas sucursales. El stock mínimo es uno por producto y se compara con el de cada una. */
+export async function obtenerAlertas(sucursales: readonly number[], ejecutor: Ejecutor = pool, ahora: Date = new Date()): Promise<Alertas> {
     const ctx = await contextoLotes(ejecutor, ahora)
     const lotes = await consultar<{
         id: number; articulo_id: number; articulo: string; sku: string; es_controlado: boolean; requiere_cadena_frio: boolean
         numero: string; vencimiento: string | null; saldo: number; estado: EstadoLote; motivo_estado: string | null; recibido_en: Date
+        sucursal_id: number; sucursal: string
     }>(
         `SELECT l.id, l.articulo_id, a.nombre_comercial AS articulo, a.sku, a.es_controlado, a.requiere_cadena_frio, l.numero,
-                to_char(l.vencimiento, 'YYYY-MM-DD') AS vencimiento, l.saldo, l.estado, l.motivo_estado, l.recibido_en
-         FROM pos.lotes l JOIN pos.articulos a ON a.id = l.articulo_id
-         WHERE l.saldo > 0 AND (l.vencimiento <= $1::date + $2::int OR l.estado <> 'disponible')
+                to_char(l.vencimiento, 'YYYY-MM-DD') AS vencimiento, l.saldo, l.estado, l.motivo_estado, l.recibido_en,
+                l.sucursal_id, s.nombre AS sucursal
+         FROM pos.lotes l JOIN pos.articulos a ON a.id = l.articulo_id JOIN pos.sucursales s ON s.id = l.sucursal_id
+         WHERE l.sucursal_id = ANY($3::int[]) AND l.saldo > 0 AND (l.vencimiento <= $1::date + $2::int OR l.estado <> 'disponible')
          ORDER BY l.vencimiento, l.id`,
-        [ctx.hoy, ctx.umbrales[0]],
+        [ctx.hoy, ctx.umbrales[0], [...sucursales]],
         ejecutor
     )
     const r: Alertas = { hoy: ctx.hoy, umbrales: ctx.umbrales, vencidos: [], criticos: [], alertas: [], avisos: [], apartados: [], stockBajo: [] }
     for (const l of lotes) {
         const { nivel, dias } = nivelVencimiento(l.vencimiento, ctx.hoy, ctx.umbrales)
         const item: LoteAlerta = {
-            loteId: l.id, articuloId: l.articulo_id, articulo: l.articulo, sku: l.sku, esControlado: l.es_controlado,
+            loteId: l.id, sucursal: { id: l.sucursal_id, nombre: l.sucursal }, articuloId: l.articulo_id, articulo: l.articulo, sku: l.sku, esControlado: l.es_controlado,
             requiereCadenaFrio: l.requiere_cadena_frio, numero: l.numero, vencimiento: l.vencimiento, dias, saldo: l.saldo, estado: l.estado,
             motivoEstado: l.motivo_estado,
             motivoNoVendible: motivoNoVendible({ ...l, recibidoEn: l.recibido_en.toISOString() }, ctx),
@@ -79,13 +85,15 @@ export async function obtenerAlertas(ejecutor: Ejecutor = pool, ahora: Date = ne
         else if (nivel === 'alerta') r.alertas.push(item)
         else if (nivel === 'aviso') r.avisos.push(item)
     }
-    const bajos = await consultar<{ id: number; nombre_comercial: string; sku: string; saldo_vendible: number; stock_minimo: number; requiere_cadena_frio: boolean }>(
-        `SELECT a.id, a.nombre_comercial, a.sku, s.saldo_vendible, a.stock_minimo, a.requiere_cadena_frio
-         FROM pos.articulos a JOIN pos.v_stock_articulos s ON s.articulo_id = a.id
-         WHERE a.activo AND s.saldo_vendible < a.stock_minimo ORDER BY a.nombre_comercial`,
-        [],
+    // Una sucursal cerrada no repone: todo le faltaría.
+    const bajos = await consultar<{ id: number; nombre_comercial: string; sku: string; saldo_vendible: number; stock_minimo: number; requiere_cadena_frio: boolean; sucursal_id: number; sucursal: string }>(
+        `SELECT a.id, a.nombre_comercial, a.sku, s.saldo_vendible, a.stock_minimo, a.requiere_cadena_frio, s.sucursal_id, x.nombre AS sucursal
+         FROM pos.articulos a JOIN pos.v_stock_sucursales s ON s.articulo_id = a.id JOIN pos.sucursales x ON x.id = s.sucursal_id
+         WHERE s.sucursal_id = ANY($1::int[]) AND x.activa AND a.activo AND s.saldo_vendible < a.stock_minimo
+         ORDER BY a.nombre_comercial, s.sucursal_id`,
+        [[...sucursales]],
         ejecutor
     )
-    r.stockBajo = bajos.map((b) => ({ articuloId: b.id, articulo: b.nombre_comercial, sku: b.sku, saldoVendible: b.saldo_vendible, stockMinimo: b.stock_minimo, requiereCadenaFrio: b.requiere_cadena_frio }))
+    r.stockBajo = bajos.map((b) => ({ sucursal: { id: b.sucursal_id, nombre: b.sucursal }, articuloId: b.id, articulo: b.nombre_comercial, sku: b.sku, saldoVendible: b.saldo_vendible, stockMinimo: b.stock_minimo, requiereCadenaFrio: b.requiere_cadena_frio }))
     return r
 }

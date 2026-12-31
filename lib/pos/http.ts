@@ -74,3 +74,10 @@ export function sucursalesDeFiltro(req: Request, a: AlcanceSucursales): number[]
     if (!visibles.includes(pedida)) throw new ErrorPos('SIN_PERMISO', 'No podés ver esa sucursal')
     return [pedida]
 }
+
+/** Como `sucursalesDeFiltro`, para lo que se lee de a una sucursal (el libro de controlados): «todas» no sirve si son varias. */
+export function sucursalDeFiltro(req: Request, a: AlcanceSucursales): number {
+    const [id, ...otras] = sucursalesDeFiltro(req, a)
+    if (otras.length > 0) throw filtroInvalido('sucursal', 'todas', 'esto se consulta de a una sucursal')
+    return id
+}

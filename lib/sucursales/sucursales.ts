@@ -3,8 +3,9 @@ import type { Permiso } from '../auth/catalogo-permisos.ts'
 import { permisosDeUsuario } from '../auth/usuarios.ts'
 import { consultar, pool } from '../pos/db.ts'
 import type { Ejecutor } from '../pos/db.ts'
+import { ErrorPos } from '../pos/errores.ts'
 import { armarAlcance, elegirSucursal } from './alcance.ts'
-import type { ActorPos, AlcanceSucursales, FilaSucursal } from './alcance.ts'
+import type { ActorPos, AlcanceSucursales, FilaSucursal, SucursalRef } from './alcance.ts'
 
 /** Lo que ve el usuario, sin elegir todavía en cuál está: eso lo dice cada pedido. */
 export async function alcanceDeUsuario(usuarioId: number, permisos: ReadonlySet<Permiso>, c: Ejecutor = pool): Promise<AlcanceSucursales> {
@@ -22,6 +23,13 @@ export async function alcanceDeUsuario(usuarioId: number, permisos: ReadonlySet<
 export async function emisionDe(c: Ejecutor, sucursalId: number): Promise<{ establecimiento: string; punto: string } | null> {
     const [fila] = await consultar<{ establecimiento: string; punto: string }>('SELECT establecimiento, punto FROM pos.sucursales WHERE id = $1 AND establecimiento IS NOT NULL', [sucursalId], c)
     return fila ?? null
+}
+
+/** Para lo que se imprime o se exporta: qué sucursal es, y si hay más de una (con una sola no se la nombra). */
+export async function sucursalImpresa(sucursalId: number, c: Ejecutor = pool): Promise<SucursalRef & { hayVarias: boolean }> {
+    const [fila] = await consultar<SucursalRef & { hayVarias: boolean }>('SELECT id, nombre, (SELECT count(*) FROM pos.sucursales) > 1 AS "hayVarias" FROM pos.sucursales WHERE id = $1', [sucursalId], c)
+    if (!fila) throw new ErrorPos('NO_ENCONTRADO', 'No existe la sucursal')
+    return fila
 }
 
 /** Para los guiones y las pruebas: el usuario con sus permisos, parado en esa sucursal (sin decirla, la primera donde trabaja). */

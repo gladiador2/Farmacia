@@ -1,4 +1,4 @@
-// Libro de medicamentos controlados (SPEC 6.4): consulta por período, CSV para Excel y verificación de integridad.
+// Libro de medicamentos controlados (SPEC 6.4), uno por sucursal: consulta por período, CSV para Excel y verificación de integridad.
 // Lo escribe solo pos.registrar_movimiento; aquí únicamente se lee. Los datos del paciente son de salud: las rutas
 // exigen farmacia.controlados.auditar y nunca van a la bitácora ni a los logs (R9).
 import { consultar, pool } from '../pos/db.ts'
@@ -6,6 +6,9 @@ import { registrarBitacora } from '../pos/bitacora.ts'
 import { ErrorPos } from '../pos/errores.ts'
 import { esDia, hoyParaguay } from '../pos/fechas.ts'
 import type { CondicionVenta } from '../pos-types.ts'
+import { normalizar } from '../catalogo/busqueda.ts'
+import type { SucursalRef } from '../sucursales/alcance.ts'
+import { sucursalImpresa } from '../sucursales/sucursales.ts'
 
 export type TipoLibro =
     | 'apertura' | 'entrada_compra' | 'entrada_devolucion' | 'salida_dispensacion' | 'anulacion_dispensacion'
@@ -61,6 +64,7 @@ export interface RenglonLibro {
 }
 
 export interface LibroPeriodo {
+    sucursal: SucursalRef
     articulo: ArticuloControlado
     desde: string
     hasta: string
@@ -72,6 +76,7 @@ export interface LibroPeriodo {
 }
 
 export interface ProblemaLibro {
+    sucursal: SucursalRef
     articuloId: number
     articulo: string
     folio: number | null
@@ -103,12 +108,13 @@ interface FilaArticulo {
     folios: number; saldo: number; ultimo: Date | null
 }
 
+/** El libro de cada artículo en una sucursal: $1. */
 const SELECT_ARTICULO = `
     SELECT a.id, a.sku, a.nombre_comercial, a.condicion_venta, a.es_controlado, a.unidad_base,
            count(l.id)::int AS folios,
-           coalesce((SELECT l2.saldo_articulo FROM pos.libro_controlados l2 WHERE l2.articulo_id = a.id ORDER BY l2.folio DESC LIMIT 1), 0)::int AS saldo,
+           coalesce((SELECT l2.saldo_articulo FROM pos.libro_controlados l2 WHERE l2.articulo_id = a.id AND l2.sucursal_id = $1 ORDER BY l2.folio DESC LIMIT 1), 0)::int AS saldo,
            max(l.fecha) AS ultimo
-    FROM pos.articulos a LEFT JOIN pos.libro_controlados l ON l.articulo_id = a.id`
+    FROM pos.articulos a LEFT JOIN pos.libro_controlados l ON l.articulo_id = a.id AND l.sucursal_id = $1`
 
 function aArticulo(f: FilaArticulo): ArticuloControlado {
     return {
@@ -117,18 +123,19 @@ function aArticulo(f: FilaArticulo): ArticuloControlado {
     }
 }
 
-/** Artículos con libro: los controlados hoy y los que lo fueron (tienen folios). */
-export async function articulosConLibro(): Promise<ArticuloControlado[]> {
+/** Artículos con libro en esa sucursal: los controlados hoy y los que lo fueron (tienen folios ahí). */
+export async function articulosConLibro(sucursalId: number): Promise<ArticuloControlado[]> {
     const filas = await consultar<FilaArticulo>(
         `${SELECT_ARTICULO}
-         WHERE a.es_controlado OR EXISTS (SELECT 1 FROM pos.libro_controlados x WHERE x.articulo_id = a.id)
-         GROUP BY a.id ORDER BY a.nombre_comercial, a.id`
+         WHERE a.es_controlado OR EXISTS (SELECT 1 FROM pos.libro_controlados x WHERE x.articulo_id = a.id AND x.sucursal_id = $1)
+         GROUP BY a.id ORDER BY a.nombre_comercial, a.id`,
+        [sucursalId]
     )
     return filas.map(aArticulo)
 }
 
-async function articuloConLibro(articuloId: number): Promise<ArticuloControlado> {
-    const [f] = await consultar<FilaArticulo>(`${SELECT_ARTICULO} WHERE a.id = $1 GROUP BY a.id`, [articuloId])
+async function articuloConLibro(articuloId: number, sucursalId: number): Promise<ArticuloControlado> {
+    const [f] = await consultar<FilaArticulo>(`${SELECT_ARTICULO} WHERE a.id = $2 GROUP BY a.id`, [sucursalId, articuloId])
     if (!f) throw new ErrorPos('NO_ENCONTRADO', 'No existe el artículo')
     if (!f.es_controlado && f.folios === 0) throw new ErrorPos('NO_ENCONTRADO', 'El artículo no es controlado y no tiene libro')
     return aArticulo(f)
@@ -145,14 +152,15 @@ interface FilaRenglon {
 const DESDE_SQL = `($2::date::timestamp AT TIME ZONE 'America/Asuncion')`
 const HASTA_SQL = `(($3::date + 1)::timestamp AT TIME ZONE 'America/Asuncion')`
 
-/** GET /api/farmacia/libro: folios del período con saldo inicial, entradas, salidas y saldo final. */
-export async function consultarLibro(articuloId: number, periodo: { desde?: string | null; hasta?: string | null } = {}): Promise<LibroPeriodo> {
+/** GET /api/farmacia/libro: folios del período en esa sucursal, con saldo inicial, entradas, salidas y saldo final. */
+export async function consultarLibro(articuloId: number, periodo: { desde?: string | null; hasta?: string | null }, sucursalId: number): Promise<LibroPeriodo> {
     const { desde, hasta } = normalizarPeriodo(periodo.desde, periodo.hasta)
-    const articulo = await articuloConLibro(articuloId)
+    const articulo = await articuloConLibro(articuloId, sucursalId)
+    const { id, nombre } = await sucursalImpresa(sucursalId)
     const [inicial] = await consultar<{ saldo: number }>(
-        `SELECT saldo_articulo AS saldo FROM pos.libro_controlados WHERE articulo_id = $1 AND fecha < ${DESDE_SQL}
+        `SELECT saldo_articulo AS saldo FROM pos.libro_controlados WHERE articulo_id = $1 AND fecha < ${DESDE_SQL} AND sucursal_id = $3
          ORDER BY folio DESC LIMIT 1`,
-        [articuloId, desde]
+        [articuloId, desde, sucursalId]
     )
     const filas = await consultar<FilaRenglon>(
         `SELECT l.folio, l.fecha, to_char(l.fecha AT TIME ZONE 'America/Asuncion', 'YYYY-MM-DD HH24:MI:SS') AS fecha_local,
@@ -162,9 +170,9 @@ export async function consultarLibro(articuloId: number, periodo: { desde?: stri
          FROM pos.libro_controlados l
          JOIN sifen.usuarios u ON u.id = l.usuario_id
          LEFT JOIN sifen.usuarios ua ON ua.id = l.autorizado_por
-         WHERE l.articulo_id = $1 AND l.fecha >= ${DESDE_SQL} AND l.fecha < ${HASTA_SQL}
+         WHERE l.articulo_id = $1 AND l.fecha >= ${DESDE_SQL} AND l.fecha < ${HASTA_SQL} AND l.sucursal_id = $4
          ORDER BY l.folio`,
-        [articuloId, desde, hasta]
+        [articuloId, desde, hasta, sucursalId]
     )
     const renglones: RenglonLibro[] = filas.map((f) => ({
         folio: f.folio, fecha: f.fecha.toISOString(), fechaLocal: f.fecha_local, tipo: f.tipo, tipoEtiqueta: ETIQUETA_TIPO_LIBRO[f.tipo] ?? f.tipo,
@@ -178,7 +186,7 @@ export async function consultarLibro(articuloId: number, periodo: { desde?: stri
     const entradas = renglones.reduce((s, r) => s + r.entrada, 0)
     const salidas = renglones.reduce((s, r) => s + r.salida, 0)
     const saldoFinal = renglones.length ? renglones[renglones.length - 1].saldoArticulo : saldoInicial
-    return { articulo, desde, hasta, saldoInicial, entradas, salidas, saldoFinal, renglones }
+    return { sucursal: { id, nombre }, articulo, desde, hasta, saldoInicial, entradas, salidas, saldoFinal, renglones }
 }
 
 // ---------- CSV ----------
@@ -199,12 +207,12 @@ export function campoCsv(valor: string | number | null): string {
 const conParentesis = (principal: string | null, extra: string | null) =>
     principal === null ? null : extra ? `${principal} (${extra})` : principal
 
-/** CSV para Excel: BOM UTF-8, separador `;` y fin de línea CRLF. */
-export function libroCsv(libro: LibroPeriodo): string {
-    const lineas = [COLUMNAS_CSV.join(';')]
+/** CSV para Excel: BOM UTF-8, separador `;` y fin de línea CRLF. Con más de una sucursal, la primera columna dice de cuál es. */
+export function libroCsv(libro: LibroPeriodo, hayVarias: boolean): string {
+    const lineas = [[...(hayVarias ? ['sucursal'] : []), ...COLUMNAS_CSV].join(';')]
     for (const r of libro.renglones) {
         lineas.push([
-            r.folio, r.fechaLocal, r.tipoEtiqueta, r.numeroLote, r.vencimiento, r.entrada, r.salida, r.saldoArticulo, r.recetaNumero,
+            ...(hayVarias ? [libro.sucursal.nombre] : []), r.folio, r.fechaLocal, r.tipoEtiqueta, r.numeroLote, r.vencimiento, r.entrada, r.salida, r.saldoArticulo, r.recetaNumero,
             conParentesis(r.prescriptorNombre, r.prescriptorRegistro), conParentesis(r.pacienteNombre, r.pacienteDocumento),
             r.usuario, r.autorizadoPor, r.hash,
         ].map(campoCsv).join(';'))
@@ -216,26 +224,37 @@ export function libroCsv(libro: LibroPeriodo): string {
 export async function exportarLibro(
     articuloId: number,
     periodo: { desde?: string | null; hasta?: string | null },
+    sucursalId: number,
     usuarioId: number,
     ip?: string
 ): Promise<{ nombreArchivo: string; csv: string }> {
-    const libro = await consultarLibro(articuloId, periodo)
+    const libro = await consultarLibro(articuloId, periodo, sucursalId)
+    const { hayVarias } = await sucursalImpresa(sucursalId)
     await registrarBitacora(pool, {
         accion: 'libro.exportar', exito: true, usuarioId, entidad: 'articulo', entidadId: String(articuloId),
         detalle: { desde: libro.desde, hasta: libro.hasta, folios: libro.renglones.length }, ip,
     })
-    return { nombreArchivo: `libro-controlados-${libro.articulo.sku}-${libro.desde}-a-${libro.hasta}.csv`, csv: libroCsv(libro) }
+    // El nombre va en una cabecera HTTP: sin tildes ni espacios.
+    const cual = hayVarias ? `${normalizar(libro.sucursal.nombre).replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || sucursalId}-` : ''
+    return { nombreArchivo: `libro-controlados-${cual}${libro.articulo.sku}-${libro.desde}-a-${libro.hasta}.csv`, csv: libroCsv(libro, hayVarias) }
 }
 
 // ---------- Verificación ----------
 
-/** GET /api/farmacia/libro/verificar: pos.verificar_libro de un artículo o de todos los que tienen libro. */
-export async function verificarLibro(articuloId?: number): Promise<VerificacionLibro> {
-    const articulos = articuloId === undefined ? await articulosConLibro() : [await articuloConLibro(articuloId)]
+/** GET /api/farmacia/libro/verificar: el libro de cada sucursal, de un artículo o de todos los que lo tienen. */
+export async function verificarLibro(sucursales: readonly number[], articuloId?: number): Promise<VerificacionLibro> {
     const problemas: ProblemaLibro[] = []
-    for (const a of articulos) {
-        const filas = await consultar<{ folio_con_problema: number | null; problema: string }>('SELECT * FROM pos.verificar_libro($1)', [a.id])
-        for (const f of filas) problemas.push({ articuloId: a.id, articulo: a.nombre, folio: f.folio_con_problema, problema: f.problema })
+    const verificados = new Set<number>()
+    for (const sucursalId of sucursales) {
+        const { id, nombre } = await sucursalImpresa(sucursalId)
+        for (const a of await articulosConLibro(sucursalId)) {
+            if (articuloId !== undefined && a.id !== articuloId) continue
+            verificados.add(a.id)
+            const filas = await consultar<{ folio_con_problema: number | null; problema: string }>('SELECT * FROM pos.verificar_libro($1, $2)', [sucursalId, a.id])
+            for (const f of filas) problemas.push({ sucursal: { id, nombre }, articuloId: a.id, articulo: a.nombre, folio: f.folio_con_problema, problema: f.problema })
+        }
     }
-    return { integro: problemas.length === 0, articulosVerificados: articulos.length, problemas, verificadoEn: new Date().toISOString() }
+    // Uno que ya no es controlado tiene libro solo donde quedaron folios. Si no lo tiene en ninguna, el error es el de consultarlo.
+    if (articuloId !== undefined && verificados.size === 0) await articuloConLibro(articuloId, sucursales[0])
+    return { integro: problemas.length === 0, articulosVerificados: verificados.size, problemas, verificadoEn: new Date().toISOString() }
 }

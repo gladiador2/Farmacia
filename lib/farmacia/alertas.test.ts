@@ -2,7 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { cambiarEstadoLote } from '../inventario/lotes.ts'
 import { escribirAjuste } from '../pos/ajustes.ts'
-import { articuloConLote, crearUsuarioConRol } from '../pos/pruebas/fixtures.ts'
+import { articuloConLote, CASA_CENTRAL, crearUsuarioConRol } from '../pos/pruebas/fixtures.ts'
 import { obtenerAlertas } from './alertas.ts'
 
 test('alertas: franjas 90/60/30, vencidos y stock bajo', async () => {
@@ -12,7 +12,7 @@ test('alertas: franjas 90/60/30, vencidos y stock bajo', async () => {
     const ids: Record<string, number> = {}
     for (const [k, v] of Object.entries(casos)) ids[k] = (await articuloConLote({ usuarioId: u.id, vencimiento: v, cantidad: 3 })).loteId
     const bajo = await articuloConLote({ usuarioId: u.id, extra: { stockMinimo: 50 }, cantidad: 3 })
-    const a = await obtenerAlertas(undefined, ahora)
+    const a = await obtenerAlertas([CASA_CENTRAL], undefined, ahora)
     assert.equal(a.hoy, '2026-06-01')
     assert.ok(a.vencidos.some((l) => l.loteId === ids.vencido && l.dias === -1))
     assert.ok(a.criticos.some((l) => l.loteId === ids.critico))
@@ -30,7 +30,7 @@ test('I-ALE-01: cada lote dice si se puede vender, por qué no, y si ya correspo
     const [vencido, hoy, enDiez, vencidoEnCuarentena] = [await lote('2026-05-31'), await lote('2026-06-01'), await lote('2026-06-11'), await lote('2026-05-01')]
     await cambiarEstadoLote(vencidoEnCuarentena, { estado: 'cuarentena', motivo: 'Separado del estante' }, u.actor)
     const ver = async (ids: number[]) => {
-        const a = await obtenerAlertas(undefined, ahora)
+        const a = await obtenerAlertas([CASA_CENTRAL], undefined, ahora)
         const todos = [...a.vencidos, ...a.criticos, ...a.alertas, ...a.avisos]
         return ids.map((id) => todos.filter((l) => l.loteId === id).map((l) => [l.estado, l.motivoNoVendible, l.bajaPorVencimiento])[0])
     }
@@ -40,7 +40,7 @@ test('I-ALE-01: cada lote dice si se puede vender, por qué no, y si ya correspo
         ['disponible', null, false],
         ['cuarentena', 'cuarentena', true],
     ])
-    assert.equal((await obtenerAlertas(undefined, ahora)).apartados.find((l) => l.loteId === vencidoEnCuarentena)?.motivoEstado, 'Separado del estante')
+    assert.equal((await obtenerAlertas([CASA_CENTRAL], undefined, ahora)).apartados.find((l) => l.loteId === vencidoEnCuarentena)?.motivoEstado, 'Separado del estante')
     // Con un plazo en el que ya no se vende, el lote sale del estante antes de vencer.
     await escribirAjuste('farmacia.bloqueoVentaDiasAntesVencimiento', 10, u.id)
     try {
@@ -57,7 +57,7 @@ test('I-ALE-02: todo lote apartado de la venta figura con su motivo, venza cuand
     const lejano = await lote('2028-12-31')
     const sinVencimiento = await lote(null, { controlaLote: false })
     const disponible = await lote('2028-12-31')
-    const apartados = async () => new Map((await obtenerAlertas(undefined, ahora)).apartados.map((l) => [l.loteId, l]))
+    const apartados = async () => new Map((await obtenerAlertas([CASA_CENTRAL], undefined, ahora)).apartados.map((l) => [l.loteId, l]))
     await cambiarEstadoLote(lejano, { estado: 'cuarentena', motivo: 'Envases con humedad' }, u.actor)
     await cambiarEstadoLote(sinVencimiento, { estado: 'bloqueado', motivo: 'Aviso del laboratorio' }, u.actor)
     const antes = await apartados()
@@ -67,7 +67,7 @@ test('I-ALE-02: todo lote apartado de la venta figura con su motivo, venza cuand
     )
     assert.equal(antes.has(disponible), false)
     // No están por vencer: siguen fuera de las franjas.
-    const a = await obtenerAlertas(undefined, ahora)
+    const a = await obtenerAlertas([CASA_CENTRAL], undefined, ahora)
     assert.ok(![...a.vencidos, ...a.criticos, ...a.alertas, ...a.avisos].some((l) => l.loteId === lejano || l.loteId === sinVencimiento))
 
     await cambiarEstadoLote(lejano, { estado: 'disponible', motivo: 'Revisado: envases en buen estado' }, u.actor)
