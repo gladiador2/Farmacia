@@ -1,11 +1,17 @@
 import { randomBytes } from 'node:crypto'
 import { crearUsuario } from '../../auth/usuarios.ts'
 import type { Excepcion } from '../../auth/usuarios.ts'
+import type { ActorPos } from '../../sucursales/alcance.ts'
+
+/** La sucursal de la base que tiene una sola. */
+export const CASA_CENTRAL = 1
 
 export interface UsuarioDePrueba {
     id: number
     usuario: string
     clave: string
+    /** Quien pide, parado en la primera sucursal donde trabaja, como quedó al crearlo. */
+    actor: ActorPos
 }
 
 /** Crea un usuario único con los roles indicados y una clave conocida. `sucursales`: dónde trabaja (con una sola no hace falta decirlo). */
@@ -13,7 +19,8 @@ export async function crearUsuarioConRol(roles: string | string[], excepciones: 
     const usuario = `prueba_${randomBytes(5).toString('hex')}`
     const clave = `clave-${randomBytes(8).toString('hex')}`
     const { id } = await crearUsuario({ usuario, nombre: `Usuario ${usuario}`, clave, roles: Array.isArray(roles) ? roles : [roles], excepciones, sucursales: [...sucursales] })
-    return { id, usuario, clave }
+    const { actorDeProceso } = await import('../../sucursales/sucursales.ts')
+    return { id, usuario, clave, actor: await actorDeProceso(id) }
 }
 
 /** Usuario con rol y sesión iniciada (token de la cookie). */
@@ -107,9 +114,10 @@ export async function articuloConLote(
 ): Promise<{ articulo: import('../../pos-types.ts').ArticuloCatalogo; loteId: number }> {
     const { crearArticulo } = await import('../../catalogo/articulos.ts')
     const { abrirStock } = await import('../../inventario/movimientos.ts')
+    const { actorDeProceso } = await import('../../sucursales/sucursales.ts')
     const { consultar } = await import('../db.ts')
     const extra = opciones.extra ?? {}
-    const articulo = await crearArticulo(datosArticulo({ controlaLote: true, ...extra }), opciones.usuarioId)
+    const articulo = await crearArticulo(datosArticulo({ controlaLote: true, ...extra }), await actorDeProceso(opciones.usuarioId))
     const [lote] = await consultar<{ id: number }>(
         'INSERT INTO pos.lotes (sucursal_id, articulo_id, numero, vencimiento) VALUES ($1, $2, $3, $4) RETURNING id',
         [opciones.sucursalId ?? 1, articulo.id, opciones.numero ?? `L${randomBytes(3).toString('hex').toUpperCase()}`, opciones.vencimiento === undefined ? '2099-12-31' : opciones.vencimiento]

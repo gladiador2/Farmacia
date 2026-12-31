@@ -14,7 +14,6 @@ const PENDIENTES: Record<string, number> = {
     'lib/caja/arqueos.ts': 14,
     'lib/caja/cajas.ts': 6,
     'lib/caja/movimientos.ts': 8,
-    'lib/catalogo/articulos.ts': 3,
     'lib/farmacia/alertas.ts': 2,
     'lib/farmacia/libro.ts': 4,
     'lib/farmacia/recetas-usadas.ts': 1,

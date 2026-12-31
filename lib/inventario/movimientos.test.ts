@@ -10,6 +10,7 @@ import { articuloConLote, crearUsuarioConRol, datosArticulo, usuarioConSesion } 
 import { crearArticulo, editarArticulo } from '../catalogo/articulos.ts'
 import { PERMISOS } from '../auth/catalogo-permisos.ts'
 import type { Permiso } from '../auth/catalogo-permisos.ts'
+import type { ActorPos } from '../sucursales/alcance.ts'
 import { ajustar, ingresarMercaderia, listarMovimientos, registrarMovimiento } from './movimientos.ts'
 import type { SentidoMovimiento } from './movimientos.ts'
 import { cambiarEstadoLote, contextoLotes, lotesDeArticulos, lotesParaAjustar } from './lotes.ts'
@@ -49,7 +50,7 @@ test('I-KAR-01: el kardex se busca por nombre, principio activo, código interno
     const barras = `779${Date.now()}`
     const d = datosArticulo({ controlaLote: true, nombreComercial: 'Kardexína Forte 100 % Ñandú', principios: [{ nombre: 'Kardexinol sódico', concentracion: '5 mg' }] })
     d.presentaciones[1].codigosBarra = [barras]
-    const a = await crearArticulo(d, u.id)
+    const a = await crearArticulo(d, u.actor)
     const lote = async (numero: string) => {
         const [l] = await consultar<{ id: number }>("INSERT INTO pos.lotes (articulo_id, numero, vencimiento) VALUES ($1, $2, '2099-12-31') RETURNING id", [a.id, numero])
         await mover('apertura', l.id, 10, u.id)
@@ -116,7 +117,7 @@ test('I-KAR-03: el kardex se filtra por entradas o por salidas', async () => {
 
 test('I-KAR-04: el kardex dice de qué proveedor y comprobante es una compra, y en qué unidad se cuenta', async () => {
     const u = await crearUsuarioConRol('regente')
-    const a = await crearArticulo(datosArticulo({ controlaLote: true }), u.id)
+    const a = await crearArticulo(datosArticulo({ controlaLote: true }), u.actor)
     const compra = { proveedor: 'Distribuidora Kárdex', comprobante: `001-001-${a.id}`, items: [{ articuloId: a.id, presentacionId: a.presentaciones[2].id, cantidad: 8, lote: 'KP-1', vencimiento: '2099-12-31' }] }
     const { movimientos } = await ingresarMercaderia(compra, u.id)
     await mover('venta', movimientos[0].loteId, -1, u.id)
@@ -130,9 +131,11 @@ test('I-INV-02: cambiar es_controlado con stock → error; con stock 0 → permi
     const reclasificar = () => {
         const d = datosArticulo({ sku: articulo.sku, controlaLote: true, condicionVenta: 'controlado_psicotropico' })
         d.presentaciones = articulo.presentaciones.map((p) => ({ id: p.id, nombre: p.nombre, factor: p.factor, precio: p.precio, codigoItem: p.codigoItem, esBase: p.esBase }))
-        return editarArticulo(articulo.id, d, u.id)
+        return editarArticulo(articulo.id, d, u.actor)
     }
-    await assert.rejects(reclasificar, esCodigo('ESTADO_NO_PERMITE'))
+    // Con una sola sucursal, el mensaje de siempre: no se la nombra.
+    await assert.rejects(reclasificar, (e) => esCodigo('ESTADO_NO_PERMITE')(e)
+        && (e as Error).message === 'Para cambiar el control de lote o de controlados, el stock del artículo debe estar en 0')
     await ajustar({ loteId, tipo: 'ajuste_negativo', cantidad: 10, motivo: 'Reclasificación a controlado' }, u.id, TODOS)
     const r = await reclasificar()
     assert.equal(r.esControlado, true)
@@ -140,8 +143,8 @@ test('I-INV-02: cambiar es_controlado con stock → error; con stock 0 → permi
 
 test('ingresarMercaderia: lote nuevo y existente (mismo vencimiento), fracciona por factor, genérico sin lote', async () => {
     const u = await crearUsuarioConRol('regente')
-    const conLote = await crearArticulo(datosArticulo({ controlaLote: true }), u.id)
-    const sinLote = await crearArticulo(datosArticulo({ controlaLote: false }), u.id)
+    const conLote = await crearArticulo(datosArticulo({ controlaLote: true }), u.actor)
+    const sinLote = await crearArticulo(datosArticulo({ controlaLote: false }), u.actor)
     const caja = conLote.presentaciones.find((p) => p.factor === 20)
     assert.ok(caja)
     const r = await ingresarMercaderia({
@@ -170,8 +173,8 @@ test('ingresarMercaderia: lote nuevo y existente (mismo vencimiento), fracciona 
 })
 
 /** Artículo con control de lote y un ingreso listo para mandar; `dias` es lo que falta para el vencimiento. */
-async function ingresoDe(usuarioId: number, dias = 400) {
-    const articulo = await crearArticulo(datosArticulo({ controlaLote: true }), usuarioId)
+async function ingresoDe(actor: ActorPos, dias = 400) {
+    const articulo = await crearArticulo(datosArticulo({ controlaLote: true }), actor)
     const base = articulo.presentaciones.find((p) => p.factor === 1)
     assert.ok(base)
     const vencimiento = new Date(Date.parse(`${hoyParaguay()}T00:00:00Z`) + dias * 86_400_000).toISOString().slice(0, 10)
@@ -195,7 +198,7 @@ const pideConfirmar = (...avisos: string[]) => (e: unknown) => {
 
 test('I-ING-01: repetir el ingreso con la misma clave (se cortó la respuesta) no suma dos veces, tampoco en paralelo', async () => {
     const u = await crearUsuarioConRol('regente')
-    const { datos, saldo } = await ingresoDe(u.id)
+    const { datos, saldo } = await ingresoDe(u.actor)
     const [a, b] = await Promise.all([ingresarMercaderia(datos, u.id), ingresarMercaderia(datos, u.id)])
     assert.equal(a.ingresoId, b.ingresoId)
     assert.deepEqual([a.yaExistia, b.yaExistia].sort(), [false, true])
@@ -215,7 +218,7 @@ test('I-ING-01: repetir el ingreso con la misma clave (se cortó la respuesta) n
 
 test('I-ING-02: el mismo comprobante del mismo proveedor pide confirmación; confirmado, entra', async () => {
     const u = await crearUsuarioConRol('regente')
-    const { datos, saldo } = await ingresoDe(u.id)
+    const { datos, saldo } = await ingresoDe(u.actor)
     const primero = await ingresarMercaderia(datos, u.id)
     // Mismo comprobante escrito de otra forma: mayúsculas, tildes, espacios y guiones no lo hacen distinto.
     const otra = { ...datos, idempotencia: randomUUID(), proveedor: ` ${datos.proveedor.toUpperCase().replace('Í', 'I')} `, comprobante: '0010010000777' }
@@ -238,7 +241,7 @@ test('I-ING-02: el mismo comprobante del mismo proveedor pide confirmación; con
 
 test('I-ING-03: un lote vencido o por vencer pide confirmación con la fecha; el último día del plazo avisa y el siguiente no', async () => {
     const u = await crearUsuarioConRol('regente')
-    const vencido = await ingresoDe(u.id, -1)
+    const vencido = await ingresoDe(u.actor, -1)
     await assert.rejects(() => ingresarMercaderia(vencido.datos, u.id), (e: unknown) => {
         pideConfirmar('lote_vencido')(e)
         assert.match((e as Error).message, new RegExp(vencido.vencimiento.split('-').reverse().join('/')))
@@ -251,14 +254,14 @@ test('I-ING-03: un lote vencido o por vencer pide confirmación con la fecha; el
     assert.equal(await vencido.saldo(), 10)
 
     // Plazo de alerta por defecto: 90 días.
-    await assert.rejects(async () => ingresarMercaderia((await ingresoDe(u.id, 0)).datos, u.id), pideConfirmar('lote_por_vencer'))
-    await assert.rejects(async () => ingresarMercaderia((await ingresoDe(u.id, 90)).datos, u.id), pideConfirmar('lote_por_vencer'))
-    const lejos = await ingresoDe(u.id, 91)
+    await assert.rejects(async () => ingresarMercaderia((await ingresoDe(u.actor, 0)).datos, u.id), pideConfirmar('lote_por_vencer'))
+    await assert.rejects(async () => ingresarMercaderia((await ingresoDe(u.actor, 90)).datos, u.id), pideConfirmar('lote_por_vencer'))
+    const lejos = await ingresoDe(u.actor, 91)
     await ingresarMercaderia(lejos.datos, u.id)
     assert.equal(await lejos.saldo(), 10)
 
     // Una factura con muchos lotes por vencer trae un aviso por lote: se confirman todos juntos.
-    const varios = await ingresoDe(u.id, 30)
+    const varios = await ingresoDe(u.actor, 30)
     const items = [1, 2, 3, 4, 5].map((n) => ({ ...varios.datos.items[0], lote: `${varios.datos.items[0].lote}-${n}` }))
     let avisos: { aviso: 'lote_por_vencer' }[] = []
     await assert.rejects(() => ingresarMercaderia({ ...varios.datos, items }, u.id), (e: unknown) => {
@@ -356,7 +359,7 @@ test('I-AJU-04: para ajustar están todos los lotes, también los agotados, con 
     const porNumero = new Map((await lotesParaAjustar(articulo.id)).map((l) => [l.numero, [l.motivoNoVendible, l.bajaPorVencimiento]]))
     assert.deepEqual([porNumero.get('VENCIDO'), porNumero.get('LEJOS'), porNumero.get('CERCA'), porNumero.get('AGOTADO')], [['vencido', true], ['cuarentena', false], [null, false], ['sin_saldo', false]])
 
-    const sinLote = await crearArticulo(datosArticulo({ controlaLote: false }), u.id)
+    const sinLote = await crearArticulo(datosArticulo({ controlaLote: false }), u.actor)
     assert.deepEqual((await lotesParaAjustar(sinLote.id)).map((l) => [l.numero, l.esGenerico, l.saldo, l.ultimoMovimientoId]), [['S/L', true, 0, 0]])
     await assert.rejects(() => lotesParaAjustar(2_000_000_000), esCodigo('NO_ENCONTRADO'))
 })

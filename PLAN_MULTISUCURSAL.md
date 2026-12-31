@@ -490,17 +490,17 @@ Depende de: M06.
 `editarArticulo(id, datos, actor: ActorPos)`, `cargarCatalogoParaguay(actor: ActorPos)`, y
 `asegurarLotesGenericos(c, de: { articuloId: number } | { sucursalId: number })` en lugar de `asegurarLoteGenerico`.
 
-- [ ] Pruebas que fallan:
+- [x] Pruebas que fallan:
   - `I-SUC-18` un artículo con 10 en Centro y 3 en Norte: desde Norte, lista, búsqueda, detalle y alternativas dicen 3 y traen solo
     lotes de Norte.
   - `I-SUC-19` un artículo sin control de lote tiene su «S/L» en cada sucursal; `asegurarLotesGenericos(c, { sucursalId })` los crea
     para los artículos que ya existían.
-- [ ] Implementar con `pos.v_stock_sucursales` y `ON CONFLICT (sucursal_id, articulo_id) WHERE es_generico`. Pasar un producto a
+- [x] Implementar con `pos.v_stock_sucursales` y `ON CONFLICT (sucursal_id, articulo_id) WHERE es_generico`. Pasar un producto a
   controlar lote, o a controlado, sigue pidiendo que no quede stock en **ninguna** (lo mira la base): con más de una, el error lo
   dice.
-- [ ] Verificación estándar. Las 35 llamadas a `crearArticulo` de las pruebas de `lib/` se cambian con un reemplazo; `tsc` marca la
+- [x] Verificación estándar. Las 35 llamadas a `crearArticulo` de las pruebas de `lib/` se cambian con un reemplazo; `tsc` marca la
   que falte. El `crearArticulo` de `tests/e2e/utils.ts` es otro y no cambia.
-- [ ] Commit: «Mostrar en el catálogo el stock de la sucursal».
+- [x] Commit: «Mostrar en el catálogo el stock de la sucursal».
 
 #### M08 · Ingresos, ajustes y kardex (mediano)
 

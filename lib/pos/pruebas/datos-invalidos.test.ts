@@ -27,7 +27,7 @@ before(async () => {
     token = u.token
     const d = datosArticulo({ controlaLote: true })
     d.presentaciones.push({ nombre: 'Bulto x 5000', factor: 5000, precio: 4_000_000, codigoItem: `${d.sku}-BT` })
-    const a = await crearArticulo(d, u.id)
+    const a = await crearArticulo(d, u.actor)
     ingreso = (item, presentacion = 0) => ({
         proveedor: 'Distribuidora de datos imposibles',
         items: [{ articuloId: a.id, presentacionId: a.presentaciones[presentacion].id, cantidad: 1, lote: 'IMP-1', vencimiento: '2099-12-31', ...item }],

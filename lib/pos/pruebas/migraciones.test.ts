@@ -91,7 +91,7 @@ test('I-MIG-03: saldo, kardex, libro y bitácora solo cambian por las funciones 
     const { crearUsuarioConRol, datosArticulo } = await import('./fixtures.ts')
     const { crearArticulo } = await import('../../catalogo/articulos.ts')
     const usuario = await crearUsuarioConRol('regente')
-    const articulo = await crearArticulo(datosArticulo({ condicionVenta: 'controlado_psicotropico', controlaLote: true }), usuario.id)
+    const articulo = await crearArticulo(datosArticulo({ condicionVenta: 'controlado_psicotropico', controlaLote: true }), usuario.actor)
     const c = new pg.Client({ connectionString: process.env.DATABASE_URL })
     await c.connect()
     try {
@@ -216,7 +216,7 @@ async function controladoConLibro(c: pg.Client): Promise<{ articuloId: number; l
     const { crearUsuarioConRol, datosArticulo } = await import('./fixtures.ts')
     const { crearArticulo } = await import('../../catalogo/articulos.ts')
     const usuario = await crearUsuarioConRol('regente')
-    const articulo = await crearArticulo(datosArticulo({ condicionVenta: 'controlado_psicotropico', controlaLote: true }), usuario.id)
+    const articulo = await crearArticulo(datosArticulo({ condicionVenta: 'controlado_psicotropico', controlaLote: true }), usuario.actor)
     const { rows: [lote] } = await c.query(
         "INSERT INTO pos.lotes (articulo_id, numero, vencimiento) VALUES ($1, 'SUC01', current_date + 400) RETURNING id, sucursal_id",
         [articulo.id]

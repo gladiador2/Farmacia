@@ -4,6 +4,8 @@ import type { Ejecutor } from '../pos/db.ts'
 import { ErrorPos, traducirErrorPg } from '../pos/errores.ts'
 import { registrarBitacora } from '../pos/bitacora.ts'
 import type { ArticuloCatalogo, CondicionVenta, EstadoLote, LoteCatalogo, PresentacionCatalogo, PrincipioCatalogo } from '../pos-types.ts'
+import { sucursalVista, unaSola } from '../sucursales/alcance.ts'
+import type { ActorPos, AlcanceSucursales } from '../sucursales/alcance.ts'
 import { cambiosDeArticulo } from './cambios.ts'
 import { esquemaArticulo } from './esquemas.ts'
 import type { ArticuloEntrada, ArticuloValidado } from './esquemas.ts'
@@ -27,11 +29,14 @@ function validar(datos: unknown): ArticuloValidado {
     return r.data
 }
 
-function traducir(e: unknown): never {
+function traducir(e: unknown, alcance: AlcanceSucursales): never {
     if (e instanceof ErrorPos) throw e
-    const pg = e as { code?: string; constraint?: string }
+    const pg = e as { code?: string; constraint?: string; where?: string }
     if (pg.code === '23505' && pg.constraint && MENSAJES_UNICOS[pg.constraint]) throw new ErrorPos('CONFLICTO', MENSAJES_UNICOS[pg.constraint])
-    throw traducirErrorPg(e)
+    const error = traducirErrorPg(e)
+    // La base mira el stock de todas: el que falta sacar puede ser de otra sucursal, y acá se ve en 0.
+    if (pg.where?.includes('articulos_control_sin_stock') && !unaSola(alcance)) throw new ErrorPos(error.codigo, `${error.message} en todas las sucursales`)
+    throw error
 }
 
 async function guardarPrincipios(c: PoolClient, articuloId: number, principios: ArticuloValidado['principios']): Promise<void> {
@@ -110,17 +115,25 @@ function valores(a: ArticuloValidado): unknown[] {
     ]
 }
 
-/** El lote genérico «S/L» de un artículo que no controla lote (se crea una vez). */
-async function asegurarLoteGenerico(c: PoolClient, articuloId: number): Promise<void> {
+/**
+ * Lo que no controla lote tiene un lote genérico «S/L» en cada sucursal: los de un artículo en todas (también en las cerradas,
+ * que se pueden volver a abrir) o los de todos los artículos en una sucursal nueva. Los que ya están no se tocan.
+ */
+export async function asegurarLotesGenericos(c: PoolClient, de: { articuloId: number } | { sucursalId: number }): Promise<void> {
+    const [filtro, id] = 'articuloId' in de ? ['a.id = $1', de.articuloId] : ['s.id = $1', de.sucursalId]
     await c.query(
-        `INSERT INTO pos.lotes (articulo_id, numero, vencimiento, es_generico) VALUES ($1, 'S/L', NULL, true)
-         ON CONFLICT (articulo_id) WHERE es_generico DO NOTHING`,
-        [articuloId]
+        `INSERT INTO pos.lotes (sucursal_id, articulo_id, numero, vencimiento, es_generico)
+         SELECT s.id, a.id, 'S/L', NULL, true FROM pos.sucursales s CROSS JOIN pos.articulos a WHERE NOT a.controla_lote AND ${filtro}
+         ORDER BY a.id, s.id
+         ON CONFLICT (sucursal_id, articulo_id) WHERE es_generico DO NOTHING`,
+        [id]
     )
 }
 
-export async function crearArticulo(datos: ArticuloEntrada, usuarioId: number): Promise<ArticuloCatalogo> {
+export async function crearArticulo(datos: ArticuloEntrada, actor: ActorPos): Promise<ArticuloCatalogo> {
     const a = validar(datos)
+    const { usuarioId, alcance } = actor
+    const sucursalId = sucursalVista(alcance)
     try {
         const id = await enTransaccion(async (c) => {
             const [fila] = await consultar<{ id: number }>(
@@ -130,30 +143,32 @@ export async function crearArticulo(datos: ArticuloEntrada, usuarioId: number): 
             )
             await guardarPrincipios(c, fila.id, a.principios)
             await guardarPresentaciones(c, fila.id, a.presentaciones)
-            if (!a.controlaLote) await asegurarLoteGenerico(c, fila.id)
+            if (!a.controlaLote) await asegurarLotesGenericos(c, { articuloId: fila.id })
             await registrarBitacora(c, { accion: 'articulo.crear', exito: true, usuarioId, entidad: 'articulo', entidadId: String(fila.id), detalle: { sku: a.sku } })
             return fila.id
         })
-        return obtenerArticulo(id)
+        return await obtenerArticulo(id, sucursalId)
     } catch (e) {
-        return traducir(e)
+        return traducir(e, alcance)
     }
 }
 
-export async function editarArticulo(id: number, datos: ArticuloEntrada, usuarioId: number): Promise<ArticuloCatalogo> {
+export async function editarArticulo(id: number, datos: ArticuloEntrada, actor: ActorPos): Promise<ArticuloCatalogo> {
     const a = validar(datos)
+    const { usuarioId, alcance } = actor
+    const sucursalId = sucursalVista(alcance)
     try {
         return await enTransaccion(async (c) => {
             // Mismo orden de bloqueo que las ventas: primero el artículo.
             const [actual] = await consultar<{ id: number }>('SELECT id FROM pos.articulos WHERE id = $1 FOR UPDATE', [id], c)
             if (!actual) throw new ErrorPos('NO_ENCONTRADO', 'No existe el artículo')
-            const antes = await obtenerArticulo(id, c)
+            const antes = await obtenerArticulo(id, sucursalId, c)
             const asignaciones = COLUMNAS.split(',').map((col, i) => `${col.trim()} = $${i + 2}`).join(', ')
             await c.query(`UPDATE pos.articulos SET ${asignaciones} WHERE id = $1`, [id, ...valores(a)])
             await guardarPrincipios(c, id, a.principios)
             await guardarPresentaciones(c, id, a.presentaciones)
-            if (!a.controlaLote) await asegurarLoteGenerico(c, id)
-            const despues = await obtenerArticulo(id, c)
+            if (!a.controlaLote) await asegurarLotesGenericos(c, { articuloId: id })
+            const despues = await obtenerArticulo(id, sucursalId, c)
             await registrarBitacora(c, {
                 accion: 'articulo.editar', exito: true, usuarioId, entidad: 'articulo', entidadId: String(id),
                 detalle: { sku: a.sku, cambios: cambiosDeArticulo(antes, despues) },
@@ -161,7 +176,7 @@ export async function editarArticulo(id: number, datos: ArticuloEntrada, usuario
             return despues
         })
     } catch (e) {
-        return traducir(e)
+        return traducir(e, alcance)
     }
 }
 
@@ -173,12 +188,13 @@ interface FilaArticulo {
     saldo_total: number; saldo_vendible: number; proximo_vencimiento: string | null
 }
 
+/** El producto es de la empresa; su stock y sus lotes, de una sucursal: $1. */
 const SELECT_ARTICULOS = `
     SELECT a.*, s.saldo_total, s.saldo_vendible, to_char(s.proximo_vencimiento, 'YYYY-MM-DD') AS proximo_vencimiento
-    FROM pos.articulos a JOIN pos.v_stock_articulos s ON s.articulo_id = a.id`
+    FROM pos.articulos a JOIN pos.v_stock_sucursales s ON s.articulo_id = a.id AND s.sucursal_id = $1`
 
-/** Arma ArticuloCatalogo con presentaciones, principios y lotes con saldo (o el genérico). */
-export async function armarArticulos(filas: FilaArticulo[], ejecutor: Ejecutor = pool): Promise<ArticuloCatalogo[]> {
+/** Arma ArticuloCatalogo con presentaciones, principios y los lotes con saldo (o el genérico) de esa sucursal. */
+async function armarArticulos(filas: FilaArticulo[], sucursalId: number, ejecutor: Ejecutor = pool): Promise<ArticuloCatalogo[]> {
     if (filas.length === 0) return []
     const ids = filas.map((f) => f.id)
     const presentaciones = await consultar<{
@@ -202,9 +218,9 @@ export async function armarArticulos(filas: FilaArticulo[], ejecutor: Ejecutor =
     }>(
         `SELECT l.id, l.articulo_id, l.numero, to_char(l.vencimiento, 'YYYY-MM-DD') AS vencimiento, l.saldo, l.estado, l.motivo_estado,
                 l.es_generico, l.recibido_en, l.costo_unitario
-         FROM pos.lotes l WHERE l.articulo_id = ANY($1::int[]) AND (l.saldo > 0 OR l.es_generico)
+         FROM pos.lotes l WHERE l.articulo_id = ANY($1::int[]) AND l.sucursal_id = $2 AND (l.saldo > 0 OR l.es_generico)
          ORDER BY l.articulo_id, l.vencimiento NULLS LAST, l.recibido_en, l.id`,
-        [ids],
+        [ids, sucursalId],
         ejecutor
     )
     const agrupar = <T extends { articulo_id: number }>(xs: T[]) => {
@@ -275,17 +291,17 @@ export async function armarArticulos(filas: FilaArticulo[], ejecutor: Ejecutor =
     }))
 }
 
-export async function obtenerArticulo(id: number, ejecutor: Ejecutor = pool): Promise<ArticuloCatalogo> {
-    const filas = await consultar<FilaArticulo>(`${SELECT_ARTICULOS} WHERE a.id = $1`, [id], ejecutor)
+export async function obtenerArticulo(id: number, sucursalId: number, ejecutor: Ejecutor = pool): Promise<ArticuloCatalogo> {
+    const filas = await consultar<FilaArticulo>(`${SELECT_ARTICULOS} WHERE a.id = $2`, [sucursalId, id], ejecutor)
     if (filas.length === 0) throw new ErrorPos('NO_ENCONTRADO', 'No existe el artículo')
-    const [articulo] = await armarArticulos(filas, ejecutor)
+    const [articulo] = await armarArticulos(filas, sucursalId, ejecutor)
     return articulo
 }
 
-export async function obtenerArticulos(ids: readonly number[], ejecutor: Ejecutor = pool): Promise<ArticuloCatalogo[]> {
+export async function obtenerArticulos(ids: readonly number[], sucursalId: number, ejecutor: Ejecutor = pool): Promise<ArticuloCatalogo[]> {
     if (ids.length === 0) return []
-    const filas = await consultar<FilaArticulo>(`${SELECT_ARTICULOS} WHERE a.id = ANY($1::int[])`, [[...ids]], ejecutor)
-    const porId = new Map((await armarArticulos(filas, ejecutor)).map((a) => [a.id, a]))
+    const filas = await consultar<FilaArticulo>(`${SELECT_ARTICULOS} WHERE a.id = ANY($2::int[])`, [sucursalId, [...ids]], ejecutor)
+    const porId = new Map((await armarArticulos(filas, sucursalId, ejecutor)).map((a) => [a.id, a]))
     return ids.map((id) => porId.get(id)).filter((a): a is ArticuloCatalogo => a !== undefined)
 }
 
@@ -297,18 +313,18 @@ export interface Listado<T> {
 }
 
 /** GET /api/articulos?q&pagina: listado paginado (para la administración del catálogo). */
-export async function listarArticulos(opciones: { q?: string; pagina?: number; porPagina?: number; incluirInactivos?: boolean } = {}): Promise<Listado<ArticuloCatalogo>> {
+export async function listarArticulos(opciones: { q?: string; pagina?: number; porPagina?: number; incluirInactivos?: boolean }, sucursalId: number): Promise<Listado<ArticuloCatalogo>> {
     const pagina = Math.max(1, Math.floor(opciones.pagina ?? 1))
     const porPagina = Math.min(100, Math.max(1, Math.floor(opciones.porPagina ?? 50)))
     const q = (opciones.q ?? '').trim()
-    const filtro = q === '' ? '' : `AND a.id IN (SELECT articulo_id FROM pos.v_articulos_busqueda WHERE texto LIKE '%' || pos.normalizar($3) || '%' ESCAPE '\\')`
+    const filtro = q === '' ? '' : `AND a.id IN (SELECT articulo_id FROM pos.v_articulos_busqueda WHERE texto LIKE '%' || pos.normalizar($4) || '%' ESCAPE '\\')`
     const activos = opciones.incluirInactivos ? '' : 'AND a.activo'
-    const params: unknown[] = [porPagina, (pagina - 1) * porPagina]
+    const params: unknown[] = [sucursalId, porPagina, (pagina - 1) * porPagina]
     if (q !== '') params.push(q.replace(/[\\%_]/g, (c) => `\\${c}`))
     const filas = await consultar<FilaArticulo & { total: number }>(
         `${SELECT_ARTICULOS.replace('SELECT a.*', 'SELECT a.*, count(*) OVER ()::int AS total')} WHERE true ${activos} ${filtro}
-         ORDER BY pos.normalizar(a.nombre_comercial), a.id LIMIT $1 OFFSET $2`,
+         ORDER BY pos.normalizar(a.nombre_comercial), a.id LIMIT $2 OFFSET $3`,
         params
     )
-    return { items: await armarArticulos(filas), total: filas[0]?.total ?? 0, pagina, porPagina }
+    return { items: await armarArticulos(filas, sucursalId), total: filas[0]?.total ?? 0, pagina, porPagina }
 }

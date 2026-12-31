@@ -2,7 +2,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { consultar } from '../pos/db.ts'
-import { crearUsuarioConRol } from '../pos/pruebas/fixtures.ts'
+import { CASA_CENTRAL, crearUsuarioConRol } from '../pos/pruebas/fixtures.ts'
 import { crearArticulo, editarArticulo, obtenerArticulo } from './articulos.ts'
 import { alternativas, buscarArticulos } from './busqueda.ts'
 import { articulosDelCatalogo, cargarCatalogoParaguay, COMUNES, CONTROLADOS } from './catalogo-paraguay.ts'
@@ -87,9 +87,9 @@ test('I-CPY-01: se carga sin stock, con el principio activo que ya existía, y l
     const propio = await crearArticulo({
         sku: 'CPY-LOSARTAN', nombreComercial: 'Losartán de la farmacia', principios: [{ nombre: 'losartan', concentracion: '50 mg' }],
         presentaciones: [{ nombre: 'Unidad', factor: 1, precio: 1000, codigoItem: 'CPY-LOSARTAN-UN', esBase: true }],
-    }, admin.id)
+    }, admin.actor)
 
-    const r = await cargarCatalogoParaguay(admin.id)
+    const r = await cargarCatalogoParaguay(admin.actor)
     assert.deepEqual(r, { creados: skus, existentes: [] })
     assert.deepEqual(await cargados(), { articulos: skus.length, lotes: 0 })
     const [bitacora] = await consultar<{ n: number }>(
@@ -99,21 +99,21 @@ test('I-CPY-01: se carga sin stock, con el principio activo que ya existía, y l
     assert.equal(bitacora.n, skus.length)
 
     const esperados = COMUNES.filter((g) => g.principio === 'Losartán').flatMap((g) => g.medicamentos.map((m) => m.nombre)).sort()
-    assert.deepEqual((await alternativas(propio.id)).map((a) => a.nombreComercial).sort(), esperados)
-    const { articulos } = await buscarArticulos('losartán')
+    assert.deepEqual((await alternativas(propio.id, CASA_CENTRAL)).map((a) => a.nombreComercial).sort(), esperados)
+    const { articulos } = await buscarArticulos('losartán', CASA_CENTRAL)
     assert.deepEqual(articulos.filter((a) => a.id !== propio.id).map((a) => a.nombreComercial).sort(), esperados)
 })
 
 test('I-CPY-02: cargarlo de nuevo no duplica ni pisa lo que cambió la farmacia', async () => {
     const admin = await crearUsuarioConRol('administrador')
-    await cargarCatalogoParaguay(admin.id)
-    const [vantril] = (await buscarArticulos('Vantril')).articulos
+    await cargarCatalogoParaguay(admin.actor)
+    const [vantril] = (await buscarArticulos('Vantril', CASA_CENTRAL)).articulos
     await editarArticulo(vantril.id, {
         ...vantril, ivaTipo: 1, ivaTasa: 5,
         presentaciones: vantril.presentaciones.map((p) => ({ ...p, precio: p.esBase ? 900 : 8900 })),
-    }, admin.id)
+    }, admin.actor)
 
-    assert.deepEqual(await cargarCatalogoParaguay(admin.id), { creados: [], existentes: skus })
+    assert.deepEqual(await cargarCatalogoParaguay(admin.actor), { creados: [], existentes: skus })
     assert.deepEqual(await cargados(), { articulos: skus.length, lotes: 0 })
-    assert.deepEqual((await obtenerArticulo(vantril.id)).presentaciones.map((p) => p.precio), [8900, 900])
+    assert.deepEqual((await obtenerArticulo(vantril.id, CASA_CENTRAL)).presentaciones.map((p) => p.precio), [8900, 900])
 })

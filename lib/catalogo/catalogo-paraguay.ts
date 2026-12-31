@@ -13,6 +13,7 @@
 // - IVA 5 %: es la tasa de los medicamentos registrados (Ley 6380/19, art. 90).
 import { consultar } from '../pos/db.ts'
 import type { CondicionVenta } from '../pos-types.ts'
+import type { ActorPos } from '../sucursales/alcance.ts'
 import { crearArticulo } from './articulos.ts'
 import type { ArticuloEntrada } from './esquemas.ts'
 
@@ -199,11 +200,11 @@ export function articulosDelCatalogo(): ArticuloEntrada[] {
 }
 
 /** Da de alta los que faltan, sin stock. Lo que ya está cargado (mismo SKU) no se toca: puede tener los precios de la farmacia. */
-export async function cargarCatalogoParaguay(usuarioId: number): Promise<{ creados: string[]; existentes: string[] }> {
+export async function cargarCatalogoParaguay(actor: ActorPos): Promise<{ creados: string[]; existentes: string[] }> {
     const articulos = articulosDelCatalogo()
     const filas = await consultar<{ sku: string }>('SELECT sku FROM pos.articulos WHERE sku = ANY($1)', [articulos.map((a) => a.sku)])
     const cargados = new Set(filas.map((f) => f.sku))
     const faltan = articulos.filter((a) => !cargados.has(a.sku))
-    for (const a of faltan) await crearArticulo(a, usuarioId)
+    for (const a of faltan) await crearArticulo(a, actor)
     return { creados: faltan.map((a) => a.sku), existentes: articulos.filter((a) => cargados.has(a.sku)).map((a) => a.sku) }
 }

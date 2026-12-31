@@ -547,6 +547,9 @@ reglas, el modelo y las tareas (M01–M20) están en `PLAN_MULTISUCURSAL.md`; se
   `await actorDeProceso(id)` en guiones y pruebas) o `sucursalId`, sin valor por defecto. Así `tsc` marca al que se la olvide.
   Las consultas las vigila `lib/pos/pruebas/consultas-sucursal.test.ts` (I-SUC-17): la que toca algo de una sucursal nombra
   `sucursal_id` o lleva arriba `// sucursal: <por qué no hace falta>`.
+- **Catálogo:** el producto, sus precios y sus códigos son de la empresa; el stock, los lotes y el próximo vencimiento, de la sucursal
+  desde la que se mira (`pos.v_stock_sucursales`; `v_stock_articulos` es el total). Lo que no controla lote tiene un «S/L» en cada
+  sucursal: `asegurarLotesGenericos`, para un producto o para una sucursal nueva.
 - **Usuarios** (`lib/auth/limites-usuarios.ts`): con varias sucursales, quien administra usuarios sin administrar las sucursales no da un
   permiso que no tiene, no le cambia los datos ni la clave a quien puede más y asigna solo donde trabaja. A los de otra sucursal no
   los ve, y si alguien también trabaja en otra, editarlo no se la quita. Los roles los cambia solo quien ve todas.

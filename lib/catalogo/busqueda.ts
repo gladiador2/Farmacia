@@ -26,7 +26,8 @@ export interface ResultadoBusqueda {
     total: number
 }
 
-export async function buscarArticulos(qCruda: string, ejecutor: Ejecutor = pool): Promise<ResultadoBusqueda> {
+/** Con el stock y los lotes de esa sucursal. */
+export async function buscarArticulos(qCruda: string, sucursalId: number, ejecutor: Ejecutor = pool): Promise<ResultadoBusqueda> {
     const q = qCruda.trim()
     if (CODIGO_BARRAS.test(q)) {
         const [fila] = await consultar<{ articulo_id: number; presentacion_id: number }>(
@@ -38,7 +39,7 @@ export async function buscarArticulos(qCruda: string, ejecutor: Ejecutor = pool)
             ejecutor
         )
         if (fila) {
-            const [articulo] = await obtenerArticulos([fila.articulo_id], ejecutor)
+            const [articulo] = await obtenerArticulos([fila.articulo_id], sucursalId, ejecutor)
             if (articulo) return { coincidencia: { articulo, presentacionId: fila.presentacion_id }, articulos: [articulo], total: 1 }
         }
     }
@@ -57,11 +58,11 @@ export async function buscarArticulos(qCruda: string, ejecutor: Ejecutor = pool)
         [escaparLike(n), LIMITE_BUSQUEDA],
         ejecutor
     )
-    return { coincidencia: null, articulos: await obtenerArticulos(filas.map((f) => f.articulo_id), ejecutor), total: filas[0]?.total ?? 0 }
+    return { coincidencia: null, articulos: await obtenerArticulos(filas.map((f) => f.articulo_id), sucursalId, ejecutor), total: filas[0]?.total ?? 0 }
 }
 
 /** Alternativas con el mismo principio activo (GET /api/articulos/{id}/alternativas). */
-export async function alternativas(articuloId: number, ejecutor: Ejecutor = pool): Promise<ArticuloCatalogo[]> {
+export async function alternativas(articuloId: number, sucursalId: number, ejecutor: Ejecutor = pool): Promise<ArticuloCatalogo[]> {
     const filas = await consultar<{ id: number }>(
         `SELECT DISTINCT a.id, a.nombre_comercial FROM pos.articulo_principios ap
          JOIN pos.articulo_principios otro ON otro.principio_id = ap.principio_id AND otro.articulo_id <> ap.articulo_id
@@ -71,5 +72,5 @@ export async function alternativas(articuloId: number, ejecutor: Ejecutor = pool
         [articuloId, LIMITE_BUSQUEDA],
         ejecutor
     )
-    return obtenerArticulos(filas.map((f) => f.id), ejecutor)
+    return obtenerArticulos(filas.map((f) => f.id), sucursalId, ejecutor)
 }

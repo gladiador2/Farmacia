@@ -37,7 +37,8 @@ async function main() {
         );
         if (!admin) throw new Error('No hay un administrador activo: cree uno antes con corepack pnpm pos:crear-admin');
         const { cargarCatalogoParaguay } = await importar('lib/catalogo/catalogo-paraguay.ts');
-        const { creados, existentes } = await cargarCatalogoParaguay(admin.id);
+        const { actorDeProceso } = await importar('lib/sucursales/sucursales.ts');
+        const { creados, existentes } = await cargarCatalogoParaguay(await actorDeProceso(admin.id));
         console.log(`Medicamentos cargados: ${creados.length}. Ya estaban: ${existentes.length}.`);
     } finally {
         await cerrarPool();
