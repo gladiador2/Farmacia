@@ -144,12 +144,12 @@ test('I-REC-03: es la misma receta si coincide el número y además la matrícul
 test('I-REC-04: una venta anulada o devuelta entera no gasta la receta; una devolución parcial, sí', async () => {
     const p = await producto()
     const anulada = await vender(regente, p, receta('7104'))
-    await anularVenta(anulada.venta.id, { motivo: 'Error del cajero' }, regente.id)
+    await anularVenta(anulada.venta.id, { motivo: 'Error del cajero' }, regente.actor)
 
     const v = await vender(regente, p, receta('7104'), {}, 3)
     const devolver = async (cantidad: number) => {
-        const { items } = await obtenerVenta(v.venta.id)
-        return crearDevolucion(v.venta.id, { items: [{ ventaItemId: items[0].id, cantidad }], motivoSifen: 2, motivo: 'El paciente la devuelve' }, regente.id)
+        const { items } = await obtenerVenta(v.venta.id, regente.actor)
+        return crearDevolucion(v.venta.id, { items: [{ ventaItemId: items[0].id, cantidad }], motivoSifen: 2, motivo: 'El paciente la devuelve' }, regente.actor)
     }
     await devolver(1)
     const e = await rechazo(vender(regente, p, receta('7104')), 'REQUIERE_CONFIRMACION')

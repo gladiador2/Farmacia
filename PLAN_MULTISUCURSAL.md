@@ -607,13 +607,13 @@ Depende de: M11.
 - La ruta comprueba `exigirVisible` **antes** de `conciliarVenta`: hoy concilia primero.
 - En una venta de otra sucursal, `acciones` viene negado con el texto que le toca de la sección 9.
 
-- [ ] Pruebas que fallan:
+- [x] Pruebas que fallan:
   - `I-SUC-35` desde Norte, una venta de Centro → `NO_ENCONTRADO` al verla, pedir su ticket o su KuDE, anularla y devolverla.
   - `I-SUC-36` con `ver_todas`: la ve, `acciones.anular.permitido === false`, y `anularVenta` → `SIN_PERMISO`.
   - `I-SUC-37` con Norte cerrada (`activa = false`, por SQL) y una anulación pendiente que SIFEN confirma: `conciliarVentas()`
     devuelve el stock al lote de Norte y la plata a su caja.
   - `I-SUC-38` la búsqueda por número de factura, RUC o CDC no encuentra ventas de Centro.
-- [ ] Implementar. Verificación estándar. Commit: «Separar por sucursal el historial, las anulaciones y las devoluciones».
+- [x] Implementar. Verificación estándar. Commit: «Separar por sucursal el historial, las anulaciones y las devoluciones».
 
 ### Etapa 5 — Factura electrónica
 

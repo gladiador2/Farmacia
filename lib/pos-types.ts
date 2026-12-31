@@ -92,6 +92,7 @@ export interface DocumentoVenta {
 
 export interface VentaResumen {
   id: number
+  sucursal: SucursalRef
   fecha: string
   estado: EstadoVenta
   total: number

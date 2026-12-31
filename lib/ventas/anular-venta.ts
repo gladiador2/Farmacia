@@ -10,6 +10,9 @@ import { ErrorPos, traducirErrorPg } from '../pos/errores.ts'
 import type { EstadoVenta } from '../pos-types.ts'
 import { ErrorApi } from '../sifen/domain/errores.ts'
 import { cancelarFactura, estadoDocumento, inutilizarFactura } from '../sifen/pos-puente.ts'
+import { exigirActual } from '../sucursales/alcance.ts'
+import type { ActorPos } from '../sucursales/alcance.ts'
+import { NO_EXISTE_VENTA } from './consultas.ts'
 
 export const esquemaAnulacion = z
     .object({
@@ -24,6 +27,7 @@ export const esquemaAnulacion = z
 /** La venta vuelve a estar confirmada: SIFEN no aceptó anularla. */
 export async function deshacerAnulacionPedida(ventaId: number, error: string): Promise<void> {
     await consultar(
+        // sucursal: por id, la de la venta que se estaba anulando
         `UPDATE pos.ventas SET estado = 'confirmada', motivo_anulacion = NULL, anulada_por = NULL, anulacion_caja_id = NULL, anulacion_reintegro = NULL, anulacion_error = $2
          WHERE id = $1 AND estado = 'anulacion_pendiente'`,
         [ventaId, error.slice(0, 500)]
@@ -49,16 +53,19 @@ interface ItemReversion {
 /**
  * Devuelve a cada lote lo que salió (menos lo ya devuelto con nota de crédito), saca la plata de la caja y deja la venta
  * anulada. Idempotente: si la venta ya está anulada no hace nada y devuelve false. `usuarioId` null = la anuló el conciliador.
+ * No mira desde qué sucursal se pide (eso lo comprueba `anularVenta`): todo vuelve a la que vendió, aunque ya haya cerrado.
  */
 export async function revertirVenta(c: PoolClient, ventaId: number, motivo: string, usuarioId: number | null): Promise<boolean> {
     const [v] = await consultar<{ estado: EstadoVenta; usuario_id: number; anulada_por: number | null }>(
+        // sucursal: por id; el stock vuelve a su lote, y la plata, a una caja de la que vendió
         'SELECT estado, usuario_id, anulada_por FROM pos.ventas WHERE id = $1 FOR UPDATE',
         [ventaId],
         c
     )
-    if (!v) throw new ErrorPos('NO_ENCONTRADO', 'No existe la venta')
+    if (!v) throw new ErrorPos('NO_ENCONTRADO', NO_EXISTE_VENTA)
     if (v.estado === 'anulada') return false
     const items = await consultar<ItemReversion>(
+        // sucursal: los de una venta
         `SELECT vi.id, vi.articulo_id, vi.lote_id, vi.movimiento_id, vi.cantidad_base, vi.es_controlado, vi.receta_id,
                 r.numero AS receta_numero, r.prescriptor_nombre, r.prescriptor_registro, r.paciente_nombre, r.paciente_documento,
                 coalesce((SELECT sum(di.cantidad_base) FROM pos.devolucion_items di JOIN pos.devoluciones d ON d.id = di.devolucion_id
@@ -92,6 +99,7 @@ export async function revertirVenta(c: PoolClient, ventaId: number, motivo: stri
         })
     }
     await consultar(
+        // sucursal: por id
         `UPDATE pos.ventas SET estado = 'anulada', anulada_en = now(), anulada_por = CASE WHEN $3::int IS NULL THEN anulada_por ELSE $3 END,
              motivo_anulacion = coalesce(motivo_anulacion, $2), anulacion_error = NULL
          WHERE id = $1`,
@@ -110,8 +118,8 @@ function lanzar(e: unknown): never {
     throw traducirErrorPg(e)
 }
 
-/** POST /api/ventas/{id}/anular. Devuelve el estado en que quedó la venta. */
-export async function anularVenta(ventaId: number, datos: unknown, usuarioId: number): Promise<EstadoVenta> {
+/** POST /api/ventas/{id}/anular, desde la sucursal que vendió. Devuelve el estado en que quedó la venta. */
+export async function anularVenta(ventaId: number, datos: unknown, { usuarioId, alcance }: ActorPos): Promise<EstadoVenta> {
     const r = esquemaAnulacion.safeParse(datos)
     if (!r.success) throw new ErrorPos('VALIDACION', r.error.issues.map((i) => i.message).join('; '), r.error.issues.map((i) => ({ ruta: i.path.join('.'), mensaje: i.message })))
     const { motivo, cajaId, reintegro } = r.data
@@ -127,8 +135,10 @@ export async function anularVenta(ventaId: number, datos: unknown, usuarioId: nu
                 [ventaId],
                 c
             )
-            if (!bloqueada) throw new ErrorPos('NO_ENCONTRADO', 'No existe la venta')
+            if (!bloqueada) throw new ErrorPos('NO_ENCONTRADO', NO_EXISTE_VENTA)
+            exigirActual(alcance, bloqueada.sucursal_id, NO_EXISTE_VENTA)
             const [cuenta] = await consultar<{ confirmadas: number; borradores: number }>(
+                // sucursal: las de la venta, que ya se comprobó
                 `SELECT count(*) FILTER (WHERE estado = 'confirmada')::int AS confirmadas, count(*) FILTER (WHERE estado = 'borrador')::int AS borradores
                  FROM pos.devoluciones WHERE venta_id = $1`,
                 [ventaId],
@@ -138,6 +148,7 @@ export async function anularVenta(ventaId: number, datos: unknown, usuarioId: nu
             // De qué caja y cómo se devuelve queda en la venta: la confirmación puede llegar más tarde, con la respuesta de SIFEN.
             const elegirCaja = async () => {
                 const caja = await exigirCajaAbierta(c, cajaId, v.sucursal_id)
+                // sucursal: por id, y ya se comprobó
                 await consultar('UPDATE pos.ventas SET anulacion_caja_id = $2, anulacion_reintegro = $3 WHERE id = $1', [ventaId, caja.cajaId, reintegro], c)
             }
             if (v.estado === 'anulada') return { tipo: 'listo' }
@@ -160,6 +171,7 @@ export async function anularVenta(ventaId: number, datos: unknown, usuarioId: nu
             }
             // Se marca antes de llamar a SIFEN: mientras tanto no se puede devolver ni volver a anular.
             await consultar(
+                // sucursal: por id, y ya se comprobó
                 "UPDATE pos.ventas SET estado = 'anulacion_pendiente', motivo_anulacion = $2, anulada_por = $3, anulacion_error = NULL WHERE id = $1",
                 [ventaId, motivo, usuarioId],
                 c

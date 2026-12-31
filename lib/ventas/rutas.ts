@@ -1,9 +1,9 @@
 // Handlers de /api/ventas (SPEC 9). app/api/ventas/**/route.ts solo los reexporta.
 import { conPermiso } from '../auth/guardas.ts'
-import { actorDe, cuerpo, enteroDeFiltro, idDeRuta, opcionDeFiltro, parametro, usuarioDe } from '../pos/http.ts'
+import { actorDe, cuerpo, enteroDeFiltro, idDeRuta, opcionDeFiltro, parametro, sucursalesDeFiltro } from '../pos/http.ts'
 import type { ConId } from '../pos/http.ts'
 import { ok } from '../pos/respuesta.ts'
-import { ESTADOS_VENTA, kudeDeVenta, listarVentas, obtenerVenta, ticketDeVenta } from './consultas.ts'
+import { ESTADOS_VENTA, exigirVentaVisible, kudeDeVenta, listarVentas, obtenerVenta, ticketDeVenta } from './consultas.ts'
 import { anularVenta } from './anular-venta.ts'
 import { conciliarVenta } from './conciliar.ts'
 import { crearVenta } from './crear-venta.ts'
@@ -20,9 +20,10 @@ export const crear = conPermiso('ventas.crear', async (req, _ctx, s) => {
     return Response.json(ok(r), { status: r.yaExistia ? 200 : 201 })
 })
 
-/** GET /api/ventas?desde&hasta&estado&q&pagina */
-export const listar = conPermiso('ventas.ver', async (req) =>
+/** GET /api/ventas?desde&hasta&estado&q&pagina&sucursal */
+export const listar = conPermiso('ventas.ver', async (req, _ctx, s) =>
     Response.json(ok(await listarVentas({
+        sucursales: sucursalesDeFiltro(req, actorDe(s).alcance),
         desde: parametro(req, 'desde'),
         hasta: parametro(req, 'hasta'),
         estado: opcionDeFiltro(req, 'estado', ESTADOS_VENTA),
@@ -32,19 +33,22 @@ export const listar = conPermiso('ventas.ver', async (req) =>
 )
 
 /** GET /api/ventas/{id} → VentaDetalle */
-export const obtener = conPermiso<ConId>('ventas.ver', async (_req, ctx) => {
+export const obtener = conPermiso<ConId>('ventas.ver', async (_req, ctx, s) => {
     const id = await idDeRuta(ctx)
+    const actor = actorDe(s)
+    // Conciliar cambia la venta: antes, que sea una que puede ver.
+    await exigirVentaVisible(id, actor)
     await conciliarVenta(id)
-    return Response.json(ok(await obtenerVenta(id)))
+    return Response.json(ok(await obtenerVenta(id, actor)))
 })
 
 /** GET /api/ventas/{id}/ticket → { renglones, config } (copia histórica) */
-export const ticket = conPermiso<ConId>('ventas.ver', async (_req, ctx) => Response.json(ok(await ticketDeVenta(await idDeRuta(ctx)))))
+export const ticket = conPermiso<ConId>('ventas.ver', async (_req, ctx, s) => Response.json(ok(await ticketDeVenta(await idDeRuta(ctx), actorDe(s)))))
 
 /** GET /api/ventas/{id}/kude → application/pdf */
-export const kude = conPermiso<ConId>('ventas.ver', async (_req, ctx) => {
+export const kude = conPermiso<ConId>('ventas.ver', async (_req, ctx, s) => {
     const id = await idDeRuta(ctx)
-    const pdf = await kudeDeVenta(id)
+    const pdf = await kudeDeVenta(id, actorDe(s))
     return new Response(new Uint8Array(pdf), {
         status: 200,
         headers: { 'content-type': 'application/pdf', 'content-disposition': `inline; filename="venta-${id}.pdf"`, 'cache-control': 'no-store' },
@@ -54,15 +58,16 @@ export const kude = conPermiso<ConId>('ventas.ver', async (_req, ctx) => {
 /** POST /api/ventas/{id}/anular { motivo } → VentaDetalle */
 export const anular = conPermiso<ConId>('ventas.anular', async (req, ctx, s) => {
     const id = await idDeRuta(ctx)
-    await anularVenta(id, await cuerpo(req), usuarioDe(s))
-    return Response.json(ok(await obtenerVenta(id)))
+    const actor = actorDe(s)
+    await anularVenta(id, await cuerpo(req), actor)
+    return Response.json(ok(await obtenerVenta(id, actor)))
 })
 
 /** POST /api/ventas/{id}/devoluciones { idempotencia?, items: [{ ventaItemId, cantidad }], motivoSifen, motivo, cliente? } → 201 (200 si era un reintento) */
 export const devolver = conPermiso<ConId>('devoluciones.crear', async (req, ctx, s) => {
-    const r = await crearDevolucion(await idDeRuta(ctx), await cuerpo(req), usuarioDe(s))
+    const r = await crearDevolucion(await idDeRuta(ctx), await cuerpo(req), actorDe(s))
     return Response.json(ok(r), { status: r.yaExistia ? 200 : 201 })
 })
 
 /** POST /api/devoluciones/{id}/reintentar → devolución */
-export const reintentar = conPermiso<ConId>('devoluciones.crear', async (_req, ctx, s) => Response.json(ok(await reintentarDevolucion(await idDeRuta(ctx), usuarioDe(s)))))
+export const reintentar = conPermiso<ConId>('devoluciones.crear', async (_req, ctx, s) => Response.json(ok(await reintentarDevolucion(await idDeRuta(ctx), actorDe(s)))))

@@ -18,6 +18,7 @@ interface Pendiente {
 }
 
 // Solo lectura del esquema sifen (estado del documento), en la misma consulta para no pedir documento por documento.
+// sucursal: las de todas, también las cerradas: lo que SIFEN confirma vuelve a la que vendió sin que nadie esté en ella
 const SELECT_PENDIENTES = `
     SELECT v.id, v.estado, v.documento_id, d.estado AS estado_documento, v.motivo_anulacion
     FROM pos.ventas v JOIN sifen.documentos d ON d.id = v.documento_id

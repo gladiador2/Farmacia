@@ -97,7 +97,7 @@ test('I-VEN-01: venta libre FEFO con factura (simulador): stock, kardex, ítems 
     const [mov] = await consultar<{ tipo: string; cantidad: number; venta_id: number }>('SELECT tipo, cantidad, venta_id FROM pos.movimientos_stock WHERE lote_id = $1 ORDER BY id DESC LIMIT 1', [loteA])
     assert.deepEqual([mov.tipo, mov.cantidad, mov.venta_id], ['venta', -40, r.venta.id])
 
-    const d = await obtenerVenta(r.venta.id)
+    const d = await obtenerVenta(r.venta.id, regente.actor)
     assert.equal(d.items.length, 1)
     const it = d.items[0]
     assert.deepEqual(
@@ -111,7 +111,7 @@ test('I-VEN-01: venta libre FEFO con factura (simulador): stock, kardex, ítems 
     assert.equal(doc.totalIva, d.totalIva)
     assert.equal(d.acciones.reimprimir.permitido, true)
     assert.equal(d.acciones.kude.permitido, true)
-    const t = await ticketDeVenta(r.venta.id)
+    const t = await ticketDeVenta(r.venta.id, regente.actor)
     assert.ok(t.renglones.some((x) => x.t === 'qr'))
 })
 
@@ -129,7 +129,7 @@ test('I-VEN-02: cambio de lote: sin permiso → REQUIERE_AUTORIZACION; sin motiv
         { ip: `ven-${++ip}` }
     )
     const r = await crearVenta(pedido([{ ...item, motivoCambioLote: 'El cliente pidió el lote más nuevo' }], 1100, { autorizaciones: [aut.id] }), await sesion(cajero))
-    const d = await obtenerVenta(r.venta.id)
+    const d = await obtenerVenta(r.venta.id, regente.actor)
     assert.equal(d.items[0].loteId, loteB)
     assert.equal(d.items[0].loteSugeridoId, loteA)
     assert.equal(d.items[0].motivoCambioLote, 'El cliente pidió el lote más nuevo')
@@ -197,7 +197,7 @@ test('I-VEN-04: controlado: receta, regente y libro con autorizado_por y datos d
     )
     assert.deepEqual([libro.tipo, libro.cantidad, libro.autorizado_por, libro.paciente_documento, libro.receta_numero, libro.venta_id], ['salida_dispensacion', -20, regente.id, '4567890', 'RX-001', r.venta.id])
     assert.ok(libro.receta_id > 0)
-    const d = await obtenerVenta(r.venta.id)
+    const d = await obtenerVenta(r.venta.id, regente.actor)
     assert.equal(d.items[0].recetaNumero, 'RX-001')
     assert.equal(d.items[0].autorizadoDispensaPor, `Usuario ${regente.usuario}`)
     // El regente vende sin autorización.
@@ -223,7 +223,7 @@ test('I-VEN-06: precio e IVA del navegador se ignoran; un descuento exige permis
     await assert.rejects(crearVenta(pedido([{ presentacionId: unidad, cantidad: 1, loteId, descuento: 100 }], 1000), await sesion(cajero)), esCodigo('SIN_PERMISO'))
     await assert.rejects(crearVenta(pedido([{ presentacionId: unidad, cantidad: 1, loteId, descuento: 200 }], 900), await sesion(regente)), esCodigo('VALIDACION'))
     const conDescuento = await crearVenta(pedido([{ presentacionId: unidad, cantidad: 2, loteId, descuento: 100 }], 2000), await sesion(regente))
-    const d = await obtenerVenta(conDescuento.venta.id)
+    const d = await obtenerVenta(conDescuento.venta.id, regente.actor)
     assert.deepEqual([d.total, d.descuentoTotal], [2000, 200])
 })
 
@@ -243,7 +243,7 @@ test('I-VEN-11: precio de lista: se cobra el de venta, la línea lleva el de la 
         assert.deepEqual([unidad?.precio, unidad?.precioLista], [1100, 1300])
         // El cajero no tiene ventas.descuento: el descuento predeterminado no lo pide. Paga el precio de venta.
         const r = await crearVenta(pedido([{ presentacionId: presentacion(articulo, 1), cantidad: 2, loteId }, { presentacionId: presentacion(articulo, 20), cantidad: 1, loteId }], 22200), await sesion(cajero), { esperarSegundos: 30 })
-        const d = await obtenerVenta(r.venta.id)
+        const d = await obtenerVenta(r.venta.id, regente.actor)
         assert.deepEqual([d.total, d.descuentoTotal], [22200, 400])
         const linea = d.items.find((i) => i.factor === 1)
         assert.deepEqual([linea?.precioUnitario, linea?.descuento, linea?.descuentoLista, linea?.total], [1300, 200, 200, 2200])
@@ -251,7 +251,7 @@ test('I-VEN-11: precio de lista: se cobra el de venta, la línea lleva el de la 
         const doc = await detalleDocumento(r.venta.documentoId ?? 0)
         assert.equal(doc.estado, 'aprobado')
         assert.deepEqual([doc.total, doc.totalIva], [d.total, d.totalIva])
-        const t = await ticketDeVenta(r.venta.id)
+        const t = await ticketDeVenta(r.venta.id, regente.actor)
         assert.ok(t.renglones.some((x) => x.t === 'texto' && x.texto.includes('Desc. Gs. 200 c/u')))
         assert.ok(t.renglones.some((x) => x.t === 'par' && x.izq === 'Descuento' && x.der === '-Gs. 400'))
     }
@@ -262,7 +262,7 @@ test('I-VEN-11: precio de lista: se cobra el de venta, la línea lleva el de la 
     const unidad = presentacion(articulo, 1)
     await assert.rejects(crearVenta(pedido([{ presentacionId: unidad, cantidad: 1, loteId, descuento: 111 }], 989), await sesion(regente)), esCodigo('VALIDACION'))
     const m = await crearVenta(pedido([{ presentacionId: unidad, cantidad: 1, loteId, descuento: 110 }], 950), await sesion(regente))
-    const dm = await obtenerVenta(m.venta.id)
+    const dm = await obtenerVenta(m.venta.id, regente.actor)
     assert.deepEqual([dm.items[0].precioUnitario, dm.items[0].descuento, dm.items[0].descuentoLista, dm.items[0].total, dm.total, dm.descuentoTotal], [1300, 310, 200, 990, 950, 310])
 })
 
@@ -274,7 +274,7 @@ test('I-VEN-12: una venta pagada con varios medios: cada uno llega a la factura 
     ])
     const r = await crearVenta(pedido([{ presentacionId: presentacion(articulo, 20), cantidad: 2, loteId }], 40000, { pagos: cobro.pagos }), await sesion(cajero), { esperarSegundos: 30 })
     assert.equal(r.documento?.estado, 'aprobado')
-    const d = await obtenerVenta(r.venta.id)
+    const d = await obtenerVenta(r.venta.id, regente.actor)
     assert.deepEqual(d.pagos.map((p) => [p.tipo, p.monto, p.entregado, p.vuelto]), [
         ['efectivo', 15000, 20000, 5000],
         ['tarjeta_debito', 15000, null, null],
@@ -284,7 +284,7 @@ test('I-VEN-12: una venta pagada con varios medios: cada uno llega a la factura 
     const xml = await xmlFirmadoDe(r.venta.documentoId ?? 0) ?? ''
     const enXml = [...xml.matchAll(/<iTiPago>(\d+)<\/iTiPago>[\s\S]*?<dMonTiPag>([\d.]+)<\/dMonTiPag>/g)].map((m) => [Number(m[1]), Number(m[2])])
     assert.deepEqual(enXml, [[1, 15000], [4, 15000], [5, 10000]])
-    const t = await ticketDeVenta(r.venta.id)
+    const t = await ticketDeVenta(r.venta.id, regente.actor)
     const pares = t.renglones.flatMap((x) => (x.t === 'par' ? [`${x.izq.trim()} ${x.der}`] : []))
     for (const renglon of ['Efectivo Gs. 15.000', 'Entregado Gs. 20.000', 'Vuelto Gs. 5.000', 'Tarjeta de débito Gs. 15.000', 'Transferencia Gs. 10.000']) {
         assert.ok(pares.includes(renglon), `${renglon} en ${pares.join(' · ')}`)
@@ -326,10 +326,10 @@ test('I-VEN-08: ventas.emitirFactura = false → venta sin documento y ticket in
         const r = await crearVenta(pedido([{ presentacionId: presentacion(articulo, 1), cantidad: 1, loteId }], 1100), await sesion(cajero))
         assert.equal(r.venta.documentoId, null)
         assert.equal(r.documento, null)
-        const t = await ticketDeVenta(r.venta.id)
+        const t = await ticketDeVenta(r.venta.id, regente.actor)
         assert.ok(t.renglones.some((x) => x.t === 'texto' && x.texto.startsWith('SIN VALOR FISCAL')))
         assert.ok(!t.renglones.some((x) => x.t === 'qr'))
-        const d = await obtenerVenta(r.venta.id)
+        const d = await obtenerVenta(r.venta.id, regente.actor)
         assert.equal(d.acciones.kude.permitido, false)
     } finally {
         await escribirAjuste('ventas.emitirFactura', true, admin.id)
@@ -375,7 +375,7 @@ test('I-VEN-10: por caso de IVA, total y total_iva de la venta = los del documen
             await sesion(regente),
             { esperarSegundos: 30 }
         )
-        const d = await obtenerVenta(r.venta.id)
+        const d = await obtenerVenta(r.venta.id, regente.actor)
         const doc = await detalleDocumento(r.venta.documentoId ?? 0)
         assert.equal(doc.estado, 'aprobado', caso.nombre)
         assert.equal(d.total, doc.total, `${caso.nombre}: total`)
@@ -400,10 +400,10 @@ test('I-VEN-13: lo que se cobra es el total de la factura: baja al múltiplo de 
     const r = await a.vender(1000)
     assert.deepEqual([r.venta.total, r.documento?.estado, r.documento?.total], [1000, 'aprobado', 1000])
     assert.ok(!r.advertencias.some((x) => x.includes('pagos')), r.advertencias.join(' · '))
-    const d = await obtenerVenta(r.venta.id)
+    const d = await obtenerVenta(r.venta.id, regente.actor)
     assert.deepEqual([d.total, d.redondeo, d.items[0].total, d.pagos[0].monto, d.pagos[0].vuelto], [1000, 30, 1030, 1000, 5000])
     assert.equal(d.totalIva, (await detalleDocumento(r.venta.documentoId ?? 0)).totalIva)
-    const pares = (await ticketDeVenta(r.venta.id)).renglones.flatMap((x) => (x.t === 'par' ? [`${x.izq} ${x.der}`] : []))
+    const pares = (await ticketDeVenta(r.venta.id, regente.actor)).renglones.flatMap((x) => (x.t === 'par' ? [`${x.izq} ${x.der}`] : []))
     for (const renglon of ['Subtotal Gs. 1.030', 'Redondeo -Gs. 30', 'TOTAL Gs. 1.000', 'Efectivo Gs. 1.000']) assert.ok(pares.includes(renglon), `${renglon} en ${pares.join(' · ')}`)
 
     // Un total de menos de 50 Gs. no se redondea a cero, tampoco en la factura.
@@ -422,7 +422,7 @@ test('I-VEN-13: lo que se cobra es el total de la factura: baja al múltiplo de 
     try {
         await assert.rejects(a.vender(1000), esCodigo('VALIDACION'))
         const exacta = await a.vender(1030)
-        assert.deepEqual([exacta.venta.total, exacta.documento?.total, (await obtenerVenta(exacta.venta.id)).redondeo], [1030, 1030, 0])
+        assert.deepEqual([exacta.venta.total, exacta.documento?.total, (await obtenerVenta(exacta.venta.id, regente.actor)).redondeo], [1030, 1030, 0])
     } finally {
         await escribirConfig('emision.redondeoSedeco', true, { usuarioId: admin.id, tokenId: null })
     }

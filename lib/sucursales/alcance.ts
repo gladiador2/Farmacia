@@ -116,10 +116,18 @@ export function exigirVisible(a: AlcanceSucursales, sucursalId: number, noExiste
     if (siLaVe(a, sucursalId) === null) throw new ErrorPos('NO_ENCONTRADO', noExiste)
 }
 
-/** Se opera solo en la sucursal que muestra la pantalla: para tocar lo de otra propia hay que cambiarse antes. */
-export function exigirActual(a: AlcanceSucursales, sucursalId: number, noExiste: string): void {
+/**
+ * Qué impide tocar lo de una sucursal; null si nada. Se opera solo en la que muestra la pantalla: para tocar lo de otra propia
+ * hay que cambiarse antes.
+ */
+export function impedimento(a: AlcanceSucursales, sucursalId: number, noExiste: string): ErrorPos | null {
     const s = a.sucursales.find((x) => x.id === sucursalId)
-    if (!s) throw new ErrorPos('NO_ENCONTRADO', noExiste)
-    if (!s.propia) throw soloMira(s)
-    if (a.actual !== sucursalId) throw requiere(`Es de «${s.nombre}»: cambiá a esa sucursal para seguir`, [s])
+    if (!s) return new ErrorPos('NO_ENCONTRADO', noExiste)
+    if (!s.propia) return soloMira(s)
+    return a.actual === sucursalId ? null : requiere(`Es de «${s.nombre}»: cambiá a esa sucursal para seguir`, [s])
+}
+
+export function exigirActual(a: AlcanceSucursales, sucursalId: number, noExiste: string): void {
+    const e = impedimento(a, sucursalId, noExiste)
+    if (e) throw e
 }

@@ -75,7 +75,7 @@ async function vender(cajaId: number, cantidad: number, medios: Partial<Record<M
     const pagos = Object.entries(medios).map(([tipo, monto]) => ({ tipo: tipo as MedioCaja, monto, ...(tipo === 'otro' ? { descripcion: 'Vale' } : {}) }))
     const pedido = { idempotencia: randomUUID(), cajaId, items: [{ ...producto, cantidad }], pagos, ...opciones.extra }
     const r = await crearVenta(pedido, cajero, { esperarSegundos: 30 })
-    return { pedido, ventaId: r.venta.id, documentoId: r.venta.documentoId, item: (await obtenerVenta(r.venta.id)).items[0].id }
+    return { pedido, ventaId: r.venta.id, documentoId: r.venta.documentoId, item: (await obtenerVenta(r.venta.id, regente)).items[0].id }
 }
 
 const devolucion = (item: number, cantidad: number, extra: Record<string, unknown> = {}) => ({ items: [{ ventaItemId: item, cantidad }], motivoSifen: 2, motivo: 'Envase dañado', ...extra })
@@ -121,7 +121,7 @@ test('I-CAJ-02: sin la caja abierta no se vende; abierta, la venta entra una vez
     const a = await ver(arqueoId)
     assert.deepEqual(fila(a, 'venta'), { cantidad: 2, montos: { efectivo: 4000, tarjeta_debito: 5000, transferencia: 2000, otro: 1100 } })
     assert.deepEqual(esperado(a), { efectivo: 14000, tarjeta_debito: 5000, transferencia: 2000, otro: 1100 })
-    assert.deepEqual((await obtenerVenta(v.ventaId)).caja, { nombre: caja.nombre, arqueoId })
+    assert.deepEqual((await obtenerVenta(v.ventaId, regente)).caja, { nombre: caja.nombre, arqueoId })
 })
 
 test('I-CAJ-03: una anulación sale de la caja abierta ahora, por los medios en que se pagó o en efectivo', async () => {
@@ -129,24 +129,24 @@ test('I-CAJ-03: una anulación sale de la caja abierta ahora, por los medios en 
     const comoSePago = await vender(cajaId, 10, { efectivo: 4000, tarjeta_debito: 7000 })
     const enEfectivo = await vender(cajaId, 5, { tarjeta_credito: 5500 })
     const deAyer = await vender(cajaId, 3)
-    assert.deepEqual((await obtenerVenta(comoSePago.ventaId)).porDevolver, [{ medio: 'efectivo', monto: 4000 }, { medio: 'tarjeta_debito', monto: 7000 }])
-    await anularVenta(comoSePago.ventaId, { motivo: 'Error del cajero', cajaId }, regente.usuarioId)
-    await anularVenta(enEfectivo.ventaId, { motivo: 'Error del cajero', cajaId, reintegro: 'efectivo' }, regente.usuarioId)
+    assert.deepEqual((await obtenerVenta(comoSePago.ventaId, regente)).porDevolver, [{ medio: 'efectivo', monto: 4000 }, { medio: 'tarjeta_debito', monto: 7000 }])
+    await anularVenta(comoSePago.ventaId, { motivo: 'Error del cajero', cajaId }, regente)
+    await anularVenta(enEfectivo.ventaId, { motivo: 'Error del cajero', cajaId, reintegro: 'efectivo' }, regente)
     const a = await ver(arqueoId)
     assert.deepEqual(fila(a, 'anulacion'), { cantidad: 2, montos: { efectivo: -9500, tarjeta_debito: -7000 } })
     // 50.000 de fondo + 4.000 + 3.300 en efectivo − 9.500; la de crédito se devolvió en efectivo: el cobro sigue en la tarjeta.
     assert.deepEqual(esperado(a), { efectivo: 47800, tarjeta_credito: 5500 })
     // Anular otra vez no vuelve a sacar la plata.
-    await anularVenta(comoSePago.ventaId, { motivo: 'Otra vez', cajaId }, regente.usuarioId)
+    await anularVenta(comoSePago.ventaId, { motivo: 'Otra vez', cajaId }, regente)
     assert.deepEqual(esperado(await ver(arqueoId)), { efectivo: 47800, tarjeta_credito: 5500 })
 
     // Al día siguiente: la caja cerrada no anula, y la anulación entra en el arqueo nuevo sin tocar el de la venta.
     await cerrarJusto(arqueoId)
     const cerrado = await ver(arqueoId)
-    await assert.rejects(anularVenta(deAyer.ventaId, { motivo: 'Vino a devolver', cajaId }, regente.usuarioId), esCodigo('CAJA_CERRADA'))
-    assert.equal((await obtenerVenta(deAyer.ventaId)).estado, 'confirmada')
+    await assert.rejects(anularVenta(deAyer.ventaId, { motivo: 'Vino a devolver', cajaId }, regente), esCodigo('CAJA_CERRADA'))
+    assert.equal((await obtenerVenta(deAyer.ventaId, regente)).estado, 'confirmada')
     const hoy = await abrirCaja(cajaId, { fondoInicial: 20000 }, cajero)
-    await anularVenta(deAyer.ventaId, { motivo: 'Vino a devolver', cajaId }, regente.usuarioId)
+    await anularVenta(deAyer.ventaId, { motivo: 'Vino a devolver', cajaId }, regente)
     assert.deepEqual(esperado(await ver(hoy.id)), { efectivo: 16700 })
     assert.deepEqual(await ver(arqueoId), cerrado)
 })
@@ -155,11 +155,11 @@ test('I-CAJ-04: una nota de crédito resta lo devuelto, y la siguiente sabe cuá
     const { cajaId, arqueoId } = await cajaAbierta(100000)
     const v = await vender(cajaId, 10, { tarjeta_debito: 11000 }, { factura: true, extra: { cliente: CLIENTE } })
     // Tres unidades en efectivo, aunque pagó con tarjeta, y el resto a la tarjeta.
-    const una = await crearDevolucion(v.ventaId, devolucion(v.item, 3, { cajaId, reintegro: 'efectivo' }), regente.usuarioId)
+    const una = await crearDevolucion(v.ventaId, devolucion(v.item, 3, { cajaId, reintegro: 'efectivo' }), regente)
     assert.equal(una.estado, 'confirmada')
     assert.ok(una.documentoNcId)
-    assert.deepEqual((await obtenerVenta(v.ventaId)).porDevolver, [{ medio: 'tarjeta_debito', monto: 7700 }])
-    await crearDevolucion(v.ventaId, devolucion(v.item, 7, { cajaId }), regente.usuarioId)
+    assert.deepEqual((await obtenerVenta(v.ventaId, regente)).porDevolver, [{ medio: 'tarjeta_debito', monto: 7700 }])
+    await crearDevolucion(v.ventaId, devolucion(v.item, 7, { cajaId }), regente)
     const a = await ver(arqueoId)
     assert.deepEqual(fila(a, 'devolucion'), { cantidad: 2, montos: { efectivo: -3300, tarjeta_debito: -7700 } })
     assert.deepEqual(esperado(a), { efectivo: 96700, tarjeta_debito: 3300 })
@@ -173,8 +173,8 @@ test('I-CAJ-04: una nota de crédito resta lo devuelto, y la siguiente sabe cuá
 
     await cerrarJusto(arqueoId)
     const w = await vender((await cajaAbierta()).cajaId, 1)
-    await assert.rejects(crearDevolucion(w.ventaId, devolucion(w.item, 1, { cajaId }), regente.usuarioId), esCodigo('CAJA_CERRADA'))
-    assert.equal((await obtenerVenta(w.ventaId)).devoluciones.length, 0)
+    await assert.rejects(crearDevolucion(w.ventaId, devolucion(w.item, 1, { cajaId }), regente), esCodigo('CAJA_CERRADA'))
+    assert.equal((await obtenerVenta(w.ventaId, regente)).devoluciones.length, 0)
 })
 
 test('I-CAJ-05: lo que SIFEN confirma con la caja cerrada espera, y entra en el próximo arqueo', async () => {
@@ -191,8 +191,8 @@ test('I-CAJ-05: lo que SIFEN confirma con la caja cerrada espera, y entra en el 
     // La factura se cancela desde «Facturación», y la devolución se completa después.
     await cancelarFactura(cancelada.documentoId ?? 0, 'Cancelada desde Facturación', { usuarioId: regente.usuarioId, tokenId: null })
     await conciliarVentas()
-    await reintentarDevolucion(b.id, regente.usuarioId)
-    assert.equal((await obtenerVenta(cancelada.ventaId)).estado, 'anulada')
+    await reintentarDevolucion(b.id, regente)
+    assert.equal((await obtenerVenta(cancelada.ventaId, regente)).estado, 'anulada')
     assert.deepEqual((await listarCajas([CASA_CENTRAL])).find((c) => c.id === cajaId)?.enEspera, { cantidad: 2, efectivo: -5500 })
     assert.deepEqual(await ver(arqueoId), cerrado)
 
@@ -375,7 +375,7 @@ test('I-CAJ-11: cerrar mientras se vende: cada venta queda en el arqueo o no se 
 test('I-CAJ-12: el arqueo impreso lleva las cuentas, y con detalle cada operación', async () => {
     const { cajaId, arqueoId } = await cajaAbierta(10000)
     const v = await vender(cajaId, 10, { efectivo: 6000, tarjeta_debito: 5000 }, { factura: true, extra: { cliente: CLIENTE } })
-    await anularVenta(v.ventaId, { motivo: 'Error del cajero', cajaId }, regente.usuarioId)
+    await anularVenta(v.ventaId, { motivo: 'Error del cajero', cajaId }, regente)
     await cerrarJusto(arqueoId)
     const texto = async (conDetalle: boolean) => (await ticketDeArqueo(arqueoId, conDetalle, regente)).renglones.map((r) => (r.t === 'par' ? `${r.izq} | ${r.der}` : r.t === 'texto' ? r.texto : r.t)).join('\n')
     const corto = await texto(false)
@@ -385,7 +385,7 @@ test('I-CAJ-12: el arqueo impreso lleva las cuentas, y con detalle cada operaci�
     assert.match(corto, /Anulaciones \(1\) \| -Gs\. 11\.000/)
     assert.match(corto, /Coincide/)
     assert.ok(!/sucursal/i.test(corto), 'con una sola no se la nombra')
-    const factura = (await obtenerVenta(v.ventaId)).documento?.numero ?? '-'
+    const factura = (await obtenerVenta(v.ventaId, regente)).documento?.numero ?? '-'
     assert.ok(!corto.includes(factura))
     const largo = await texto(true)
     // La venta y su anulación, una vez cada una aunque se pagó con dos medios.

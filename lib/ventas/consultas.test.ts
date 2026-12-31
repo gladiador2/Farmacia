@@ -3,7 +3,7 @@ import { after, before, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { escribirAjuste } from '../pos/ajustes.ts'
-import { abrirCajaDePrueba, articuloConLote, crearUsuarioConRol } from '../pos/pruebas/fixtures.ts'
+import { CASA_CENTRAL, abrirCajaDePrueba, articuloConLote, crearUsuarioConRol } from '../pos/pruebas/fixtures.ts'
 import type { UsuarioDePrueba } from '../pos/pruebas/fixtures.ts'
 import type { ArticuloCatalogo } from '../pos-types.ts'
 import { arrancarSifen } from '../sifen/arranque.ts'
@@ -48,18 +48,19 @@ async function vender(cliente?: PedidoVentaEntrada['cliente'], conFactura = true
         await actorDeProceso(regente.id),
         { esperarSegundos: 30 }
     )
-    return obtenerVenta(r.venta.id)
+    return obtenerVenta(r.venta.id, regente.actor)
 }
 
 const numeroAlAzar = (desde: number, hasta: number) => String(desde + Math.floor(Math.random() * (hasta - desde)))
-const buscar = async (q: string) => (await listarVentas({ q })).items.map((v) => v.id)
+const encontradas = (q: string) => listarVentas({ sucursales: [CASA_CENTRAL], q })
+const buscar = async (q: string) => (await encontradas(q)).items.map((v) => v.id)
 
 test('I-HIS-01: por número de factura, entero, sin guiones, los últimos siete o sin ceros', async () => {
     const [a, b] = [await vender(), await vender()]
     const numero = a.documento?.numero ?? ''
     assert.match(numero, /^\d{3}-\d{3}-\d{7}$/)
     for (const q of [numero, numero.replaceAll('-', ''), numero.slice(-7), ` ${numero} `]) assert.deepEqual(await buscar(q), [a.id], q)
-    assert.equal((await listarVentas({ q: numero })).total, 1)
+    assert.equal((await encontradas(numero)).total, 1)
     // Sin ceros también puede ser el número de otra venta o parte de una referencia: alcanza con que esté.
     assert.ok((await buscar(String(Number(numero.slice(-7))))).includes(a.id))
     assert.ok(!(await buscar(numero)).includes(b.id))
@@ -81,15 +82,15 @@ test('I-HIS-02: por RUC o cédula, con o sin puntos y dígito verificador, tenga
 test('I-HIS-04: el ticket y el KuDE de una venta anulada lo dicen; los de una venta que vale, no', async () => {
     const v = await vender()
     const impresos = async () => {
-        const { renglones } = await ticketDeVenta(v.id)
-        const paginas = paginasDePdf(await kudeDeVenta(v.id))
+        const { renglones } = await ticketDeVenta(v.id, regente.actor)
+        const paginas = paginasDePdf(await kudeDeVenta(v.id, regente.actor))
         assert.deepEqual(paginas.flatMap(encimados), [])
         return { primero: renglones[0], ticket: JSON.stringify(renglones), kude: paginas.map(textoDePagina).join(' ') }
     }
     const antes = await impresos()
     assert.ok(!/ANULA/.test(antes.ticket + antes.kude))
-    await anularVenta(v.id, { motivo: 'El cliente se arrepintió' }, regente.id)
-    const { estado, anuladaEn } = await obtenerVenta(v.id)
+    await anularVenta(v.id, { motivo: 'El cliente se arrepintió' }, regente.actor)
+    const { estado, anuladaEn } = await obtenerVenta(v.id, regente.actor)
     assert.equal(estado, 'anulada')
     assert.ok(anuladaEn)
     const despues = await impresos()
@@ -107,6 +108,6 @@ test('I-HIS-03: por CDC, como sale impreso (de a cuatro) o de corrido; y por el 
     assert.ok(!(await buscar(cdc.slice(2, 10))).includes(v.id))
 
     const ci = numeroAlAzar(3_000_000, 6_999_999)
-    await crearDevolucion(v.id, { items: [{ ventaItemId: v.items[0].id, cantidad: 1 }], motivoSifen: 2, motivo: 'Envase dañado', cliente: { documento: ci, documentoTipo: 1, nombre: 'Cliente Nominado' } }, regente.id)
+    await crearDevolucion(v.id, { items: [{ ventaItemId: v.items[0].id, cantidad: 1 }], motivoSifen: 2, motivo: 'Envase dañado', cliente: { documento: ci, documentoTipo: 1, nombre: 'Cliente Nominado' } }, regente.actor)
     assert.deepEqual(await buscar(ci), [v.id])
 })
