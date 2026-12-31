@@ -4,6 +4,8 @@ import { nivelVencimiento } from '../farmacia/vencimientos.ts'
 import { fechaDia } from '../format.ts'
 import { consultar } from '../pos/db.ts'
 import type { Ejecutor } from '../pos/db.ts'
+import { enCual, sucursalDe } from '../sucursales/alcance.ts'
+import type { AlcanceSucursales } from '../sucursales/alcance.ts'
 import { contextoLotes } from './lotes.ts'
 
 export const AVISOS_INGRESO = ['comprobante_repetido', 'lote_vencido', 'lote_por_vencer'] as const
@@ -20,24 +22,28 @@ export interface LoteQueEntra {
     vencimiento: string
 }
 
-/** El último ingreso del mismo proveedor con el mismo comprobante, sin mirar mayúsculas, tildes, espacios ni guiones. */
-async function comprobanteRepetido(c: Ejecutor, proveedor: string, comprobante: string | null | undefined): Promise<AvisoIngreso[]> {
+/**
+ * El último ingreso del mismo proveedor con el mismo comprobante, sin mirar mayúsculas, tildes, espacios ni guiones. Se busca en
+ * toda la empresa: es la misma factura aunque la haya recibido otra sucursal. Si está en la propia, el aviso es por ese.
+ */
+async function comprobanteRepetido(c: Ejecutor, proveedor: string, comprobante: string | null | undefined, alcance: AlcanceSucursales): Promise<AvisoIngreso[]> {
     const numero = (comprobante ?? '').toUpperCase().replace(/[^0-9A-Z]/g, '')
     if (!/\d/.test(numero)) return [] // vacío, «S/N»…: no identifica un comprobante
-    const [previo] = await consultar<{ id: number; cargado: string; usuario: string }>(
-        `SELECT i.id, to_char(i.creado_en AT TIME ZONE 'America/Asuncion', 'DD/MM/YYYY') AS cargado, u.nombre AS usuario
+    const sucursalId = sucursalDe(alcance)
+    const [previo] = await consultar<{ id: number; sucursal_id: number; cargado: string; usuario: string }>(
+        `SELECT i.id, i.sucursal_id, to_char(i.creado_en AT TIME ZONE 'America/Asuncion', 'DD/MM/YYYY') AS cargado, u.nombre AS usuario
          FROM pos.ingresos i JOIN sifen.usuarios u ON u.id = i.usuario_id
          WHERE pos.normalizar(btrim(i.proveedor)) = pos.normalizar(btrim($1))
            AND regexp_replace(upper(i.comprobante), '[^0-9A-Z]', '', 'g') = $2
-         ORDER BY i.id DESC LIMIT 1`,
-        [proveedor, numero],
+         ORDER BY (i.sucursal_id = $3) DESC, i.id DESC LIMIT 1`,
+        [proveedor, numero, sucursalId],
         c
     )
     if (!previo) return []
-    return [{
-        aviso: 'comprobante_repetido',
-        mensaje: `El comprobante ${comprobante} de ${proveedor} ya está cargado: ingreso N° ${previo.id} del ${previo.cargado}, por ${previo.usuario}`,
-    }]
+    const donde = previo.sucursal_id === sucursalId ? '' : ` ${enCual(alcance, previo.sucursal_id)}`
+    // De una sucursal que no ve, solo que ya está.
+    const cual = alcance.sucursales.some((s) => s.id === previo.sucursal_id) ? `: ingreso N° ${previo.id} del ${previo.cargado}, por ${previo.usuario}` : ''
+    return [{ aviso: 'comprobante_repetido', mensaje: `El comprobante ${comprobante} de ${proveedor} ya está cargado${donde}${cual}` }]
 }
 
 /** Lotes vencidos o dentro del plazo de alerta más largo (ajuste farmacia.alertasVencimientoDias). */
@@ -58,7 +64,8 @@ async function vencimientos(c: Ejecutor, lotes: readonly LoteQueEntra[]): Promis
 export async function avisosDelIngreso(
     c: Ejecutor,
     ingreso: { proveedor: string; comprobante?: string | null },
-    lotes: readonly LoteQueEntra[]
+    lotes: readonly LoteQueEntra[],
+    alcance: AlcanceSucursales
 ): Promise<AvisoIngreso[]> {
-    return [...(await comprobanteRepetido(c, ingreso.proveedor, ingreso.comprobante)), ...(await vencimientos(c, lotes))]
+    return [...(await comprobanteRepetido(c, ingreso.proveedor, ingreso.comprobante, alcance)), ...(await vencimientos(c, lotes))]
 }

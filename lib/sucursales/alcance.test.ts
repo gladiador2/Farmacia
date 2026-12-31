@@ -2,7 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import type { Permiso } from '../auth/catalogo-permisos.ts'
 import { ErrorPos } from '../pos/errores.ts'
-import { armarAlcance, elegirSucursal, exigirActual, exigirVisible, idsVisibles, sucursalDe, sucursalVista } from './alcance.ts'
+import { armarAlcance, elegirSucursal, enCual, exigirActual, exigirVisible, idsVisibles, sucursalDe, sucursalVista } from './alcance.ts'
 import type { AlcanceSucursales, FilaSucursal } from './alcance.ts'
 import { cookieDeSucursal, sucursalDeTexto } from './terminal.ts'
 
@@ -91,6 +91,11 @@ test('U-SUC-06: lo de otra sucursal no existe para quien no la ve, y se opera so
     const deLasDos = en(enLasDos, cajero, 1)
     exigirVisible(deLasDos, 2, 'No existe la venta')
     falla(() => exigirActual(deLasDos, 2, 'No existe la venta'), 'REQUIERE_SUCURSAL', 'Es de «Norte»: cambiá a esa sucursal para seguir', SOLO_NORTE)
+})
+
+test('U-SUC-06: lo que pasó en otra sucursal lleva su nombre solo para quien la ve', () => {
+    assert.equal(enCual(en(enLasDos, cajero, 2), 1), 'en «Centro»')
+    assert.equal(enCual(en(soloNorte, cajero, 2), 1), 'en otra sucursal')
 })
 
 test('U-SUC-07: una sucursal cerrada se mira y no se usa, y cerrar una no devuelve el alcance total', () => {

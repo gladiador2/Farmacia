@@ -67,7 +67,7 @@ test('I-DEV-01: factura innominada: sin cliente → VALIDACION; con cliente → 
     const datos = { items: [{ ventaItemId: v.item, cantidad: 1 }], motivoSifen: 2, motivo: 'Envase dañado' }
     await assert.rejects(crearDevolucion(v.ventaId, datos, regente.id), esCodigo('VALIDACION'))
     assert.equal((await consultar('SELECT id FROM pos.devoluciones WHERE venta_id = $1', [v.ventaId])).length, 0)
-    await cambiarEstadoLote(v.loteId, { estado: 'cuarentena', motivo: 'Revisión por devolución' }, admin.id)
+    await cambiarEstadoLote(v.loteId, { estado: 'cuarentena', motivo: 'Revisión por devolución' }, admin.actor)
     const dev = await crearDevolucion(v.ventaId, { ...datos, cliente: { documento: '3456789', documentoTipo: 1, nombre: 'Cliente Que Devuelve' } }, regente.id)
     assert.equal(dev.estado, 'confirmada')
     assert.ok(dev.documentoNcId)
@@ -103,7 +103,7 @@ test('I-DEV-02: devolver más de lo vendido (sumando devoluciones previas) → V
 /** Segundo lote del mismo artículo, con stock: el carrito parte la cantidad en dos líneas cuando un lote no alcanza. */
 async function otroLote(articuloId: number, vencimiento: string, cantidad: number): Promise<number> {
     const [l] = await consultar<{ id: number }>('INSERT INTO pos.lotes (articulo_id, numero, vencimiento) VALUES ($1, $2, $3) RETURNING id', [articuloId, `B${articuloId}`, vencimiento])
-    await abrirStock(l.id, cantidad, admin.id)
+    await abrirStock(l.id, cantidad, admin.actor)
     return l.id
 }
 

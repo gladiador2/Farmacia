@@ -515,13 +515,13 @@ Depende de: M07.
 `avisosDelIngreso(c, ingreso, lotes, alcance: AlcanceSucursales)`; `FiltroKardex` suma `sucursales: readonly number[]`
 (obligatorio) y `MovimientoKardex`, `sucursal: SucursalRef`.
 
-- [ ] Pruebas que fallan:
+- [x] Pruebas que fallan:
   - `I-SUC-20` el kardex de Norte no trae movimientos de Centro; con los dos ids, sí, cada uno con su `sucursal`.
   - `I-SUC-21` desde Norte, ajustar o poner en cuarentena un lote de Centro → `NO_ENCONTRADO`; con `ver_todas`, `SIN_PERMISO`.
   - `I-SUC-22` Norte ingresa `LOTE-COMUN` con otro vencimiento que el de Centro: crea su propio lote y no pide confirmación.
   - `I-SUC-23` el comprobante repetido de Centro avisa en Norte «… ya está cargado en otra sucursal», sin número, fecha ni usuario.
   - `I-SUC-24` la misma clave de reintento usada en la otra sucursal → `CONFLICTO` con el número del ingreso en `detalles`.
-- [ ] Implementar. Verificación estándar. Commit: «Separar por sucursal los ingresos, los ajustes y el kardex».
+- [x] Implementar. Verificación estándar. Commit: «Separar por sucursal los ingresos, los ajustes y el kardex».
 
 #### M09 · Alertas y libro de controlados (mediano)
 

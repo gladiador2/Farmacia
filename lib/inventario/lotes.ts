@@ -10,6 +10,8 @@ import { bajaPorVencimiento, motivoNoVendible, ordenarFefo } from '../farmacia/f
 import type { ContextoFefo, EstadoLote, LoteFefo, MotivoNoVendible } from '../farmacia/fefo.ts'
 import { nivelVencimiento } from '../farmacia/vencimientos.ts'
 import type { NivelVencimiento } from '../farmacia/vencimientos.ts'
+import { exigirActual } from '../sucursales/alcance.ts'
+import type { ActorPos } from '../sucursales/alcance.ts'
 
 export interface ContextoLotes extends ContextoFefo {
     umbrales: readonly [number, number, number]
@@ -31,8 +33,8 @@ export async function contextoLotes(ejecutor: Ejecutor = pool, ahora: Date = new
     return { hoy: hoyParaguay(ahora), diasBloqueo: Number(a['farmacia.bloqueoVentaDiasAntesVencimiento']), umbrales }
 }
 
-/** Lotes de los artículos (con saldo o genéricos), en orden FEFO, con motivo de no vendible y nivel de vencimiento. */
-export async function lotesDeArticulos(c: Ejecutor, articuloIds: readonly number[], ctx: ContextoLotes): Promise<Map<number, LoteVenta[]>> {
+/** Lotes de los artículos en esa sucursal (con saldo o genéricos), en orden FEFO, con motivo de no vendible y nivel de vencimiento. */
+export async function lotesDeArticulos(c: Ejecutor, articuloIds: readonly number[], ctx: ContextoLotes, sucursalId: number): Promise<Map<number, LoteVenta[]>> {
     const resultado = new Map<number, LoteVenta[]>(articuloIds.map((id) => [id, []]))
     if (articuloIds.length === 0) return resultado
     const filas = await consultar<{
@@ -42,8 +44,8 @@ export async function lotesDeArticulos(c: Ejecutor, articuloIds: readonly number
         `SELECT l.id, l.articulo_id, l.numero, to_char(l.vencimiento, 'YYYY-MM-DD') AS vencimiento, l.saldo, l.estado, l.recibido_en,
                 l.es_generico, l.motivo_estado, a.controla_lote
          FROM pos.lotes l JOIN pos.articulos a ON a.id = l.articulo_id
-         WHERE l.articulo_id = ANY($1::int[]) AND (l.saldo > 0 OR (l.es_generico AND NOT a.controla_lote))`,
-        [[...articuloIds]],
+         WHERE l.articulo_id = ANY($1::int[]) AND l.sucursal_id = $2 AND (l.saldo > 0 OR (l.es_generico AND NOT a.controla_lote))`,
+        [[...articuloIds], sucursalId],
         c
     )
     for (const f of filas) {
@@ -75,10 +77,10 @@ export interface LoteAjuste extends LoteFefo {
 }
 
 /**
- * Los lotes que se pueden ajustar: también los agotados (puede aparecer una caja de uno que figuraba en cero).
+ * Los lotes de esa sucursal que se pueden ajustar: también los agotados (puede aparecer una caja de uno que figuraba en cero).
  * Primero los que tienen saldo, en el orden en que se venden; después los agotados, del último recibido al primero.
  */
-export async function lotesParaAjustar(articuloId: number, ejecutor: Ejecutor = pool): Promise<LoteAjuste[]> {
+export async function lotesParaAjustar(articuloId: number, sucursalId: number, ejecutor: Ejecutor = pool): Promise<LoteAjuste[]> {
     const [articulo] = await consultar<{ id: number }>('SELECT id FROM pos.articulos WHERE id = $1', [articuloId], ejecutor)
     if (!articulo) throw new ErrorPos('NO_ENCONTRADO', 'No existe el artículo')
     const ctx = await contextoLotes(ejecutor)
@@ -86,9 +88,9 @@ export async function lotesParaAjustar(articuloId: number, ejecutor: Ejecutor = 
         `SELECT l.id, l.numero, to_char(l.vencimiento, 'YYYY-MM-DD') AS vencimiento, l.saldo, l.estado, l.recibido_en, l.es_generico AS "esGenerico",
                 coalesce((SELECT max(m.id) FROM pos.movimientos_stock m WHERE m.lote_id = l.id), 0) AS "ultimoMovimientoId"
          FROM pos.lotes l JOIN pos.articulos a ON a.id = l.articulo_id
-         WHERE l.articulo_id = $1 AND (l.saldo > 0 OR l.es_generico = NOT a.controla_lote)
+         WHERE l.articulo_id = $1 AND l.sucursal_id = $2 AND (l.saldo > 0 OR l.es_generico = NOT a.controla_lote)
          ORDER BY l.recibido_en DESC, l.id DESC`,
-        [articuloId],
+        [articuloId, sucursalId],
         ejecutor
     )
     const lotes = filas.map(({ recibido_en, ...f }): LoteAjuste => {
@@ -109,20 +111,22 @@ export const esquemaEstadoLote = z
     })
 
 /** PUT /api/lotes/{id}/estado: cuarentena, bloqueo, retiro o volver a disponible. */
-export async function cambiarEstadoLote(loteId: number, datos: z.input<typeof esquemaEstadoLote>, usuarioId: number): Promise<void> {
+export async function cambiarEstadoLote(loteId: number, datos: z.input<typeof esquemaEstadoLote>, actor: ActorPos): Promise<void> {
     const r = esquemaEstadoLote.safeParse(datos)
     if (!r.success) throw new ErrorPos('VALIDACION', r.error.issues.map((i) => i.message).join('; '))
     const d = r.data
     await enTransaccion(async (c) => {
-        const [lote] = await consultar<{ estado: EstadoLote; articulo_id: number }>('SELECT estado, articulo_id FROM pos.lotes WHERE id = $1', [loteId], c)
+        const [lote] = await consultar<{ estado: EstadoLote; articulo_id: number; sucursal_id: number }>('SELECT estado, articulo_id, sucursal_id FROM pos.lotes WHERE id = $1', [loteId], c)
         if (!lote) throw new ErrorPos('NO_ENCONTRADO', 'No existe el lote')
+        exigirActual(actor.alcance, lote.sucursal_id, 'No existe el lote')
         // Mismo orden de bloqueo que las ventas.
         await c.query('SELECT id FROM pos.articulos WHERE id = $1 FOR UPDATE', [lote.articulo_id])
+        // sucursal: por id, y ya se comprobó que es de la actual
         await c.query('UPDATE pos.lotes SET estado = $2, motivo_estado = $3 WHERE id = $1', [loteId, d.estado, d.estado === 'disponible' ? null : d.motivo])
         await registrarBitacora(c, {
             accion: 'lote.cambiar_estado',
             exito: true,
-            usuarioId,
+            usuarioId: actor.usuarioId,
             entidad: 'lote',
             entidadId: String(loteId),
             detalle: { de: lote.estado, a: d.estado, motivo: d.motivo ?? null },

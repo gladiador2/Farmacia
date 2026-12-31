@@ -65,7 +65,7 @@ test('I-ANU-01: venta sin factura con 2 lotes de un controlado → cada lote vue
     await escribirAjuste('ventas.emitirFactura', false, admin.id)
     const { articulo, loteId: loteA } = await articuloConLote({ usuarioId: admin.id, vencimiento: '2028-01-31', cantidad: 3, extra: { condicionVenta: 'controlado_psicotropico' } })
     const [b] = await consultar<{ id: number }>("INSERT INTO pos.lotes (articulo_id, numero, vencimiento) VALUES ($1, 'ANU-B', '2029-01-31') RETURNING id", [articulo.id])
-    await abrirStock(b.id, 10, admin.id)
+    await abrirStock(b.id, 10, admin.actor)
     const receta = {
         ref: 'r', tipo: 'oficial' as const, numero: 'RX-ANU', fechaEmision: hoyParaguay(), prescriptor: { nombre: 'Dr. Anula', registro: 'MP 7' },
         paciente: { nombre: 'Paciente', documentoTipo: 1 as const, documento: '999' }, retenida: true,

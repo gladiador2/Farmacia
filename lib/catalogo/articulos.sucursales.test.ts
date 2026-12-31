@@ -43,7 +43,7 @@ test('I-SUC-18: la lista, la búsqueda, el detalle y las alternativas dicen el s
     const [enNorte] = await consultar<{ id: number }>(
         "INSERT INTO pos.lotes (sucursal_id, articulo_id, numero, vencimiento) VALUES ($1, $2, 'DE-NORTE', '2032-01-31') RETURNING id", [norte.id, articulo.id]
     )
-    await abrirStock(enNorte.id, 3, adminId)
+    await abrirStock(enNorte.id, 3, await actorDeProceso(adminId, norte.id))
     const otro = await crearArticulo(datosArticulo({ principios, controlaLote: true }), await actorDeProceso(adminId, centro.id))
 
     const ver = async (token: string, sucursal?: number) => {

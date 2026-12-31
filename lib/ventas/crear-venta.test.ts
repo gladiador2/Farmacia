@@ -62,7 +62,7 @@ function presentacion(a: ArticuloCatalogo, factor: number): number {
 
 async function agregarLote(articuloId: number, vencimiento: string | null, cantidad: number, numero = `L${randomUUID().slice(0, 6).toUpperCase()}`): Promise<number> {
     const [l] = await consultar<{ id: number }>('INSERT INTO pos.lotes (articulo_id, numero, vencimiento) VALUES ($1, $2, $3) RETURNING id', [articuloId, numero, vencimiento])
-    if (cantidad > 0) await abrirStock(l.id, cantidad, admin.id)
+    if (cantidad > 0) await abrirStock(l.id, cantidad, admin.actor)
     return l.id
 }
 
@@ -152,9 +152,9 @@ test('I-VEN-02: cambio de lote: sin permiso → REQUIERE_AUTORIZACION; sin motiv
 test('I-VEN-03: lote vencido, en cuarentena o bloqueado → LOTE_NO_VENDIBLE; sin saldo → STOCK_INSUFICIENTE; nada cambia', async () => {
     const vencido = await articuloConLote({ usuarioId: admin.id, vencimiento: '2025-01-31', cantidad: 10 })
     const cuarentena = await articuloConLote({ usuarioId: admin.id, vencimiento: '2029-01-31', cantidad: 10 })
-    await cambiarEstadoLote(cuarentena.loteId, { estado: 'cuarentena', motivo: 'Control de calidad' }, admin.id)
+    await cambiarEstadoLote(cuarentena.loteId, { estado: 'cuarentena', motivo: 'Control de calidad' }, admin.actor)
     const bloqueado = await articuloConLote({ usuarioId: admin.id, vencimiento: '2029-01-31', cantidad: 10 })
-    await cambiarEstadoLote(bloqueado.loteId, { estado: 'bloqueado', motivo: 'Denuncia de falla' }, admin.id)
+    await cambiarEstadoLote(bloqueado.loteId, { estado: 'bloqueado', motivo: 'Denuncia de falla' }, admin.actor)
     const vacio = await articuloConLote({ usuarioId: admin.id, vencimiento: '2029-01-31', cantidad: 0 })
     const poco = await articuloConLote({ usuarioId: admin.id, vencimiento: '2029-01-31', cantidad: 5 })
     const antes = await contarVentas()

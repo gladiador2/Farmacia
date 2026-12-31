@@ -77,6 +77,12 @@ export const unaSola = (a: AlcanceSucursales): boolean => a.todas && a.sucursale
 
 export const idsVisibles = (a: AlcanceSucursales): number[] => a.sucursales.map((s) => s.id)
 
+/** Dónde pasó algo que se cuenta a quien quizás no ve esa sucursal: «en «Centro»» o «en otra sucursal». */
+export function enCual(a: AlcanceSucursales, sucursalId: number): string {
+    const s = a.sucursales.find((x) => x.id === sucursalId)
+    return s ? `en «${s.nombre}»` : 'en otra sucursal'
+}
+
 function requiere(mensaje: string, opciones: readonly SucursalRef[]): ErrorPos {
     return new ErrorPos('REQUIERE_SUCURSAL', mensaje, opciones.map(({ id, nombre }) => ({ id, nombre })))
 }

@@ -28,7 +28,7 @@ test('I-ALE-01: cada lote dice si se puede vender, por qué no, y si ya correspo
     const ahora = new Date('2026-06-01T15:00:00Z')
     const lote = async (vencimiento: string) => (await articuloConLote({ usuarioId: u.id, vencimiento, cantidad: 3 })).loteId
     const [vencido, hoy, enDiez, vencidoEnCuarentena] = [await lote('2026-05-31'), await lote('2026-06-01'), await lote('2026-06-11'), await lote('2026-05-01')]
-    await cambiarEstadoLote(vencidoEnCuarentena, { estado: 'cuarentena', motivo: 'Separado del estante' }, u.id)
+    await cambiarEstadoLote(vencidoEnCuarentena, { estado: 'cuarentena', motivo: 'Separado del estante' }, u.actor)
     const ver = async (ids: number[]) => {
         const a = await obtenerAlertas(undefined, ahora)
         const todos = [...a.vencidos, ...a.criticos, ...a.alertas, ...a.avisos]
@@ -58,8 +58,8 @@ test('I-ALE-02: todo lote apartado de la venta figura con su motivo, venza cuand
     const sinVencimiento = await lote(null, { controlaLote: false })
     const disponible = await lote('2028-12-31')
     const apartados = async () => new Map((await obtenerAlertas(undefined, ahora)).apartados.map((l) => [l.loteId, l]))
-    await cambiarEstadoLote(lejano, { estado: 'cuarentena', motivo: 'Envases con humedad' }, u.id)
-    await cambiarEstadoLote(sinVencimiento, { estado: 'bloqueado', motivo: 'Aviso del laboratorio' }, u.id)
+    await cambiarEstadoLote(lejano, { estado: 'cuarentena', motivo: 'Envases con humedad' }, u.actor)
+    await cambiarEstadoLote(sinVencimiento, { estado: 'bloqueado', motivo: 'Aviso del laboratorio' }, u.actor)
     const antes = await apartados()
     assert.deepEqual(
         [lejano, sinVencimiento].map((id) => { const l = antes.get(id); return [l?.estado, l?.motivoEstado, l?.vencimiento, l?.dias, l?.saldo, l?.bajaPorVencimiento] }),
@@ -70,7 +70,7 @@ test('I-ALE-02: todo lote apartado de la venta figura con su motivo, venza cuand
     const a = await obtenerAlertas(undefined, ahora)
     assert.ok(![...a.vencidos, ...a.criticos, ...a.alertas, ...a.avisos].some((l) => l.loteId === lejano || l.loteId === sinVencimiento))
 
-    await cambiarEstadoLote(lejano, { estado: 'disponible', motivo: 'Revisado: envases en buen estado' }, u.id)
+    await cambiarEstadoLote(lejano, { estado: 'disponible', motivo: 'Revisado: envases en buen estado' }, u.actor)
     const despues = await apartados()
     assert.equal(despues.has(lejano), false)
     assert.equal(despues.has(sinVencimiento), true)

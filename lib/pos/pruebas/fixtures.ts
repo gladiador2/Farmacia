@@ -118,10 +118,11 @@ export async function articuloConLote(
     const { consultar } = await import('../db.ts')
     const extra = opciones.extra ?? {}
     const articulo = await crearArticulo(datosArticulo({ controlaLote: true, ...extra }), await actorDeProceso(opciones.usuarioId))
+    const sucursalId = opciones.sucursalId ?? CASA_CENTRAL
     const [lote] = await consultar<{ id: number }>(
         'INSERT INTO pos.lotes (sucursal_id, articulo_id, numero, vencimiento) VALUES ($1, $2, $3, $4) RETURNING id',
-        [opciones.sucursalId ?? 1, articulo.id, opciones.numero ?? `L${randomBytes(3).toString('hex').toUpperCase()}`, opciones.vencimiento === undefined ? '2099-12-31' : opciones.vencimiento]
+        [sucursalId, articulo.id, opciones.numero ?? `L${randomBytes(3).toString('hex').toUpperCase()}`, opciones.vencimiento === undefined ? '2099-12-31' : opciones.vencimiento]
     )
-    if ((opciones.cantidad ?? 100) > 0) await abrirStock(lote.id, opciones.cantidad ?? 100, opciones.usuarioId)
+    if ((opciones.cantidad ?? 100) > 0) await abrirStock(lote.id, opciones.cantidad ?? 100, await actorDeProceso(opciones.usuarioId, sucursalId))
     return { articulo, loteId: lote.id }
 }
