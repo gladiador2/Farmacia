@@ -76,7 +76,8 @@ test('I-SUC-09: al que le sacan la sucursal no le vale desde su próxima acción
 })
 
 test('I-SUC-10: sin ninguna sucursal no hay nada para elegir, y se lo dice', async () => {
-    const { token } = await usuarioConSesion('cajero')
+    const { id, token } = await usuarioConSesion('cajero', new Date(), [norte.id])
+    await consultar('DELETE FROM pos.usuario_sucursales WHERE usuario_id = $1', [id])
     for (const handler of [operar, mirar, listar]) {
         const { status, error } = await pedir(handler, token, { q: '?sucursal=todas' })
         assert.equal(status, 409)

@@ -72,6 +72,9 @@ export function elegirSucursal(a: AlcanceSucursales, pedida: { cabecera: string 
     return { ...a, actual: siLaVe(a, sucursalDeTexto(pedida.cookie)) ?? (posibles.length === 1 ? posibles[0].id : null), ajena: false }
 }
 
+/** Hay una sola en toda la empresa: nadie tiene que elegir ni enterarse de que existen. */
+export const unaSola = (a: AlcanceSucursales): boolean => a.todas && a.sucursales.length === 1
+
 export const idsVisibles = (a: AlcanceSucursales): number[] => a.sucursales.map((s) => s.id)
 
 function requiere(mensaje: string, opciones: readonly SucursalRef[]): ErrorPos {

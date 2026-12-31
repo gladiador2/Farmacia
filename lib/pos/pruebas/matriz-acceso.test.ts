@@ -14,6 +14,7 @@ import * as farmacia from '../../farmacia/rutas.ts'
 import * as comprobantes from '../../comprobantes/rutas.ts'
 import * as ajustesRutas from '../rutas.ts'
 import * as ventas from '../../ventas/rutas.ts'
+import { actorDeProceso } from '../../sucursales/sucursales.ts'
 
 type Manejador = (req: Request, ctx: { params: Promise<{ id: string }> }) => Promise<Response>
 
@@ -124,7 +125,7 @@ test('I-ACC-01: ajuste de un controlado sin farmacia.controlados.ajustar → 403
     const { articuloConLote, crearUsuarioConRol } = await import('./fixtures.ts')
     const { entrar } = await import('../../auth/sesiones.ts')
     const admin = await crearUsuarioConRol('administrador')
-    await crearRol({ codigo: 'ajustador_prueba', nombre: 'Ajustador', permisos: ['stock.ajustar'] }, admin.id)
+    await crearRol({ codigo: 'ajustador_prueba', nombre: 'Ajustador', permisos: ['stock.ajustar'] }, await actorDeProceso(admin.id))
     const u = await crearUsuarioConRol('ajustador_prueba')
     const { token } = await entrar({ usuario: u.usuario, clave: u.clave }, { ip: 'acc-ajuste' })
     const { loteId } = await articuloConLote({ usuarioId: admin.id, extra: { condicionVenta: 'controlado_psicotropico' }, cantidad: 5 })

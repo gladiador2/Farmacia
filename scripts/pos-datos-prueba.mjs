@@ -50,6 +50,8 @@ async function main() {
 
         // 2. Un usuario por rol, con clave temporal.
         const { crearUsuario } = await importar('lib/auth/usuarios.ts');
+        const { actorDeProceso } = await importar('lib/sucursales/sucursales.ts');
+        const actor = await actorDeProceso(admin.id);
         for (const rol of ROLES) {
             const usuario = `demo_${rol}`;
             const [existe] = await consultar('SELECT 1 FROM sifen.usuarios WHERE usuario = $1', [usuario]);
@@ -58,7 +60,7 @@ async function main() {
                 continue;
             }
             const nombre = `Demo ${rol[0].toUpperCase()}${rol.slice(1)}`;
-            const { claveTemporal } = await crearUsuario({ usuario, nombre, roles: [rol] }, admin.id);
+            const { claveTemporal } = await crearUsuario({ usuario, nombre, roles: [rol], sucursales: [actor.alcance.actual] }, actor);
             console.log(`Usuario ${usuario} (${rol}): clave temporal ${claveTemporal}`);
         }
     } finally {

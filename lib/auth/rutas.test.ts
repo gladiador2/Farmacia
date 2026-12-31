@@ -2,6 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { consultar } from '../pos/db.ts'
 import { crearUsuarioConRol } from '../pos/pruebas/fixtures.ts'
+import { actorDeProceso } from '../sucursales/sucursales.ts'
 import { MAX_INTENTOS_POR_IP, reiniciarLimiteIntentos } from './limite-intentos.ts'
 import { restablecerClave } from './usuarios.ts'
 import { cambiarClave, login, logout, renovar, sesion } from './rutas.ts'
@@ -78,7 +79,7 @@ test('clave temporal: login, cambiar-clave con nueva cookie', async () => {
     reiniciarLimiteIntentos()
     const admin = await crearUsuarioConRol('administrador')
     const u = await crearUsuarioConRol('cajero')
-    const temporal = await restablecerClave(u.id, admin.id)
+    const temporal = await restablecerClave(u.id, await actorDeProceso(admin.id))
     const r = await login(pedido('POST', { cuerpo: { usuario: u.usuario, clave: temporal } }), {})
     assert.equal(((await r.json()) as Estado).data.usuario?.debeCambiarClave, true)
     const cookie = cookieDe(r)

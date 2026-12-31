@@ -4,7 +4,7 @@ import assert from 'node:assert/strict'
 import { renovar } from '../auth/rutas.ts'
 import { estadoSesionParaPagina } from '../auth/sesiones.ts'
 import type { EstadoSesionPos } from '../auth/sesiones.ts'
-import { pool } from '../pos/db.ts'
+import { consultar, pool } from '../pos/db.ts'
 import { crearUsuarioConRol, usuarioConSesion } from '../pos/pruebas/fixtures.ts'
 import { actorDeProceso, emisionDe } from './sucursales.ts'
 
@@ -13,6 +13,7 @@ const UNICA = { actual: 1, ajena: false, todas: true, sucursales: [{ id: 1, nomb
 test('I-SUC-07: con una sola, los cinco roles de fábrica trabajan en ella sin elegirla ni tenerla asignada', async () => {
     for (const rol of ['administrador', 'regente', 'cajero', 'auxiliar', 'auditor']) {
         const u = await usuarioConSesion(rol)
+        await consultar('DELETE FROM pos.usuario_sucursales WHERE usuario_id = $1', [u.id])
         const r = await renovar(new Request('http://localhost:3000/api/auth/sesion/renovar', { method: 'POST', headers: { host: 'localhost:3000', cookie: `farmacia_sesion=${u.token}` } }), {})
         assert.equal(r.status, 200, rol)
         assert.deepEqual(((await r.json()) as { data: EstadoSesionPos }).data.usuario?.alcance, UNICA, rol)

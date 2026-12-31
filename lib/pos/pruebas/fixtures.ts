@@ -8,13 +8,11 @@ export interface UsuarioDePrueba {
     clave: string
 }
 
-/** Crea un usuario único con los roles indicados y una clave conocida. `sucursales`: dónde trabaja. */
+/** Crea un usuario único con los roles indicados y una clave conocida. `sucursales`: dónde trabaja (con una sola no hace falta decirlo). */
 export async function crearUsuarioConRol(roles: string | string[], excepciones: Excepcion[] = [], sucursales: readonly number[] = []): Promise<UsuarioDePrueba> {
     const usuario = `prueba_${randomBytes(5).toString('hex')}`
     const clave = `clave-${randomBytes(8).toString('hex')}`
-    const { id } = await crearUsuario({ usuario, nombre: `Usuario ${usuario}`, clave, roles: Array.isArray(roles) ? roles : [roles], excepciones })
-    const { consultar } = await import('../db.ts')
-    await consultar('INSERT INTO pos.usuario_sucursales (usuario_id, sucursal_id) SELECT $1, unnest($2::int[])', [id, sucursales])
+    const { id } = await crearUsuario({ usuario, nombre: `Usuario ${usuario}`, clave, roles: Array.isArray(roles) ? roles : [roles], excepciones, sucursales: [...sucursales] })
     return { id, usuario, clave }
 }
 

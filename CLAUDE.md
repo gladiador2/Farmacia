@@ -545,5 +545,8 @@ reglas, el modelo y las tareas (M01–M20) están en `PLAN_MULTISUCURSAL.md`; se
   que andar aunque le hayan sacado la sucursal.
 - **La sucursal nunca es opcional:** lo que lee o escribe algo de una recibe `ActorPos` (`actorDe(s)` en las rutas,
   `await actorDeProceso(id)` en guiones y pruebas) o `sucursalId`, sin valor por defecto. Así `tsc` marca al que se la olvide.
+- **Usuarios** (`lib/auth/limites-usuarios.ts`): con varias sucursales, quien administra usuarios sin administrar las sucursales no da un
+  permiso que no tiene, no le cambia los datos ni la clave a quien puede más y asigna solo donde trabaja. A los de otra sucursal no
+  los ve, y si alguien también trabaja en otra, editarlo no se la quita. Los roles los cambia solo quien ve todas.
 - **Pruebas:** los `*.sucursales.test.ts` corren en `farmacia_pos_sucursales_test`, con 0013 y dos sucursales (`dosSucursales()` en
   `lib/pos/pruebas/fixtures.ts`: Centro, 001, y Norte, 002). Lo que se prueba con una sola no puede compartir la base con ellos.

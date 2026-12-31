@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { consultar } from '../pos/db.ts'
 import { ErrorPos } from '../pos/errores.ts'
 import { crearUsuarioConRol, usuarioConSesion } from '../pos/pruebas/fixtures.ts'
+import { actorDeProceso } from '../sucursales/sucursales.ts'
 import { reiniciarLimiteIntentos } from './limite-intentos.ts'
 import { cambiarClave, entrar, estadoSesion, hashToken, leerSesion, salir } from './sesiones.ts'
 import { editarUsuario, restablecerClave } from './usuarios.ts'
@@ -42,7 +43,7 @@ test('I-SES-01: inactivo no entra; límite por IP', async () => {
     reiniciarLimiteIntentos()
     const admin = await crearUsuarioConRol('administrador')
     const u = await crearUsuarioConRol('cajero')
-    await editarUsuario(u.id, { activo: false }, admin.id)
+    await editarUsuario(u.id, { activo: false }, await actorDeProceso(admin.id))
     await assert.rejects(() => entrar({ usuario: u.usuario, clave: u.clave }, { ip: 'ses01b' }), esCodigo('CREDENCIALES_INVALIDAS'))
     for (let i = 0; i < 29; i++) await assert.rejects(() => entrar({ usuario: 'x', clave: 'y' }, { ip: 'ses01b' }))
     await assert.rejects(() => entrar({ usuario: admin.usuario, clave: admin.clave }, { ip: 'ses01b' }), esCodigo('DEMASIADAS_SOLICITUDES'))
@@ -86,7 +87,7 @@ test('I-SES-03: cambiar la clave cierra las otras; desactivado y logout → 401'
 
     const admin = await crearUsuarioConRol('administrador')
     const d = await usuarioConSesion('cajero')
-    await editarUsuario(d.id, { activo: false }, admin.id)
+    await editarUsuario(d.id, { activo: false }, await actorDeProceso(admin.id))
     await assert.rejects(() => leerSesion(d.token), esCodigo('NO_AUTENTICADO'))
     assert.equal(await motivo(d.token), 'usuario_desactivado')
 })
@@ -95,7 +96,7 @@ test('I-SES-04: debe_cambiar_clave → sesión solo para cambiarla; tras cambiar
     reiniciarLimiteIntentos()
     const admin = await crearUsuarioConRol('administrador')
     const u = await crearUsuarioConRol('cajero')
-    const temporal = await restablecerClave(u.id, admin.id)
+    const temporal = await restablecerClave(u.id, await actorDeProceso(admin.id))
     const { token } = await entrar({ usuario: u.usuario, clave: temporal }, { ip: 'ses04' })
     const s = await leerSesion(token)
     assert.equal(s.soloCambioClave, true)

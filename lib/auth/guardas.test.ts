@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { consultar } from '../pos/db.ts'
 import { ErrorPos } from '../pos/errores.ts'
 import { crearUsuarioConRol, usuarioConSesion } from '../pos/pruebas/fixtures.ts'
+import { actorDeProceso } from '../sucursales/sucursales.ts'
 import { reiniciarLimiteIntentos } from './limite-intentos.ts'
 import { entrar, hashToken } from './sesiones.ts'
 import { restablecerClave } from './usuarios.ts'
@@ -56,7 +57,7 @@ test('debe_cambiar_clave → 403 CAMBIO_CLAVE_REQUERIDO salvo rutas de auth', as
     reiniciarLimiteIntentos()
     const admin = await crearUsuarioConRol('administrador')
     const u = await crearUsuarioConRol('cajero')
-    const temporal = await restablecerClave(u.id, admin.id)
+    const temporal = await restablecerClave(u.id, await actorDeProceso(admin.id))
     const { token } = await entrar({ usuario: u.usuario, clave: temporal }, { ip: 'guardas' })
     const r = await conPermiso('sesion', ok)(pedido({ token }), {})
     assert.equal(r.status, 403)

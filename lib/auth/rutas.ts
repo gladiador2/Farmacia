@@ -2,7 +2,7 @@
 import { ipDePeticion } from '../sifen/seguridad/ip.ts'
 import { ErrorPos } from '../pos/errores.ts'
 import { ok } from '../pos/respuesta.ts'
-import { cuerpo, idDeRuta, usuarioDe } from '../pos/http.ts'
+import { actorDe, cuerpo, idDeRuta, usuarioDe } from '../pos/http.ts'
 import type { ConId } from '../pos/http.ts'
 import { borrarCookieSesion, crearCookieSesion, leerCookie } from './cookies.ts'
 import { CABECERA_INACTIVIDAD, conPermiso, conSucursalDelPedido, esHttps } from './guardas.ts'
@@ -77,24 +77,24 @@ export const cambiarClave = conPermiso(
 // ---- Usuarios y roles (T17): usuarios.administrar ----
 
 /** GET /api/usuarios */
-export const listarUsuariosRuta = conPermiso('usuarios.administrar', async () => Response.json(ok(await listarUsuarios())))
+export const listarUsuariosRuta = conPermiso('usuarios.administrar', async (_req, _ctx, s) => Response.json(ok(await listarUsuarios(actorDe(s)))))
 
 /** POST /api/usuarios: alta; sin clave genera una temporal que se devuelve una sola vez. */
 export const crearUsuarioRuta = conPermiso('usuarios.administrar', async (req, _ctx, s) => {
     const datos = await cuerpo(req)
-    const r = await crearUsuario(datos as DatosCrearUsuario, usuarioDe(s))
+    const r = await crearUsuario(datos as DatosCrearUsuario, actorDe(s))
     return Response.json(ok(r), { status: 201 })
 })
 
-/** PUT /api/usuarios/{id}: roles, excepciones, perfil, activo, nombre, email. */
+/** PUT /api/usuarios/{id}: roles, excepciones, sucursales, perfil, activo, nombre, email. */
 export const editarUsuarioRuta = conPermiso<ConId>('usuarios.administrar', async (req, ctx, s) => {
-    await editarUsuario(await idDeRuta(ctx), (await cuerpo(req)) as CambiosUsuario, usuarioDe(s))
+    await editarUsuario(await idDeRuta(ctx), (await cuerpo(req)) as CambiosUsuario, actorDe(s))
     return Response.json(ok({}))
 })
 
 /** POST /api/usuarios/{id}/restablecer-clave → { claveTemporal } */
 export const restablecerClaveRuta = conPermiso<ConId>('usuarios.administrar', async (_req, ctx, s) => {
-    const claveTemporal = await restablecerClave(await idDeRuta(ctx), usuarioDe(s))
+    const claveTemporal = await restablecerClave(await idDeRuta(ctx), actorDe(s))
     return Response.json(ok({ claveTemporal }))
 })
 
@@ -103,13 +103,13 @@ export const listarRolesRuta = conPermiso('usuarios.administrar', async () => Re
 
 /** POST /api/roles */
 export const crearRolRuta = conPermiso('usuarios.administrar', async (req, _ctx, s) => {
-    const r = await crearRol((await cuerpo(req)) as Parameters<typeof crearRol>[0], usuarioDe(s))
+    const r = await crearRol((await cuerpo(req)) as Parameters<typeof crearRol>[0], actorDe(s))
     return Response.json(ok(r), { status: 201 })
 })
 
 /** PUT /api/roles/{id} */
 export const editarRolRuta = conPermiso<ConId>('usuarios.administrar', async (req, ctx, s) => {
-    await editarRol(await idDeRuta(ctx), (await cuerpo(req)) as Parameters<typeof editarRol>[1], usuarioDe(s))
+    await editarRol(await idDeRuta(ctx), (await cuerpo(req)) as Parameters<typeof editarRol>[1], actorDe(s))
     return Response.json(ok({}))
 })
 

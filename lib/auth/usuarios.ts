@@ -4,9 +4,12 @@ import { consultar, enTransaccion, pool } from '../pos/db.ts'
 import type { Ejecutor } from '../pos/db.ts'
 import { ErrorPos } from '../pos/errores.ts'
 import { registrarBitacora } from '../pos/bitacora.ts'
+import { idsVisibles } from '../sucursales/alcance.ts'
+import type { ActorPos, SucursalRef } from '../sucursales/alcance.ts'
 import { PERMISOS, ROL_ADMINISTRADOR, permisosEfectivos } from './catalogo-permisos.ts'
 import type { Permiso } from './catalogo-permisos.ts'
 import { generarClave, hashearClave, validarClave } from './claves.ts'
+import { alcanzaA, exigirAlcanzaA, exigirPuedeDar, exigirVeTodas, sucursalesQueQuedan, veTodas } from './limites-usuarios.ts'
 
 // Serializa las operaciones que pueden dejar al sistema sin administrador.
 const BLOQUEO_ADMINISTRADORES = 7_100_001
@@ -27,6 +30,9 @@ const esquemaUsuario = z
     .transform((v) => v.trim().toLowerCase())
     .pipe(z.string().regex(/^[a-z0-9._-]{3,40}$/, 'Usuario: de 3 a 40 letras minúsculas, números, punto, guion o guion bajo'))
 
+/** Dónde trabaja. Con una sola en la empresa no hace falta. */
+const esquemaSucursales = z.array(z.number().int().positive()).max(200).optional()
+
 const esquemaCrear = z.object({
     usuario: esquemaUsuario,
     nombre: z.string().trim().min(1).max(150),
@@ -35,6 +41,7 @@ const esquemaCrear = z.object({
     roles: z.array(z.string()).min(1, 'Indique al menos un rol'),
     excepciones: z.array(esquemaExcepcion).default([]),
     perfil: esquemaPerfil.optional(),
+    sucursales: esquemaSucursales,
 })
 
 const esquemaEditar = z.object({
@@ -44,6 +51,7 @@ const esquemaEditar = z.object({
     excepciones: z.array(esquemaExcepcion).optional(),
     perfil: esquemaPerfil.optional(),
     activo: z.boolean().optional(),
+    sucursales: esquemaSucursales,
 })
 
 export type DatosCrearUsuario = z.input<typeof esquemaCrear>
@@ -96,6 +104,28 @@ async function guardarPerfil(c: PoolClient, usuarioId: number, perfil: z.infer<t
              registro_profesional = EXCLUDED.registro_profesional, cargo = EXCLUDED.cargo`,
         [usuarioId, limpio(perfil.documento), limpio(perfil.registroProfesional), limpio(perfil.cargo)]
     )
+}
+
+/** La única que hay en la empresa, o null si ya son varias. */
+async function sucursalUnica(c: Ejecutor): Promise<number | null> {
+    const filas = await consultar<{ id: number }>('SELECT id FROM pos.sucursales ORDER BY id LIMIT 2', [], c)
+    return filas.length === 1 ? filas[0].id : null
+}
+
+const sucursalesDe = async (c: Ejecutor, usuarioId: number): Promise<number[]> =>
+    (await consultar<{ id: number }>('SELECT sucursal_id AS id FROM pos.usuario_sucursales WHERE usuario_id = $1 ORDER BY sucursal_id', [usuarioId], c)).map((f) => f.id)
+
+/** Devuelve sus nombres. */
+async function guardarSucursales(c: PoolClient, usuarioId: number, ids: readonly number[]): Promise<string[]> {
+    const filas = await consultar<SucursalRef>('SELECT id, nombre FROM pos.sucursales WHERE id = ANY($1::int[]) ORDER BY id', [ids], c)
+    if (filas.length !== ids.length) throw new ErrorPos('VALIDACION', 'Esa sucursal no existe')
+    await c.query('DELETE FROM pos.usuario_sucursales WHERE usuario_id = $1 AND sucursal_id <> ALL($2::int[])', [usuarioId, ids])
+    await c.query('INSERT INTO pos.usuario_sucursales (usuario_id, sucursal_id) SELECT $1, unnest($2::int[]) ON CONFLICT DO NOTHING', [usuarioId, ids])
+    return filas.map((f) => f.nombre)
+}
+
+const exigirSucursal = (ids: readonly number[], permisos: ReadonlySet<Permiso>): void => {
+    if (ids.length === 0 && !veTodas(permisos)) throw new ErrorPos('VALIDACION', 'Elegí en qué sucursales trabaja')
 }
 
 export async function rolesDeUsuario(usuarioId: number, ejecutor: Ejecutor = pool): Promise<string[]> {
@@ -154,7 +184,8 @@ async function administradoresActivos(c: Ejecutor): Promise<number> {
     return fila.n
 }
 
-export async function crearUsuario(datos: DatosCrearUsuario, actorId: number | null = null): Promise<{ id: number; claveTemporal: string | null }> {
+/** `actor` null: un guion, sin límites. */
+export async function crearUsuario(datos: DatosCrearUsuario, actor: ActorPos | null = null): Promise<{ id: number; claveTemporal: string | null }> {
     const d = validar(esquemaCrear, datos)
     const claveTemporal = d.clave === undefined ? generarClave() : null
     const clave = d.clave ?? (claveTemporal as string)
@@ -173,14 +204,20 @@ export async function crearUsuario(datos: DatosCrearUsuario, actorId: number | n
             await guardarRoles(c, u.id, d.roles)
             await guardarExcepciones(c, u.id, d.excepciones)
             if (d.perfil) await guardarPerfil(c, u.id, d.perfil)
+            const permisos = await permisosDeUsuario(u.id, c)
+            if (actor) exigirPuedeDar(actor, new Set(), permisos)
+            const unica = await sucursalUnica(c)
+            const sucursales = unica !== null ? [unica] : sucursalesQueQuedan(actor, [], d.sucursales ?? [])
+            exigirSucursal(sucursales, permisos)
+            const nombres = await guardarSucursales(c, u.id, sucursales)
             await sincronizarRolSifen(u.id, c)
             await registrarBitacora(c, {
                 accion: 'usuario.crear',
                 exito: true,
-                usuarioId: actorId ?? undefined,
+                usuarioId: actor?.usuarioId,
                 entidad: 'usuario',
                 entidadId: String(u.id),
-                detalle: { usuario: d.usuario, roles: [...new Set(d.roles)], excepciones: d.excepciones },
+                detalle: { usuario: d.usuario, roles: [...new Set(d.roles)], excepciones: d.excepciones, sucursales: unica === null ? nombres : undefined },
             })
             return { id: u.id, claveTemporal }
         })
@@ -190,12 +227,22 @@ export async function crearUsuario(datos: DatosCrearUsuario, actorId: number | n
     }
 }
 
-export async function editarUsuario(usuarioId: number, cambios: CambiosUsuario, actorId: number): Promise<void> {
+/** Los de quien se va a cambiar. A quien no comparte una sucursal con el actor se le contesta como si no existiera. */
+async function permisosDelEditado(c: Ejecutor, usuarioId: number, actor: ActorPos): Promise<Set<Permiso>> {
+    const visibles = idsVisibles(actor.alcance)
+    if (!actor.alcance.todas && !(await sucursalesDe(c, usuarioId)).some((id) => visibles.includes(id))) throw new ErrorPos('NO_ENCONTRADO', 'No existe el usuario')
+    const permisos = await permisosDeUsuario(usuarioId, c)
+    exigirAlcanzaA(actor, permisos)
+    return permisos
+}
+
+export async function editarUsuario(usuarioId: number, cambios: CambiosUsuario, actor: ActorPos): Promise<void> {
     const d = validar(esquemaEditar, cambios)
     await enTransaccion(async (c) => {
         await c.query('SELECT pg_advisory_xact_lock($1)', [BLOQUEO_ADMINISTRADORES])
         const [actual] = await consultar<{ activo: boolean }>('SELECT activo FROM sifen.usuarios WHERE id = $1 FOR UPDATE', [usuarioId], c)
         if (!actual) throw new ErrorPos('NO_ENCONTRADO', 'No existe el usuario')
+        const permisosAntes = await permisosDelEditado(c, usuarioId, actor)
         const eraAdminActivo = actual.activo && (await rolesDeUsuario(usuarioId, c)).includes(ROL_ADMINISTRADOR)
 
         if (d.nombre !== undefined || d.email !== undefined) {
@@ -219,24 +266,34 @@ export async function editarUsuario(usuarioId: number, cambios: CambiosUsuario, 
         if (eraAdminActivo && !esAdminActivo && (await administradoresActivos(c)) === 0) {
             throw new ErrorPos('ESTADO_NO_PERMITE', 'No se puede desactivar ni quitar el rol al último administrador activo')
         }
-        if (usuarioId === actorId) {
+        const permisos = await permisosDeUsuario(usuarioId, c)
+        if (usuarioId === actor.usuarioId) {
             if (desactiva) throw new ErrorPos('ESTADO_NO_PERMITE', 'No puede desactivarse a sí mismo')
-            if (!(await permisosDeUsuario(usuarioId, c)).has('usuarios.administrar')) {
+            if (!permisos.has('usuarios.administrar')) {
                 throw new ErrorPos('ESTADO_NO_PERMITE', 'No puede quitarse a sí mismo el permiso de administrar usuarios')
             }
         }
+        exigirPuedeDar(actor, permisosAntes, permisos)
         await sincronizarRolSifen(usuarioId, c)
 
-        const cambiaPermisos = d.roles !== undefined || d.excepciones !== undefined
+        const cambiaPermisos = d.roles !== undefined || d.excepciones !== undefined || d.sucursales !== undefined
+        let sucursales: string[] | undefined
+        if (cambiaPermisos && (await sucursalUnica(c)) === null) {
+            const actuales = await sucursalesDe(c, usuarioId)
+            const quedan = d.sucursales ? sucursalesQueQuedan(actor, actuales, d.sucursales) : actuales
+            exigirSucursal(quedan, permisos)
+            if (d.sucursales) sucursales = await guardarSucursales(c, usuarioId, quedan)
+        }
         await registrarBitacora(c, {
             accion: cambiaPermisos ? 'usuario.cambiar_permisos' : 'usuario.editar',
             exito: true,
-            usuarioId: actorId,
+            usuarioId: actor.usuarioId,
             entidad: 'usuario',
             entidadId: String(usuarioId),
             detalle: {
                 roles: d.roles,
                 excepciones: d.excepciones,
+                sucursales,
                 activo: d.activo,
                 datos: d.nombre !== undefined || d.email !== undefined || d.perfil !== undefined ? true : undefined,
             },
@@ -245,20 +302,20 @@ export async function editarUsuario(usuarioId: number, cambios: CambiosUsuario, 
 }
 
 /** Clave temporal nueva: obliga a cambiarla y cierra las sesiones abiertas. */
-export async function restablecerClave(usuarioId: number, actorId: number): Promise<string> {
-    const [u] = await consultar<{ usuario: string }>('SELECT usuario FROM sifen.usuarios WHERE id = $1', [usuarioId])
-    if (!u) throw new ErrorPos('NO_ENCONTRADO', 'No existe el usuario')
+export async function restablecerClave(usuarioId: number, actor: ActorPos): Promise<string> {
     const claveTemporal = generarClave()
     const hash = await hashearClave(claveTemporal)
     await enTransaccion(async (c) => {
-        const r = await c.query(
+        const [u] = await consultar<{ id: number }>('SELECT id FROM sifen.usuarios WHERE id = $1 FOR UPDATE', [usuarioId], c)
+        if (!u) throw new ErrorPos('NO_ENCONTRADO', 'No existe el usuario')
+        await permisosDelEditado(c, usuarioId, actor)
+        await c.query(
             `UPDATE sifen.usuarios SET clave_hash = $2, debe_cambiar_clave = true, version_sesion = version_sesion + 1,
                  intentos_fallidos = 0, bloqueado_hasta = NULL
              WHERE id = $1`,
             [usuarioId, hash]
         )
-        if (r.rowCount !== 1) throw new ErrorPos('NO_ENCONTRADO', 'No existe el usuario')
-        await registrarBitacora(c, { accion: 'usuario.restablecer_clave', exito: true, usuarioId: actorId, entidad: 'usuario', entidadId: String(usuarioId) })
+        await registrarBitacora(c, { accion: 'usuario.restablecer_clave', exito: true, usuarioId: actor.usuarioId, entidad: 'usuario', entidadId: String(usuarioId) })
     })
     return claveTemporal
 }
@@ -277,12 +334,18 @@ export interface UsuarioListado {
     roles: string[]
     excepciones: Excepcion[]
     perfil: { documento: string | null; registroProfesional: string | null; cargo: string | null }
+    /** Donde trabaja, de las que ve quien lo pide. */
+    sucursales: SucursalRef[]
+    /** false: tiene permisos que quien lo pide no tiene. */
+    editable: boolean
 }
 
-export async function listarUsuarios(ejecutor: Ejecutor = pool): Promise<UsuarioListado[]> {
+/** Quien no ve todas las sucursales, solo a los que trabajan en alguna de las suyas. */
+export async function listarUsuarios(actor: ActorPos, ejecutor: Ejecutor = pool): Promise<UsuarioListado[]> {
+    const deRol = new Map((await listarRoles(ejecutor)).map((r) => [r.codigo, r.permisos]))
     const filas = await consultar<{
         id: number; usuario: string; nombre: string; email: string | null; activo: boolean; debe_cambiar_clave: boolean
-        bloqueado_hasta: Date | null; ultimo_acceso_en: Date | null; roles: string[]; excepciones: Excepcion[]
+        bloqueado_hasta: Date | null; ultimo_acceso_en: Date | null; roles: string[]; excepciones: Excepcion[]; sucursales: SucursalRef[]
         documento: string | null; registro_profesional: string | null; cargo: string | null
     }>(
         `SELECT u.id, u.usuario, u.nombre, u.email, u.activo, u.debe_cambiar_clave, u.bloqueado_hasta, u.ultimo_acceso_en,
@@ -290,10 +353,16 @@ export async function listarUsuarios(ejecutor: Ejecutor = pool): Promise<Usuario
                           WHERE ur.usuario_id = u.id), '{}') AS roles,
                 coalesce((SELECT json_agg(json_build_object('permiso', up.permiso, 'concedido', up.concedido) ORDER BY up.permiso)
                           FROM pos.usuario_permisos up WHERE up.usuario_id = u.id), '[]') AS excepciones,
+                coalesce(t.sucursales, '[]') AS sucursales,
                 p.documento, p.registro_profesional, p.cargo
-         FROM sifen.usuarios u LEFT JOIN pos.perfiles_usuario p ON p.usuario_id = u.id
+         FROM sifen.usuarios u
+         LEFT JOIN pos.perfiles_usuario p ON p.usuario_id = u.id
+         LEFT JOIN LATERAL (SELECT json_agg(json_build_object('id', s.id, 'nombre', s.nombre) ORDER BY s.id) AS sucursales
+                            FROM pos.usuario_sucursales us JOIN pos.sucursales s ON s.id = us.sucursal_id
+                            WHERE us.usuario_id = u.id AND s.id = ANY($1::int[])) t ON true
+         WHERE $2 OR t.sucursales IS NOT NULL
          ORDER BY u.activo DESC, u.usuario`,
-        [],
+        [idsVisibles(actor.alcance), actor.alcance.todas],
         ejecutor
     )
     return filas.map((f) => ({
@@ -308,6 +377,8 @@ export async function listarUsuarios(ejecutor: Ejecutor = pool): Promise<Usuario
         roles: f.roles,
         excepciones: f.excepciones,
         perfil: { documento: f.documento, registroProfesional: f.registro_profesional, cargo: f.cargo },
+        sucursales: f.sucursales,
+        editable: alcanzaA(actor, permisosEfectivos(f.roles, f.roles.flatMap((r) => deRol.get(r) ?? []), f.excepciones)),
     }))
 }
 
@@ -342,7 +413,7 @@ export async function listarRoles(ejecutor: Ejecutor = pool): Promise<RolListado
     }))
 }
 
-const esquemaPermisos = z.array(z.string().refine((p) => p in PERMISOS, 'Permiso desconocido'))
+const esquemaPermisos = z.array(z.string().refine((p): p is Permiso => p in PERMISOS, 'Permiso desconocido'))
 
 const esquemaRolNuevo = z.object({
     codigo: z.string().trim().regex(/^[a-z_]{3,40}$/, 'Código: de 3 a 40 letras minúsculas o guion bajo'),
@@ -368,13 +439,15 @@ async function sincronizarUsuariosDeRol(c: PoolClient, rolId: number): Promise<v
     for (const f of filas) await sincronizarRolSifen(f.usuario_id, c)
 }
 
-export async function crearRol(datos: z.input<typeof esquemaRolNuevo>, actorId: number): Promise<{ id: number }> {
+export async function crearRol(datos: z.input<typeof esquemaRolNuevo>, actor: ActorPos): Promise<{ id: number }> {
+    exigirVeTodas(actor)
     const d = validar(esquemaRolNuevo, datos)
+    exigirPuedeDar(actor, new Set(), new Set(d.permisos))
     try {
         return await enTransaccion(async (c) => {
             const [r] = await consultar<{ id: number }>('INSERT INTO pos.roles (codigo, nombre, descripcion) VALUES ($1, $2, $3) RETURNING id', [d.codigo, d.nombre, d.descripcion ?? null], c)
             await guardarPermisosDeRol(c, r.id, d.permisos)
-            await registrarBitacora(c, { accion: 'rol.crear', exito: true, usuarioId: actorId, entidad: 'rol', entidadId: String(r.id), detalle: { codigo: d.codigo, permisos: d.permisos } })
+            await registrarBitacora(c, { accion: 'rol.crear', exito: true, usuarioId: actor.usuarioId, entidad: 'rol', entidadId: String(r.id), detalle: { codigo: d.codigo, permisos: d.permisos } })
             return { id: r.id }
         })
     } catch (e) {
@@ -383,7 +456,8 @@ export async function crearRol(datos: z.input<typeof esquemaRolNuevo>, actorId: 
     }
 }
 
-export async function editarRol(rolId: number, cambios: z.input<typeof esquemaRolEdicion>, actorId: number): Promise<void> {
+export async function editarRol(rolId: number, cambios: z.input<typeof esquemaRolEdicion>, actor: ActorPos): Promise<void> {
+    exigirVeTodas(actor)
     const d = validar(esquemaRolEdicion, cambios)
     try {
         await enTransaccion(async (c) => {
@@ -401,13 +475,15 @@ export async function editarRol(rolId: number, cambios: z.input<typeof esquemaRo
                 [rolId, d.codigo ?? null, d.nombre ?? null, d.descripcion !== undefined, d.descripcion ?? null]
             )
             if (d.permisos !== undefined) {
+                const antes = await consultar<{ permiso: Permiso }>('SELECT permiso FROM pos.rol_permisos WHERE rol_id = $1', [rolId], c)
+                exigirPuedeDar(actor, new Set(antes.map((f) => f.permiso)), new Set(d.permisos))
                 await guardarPermisosDeRol(c, rolId, d.permisos)
                 await sincronizarUsuariosDeRol(c, rolId)
-                if (!(await permisosDeUsuario(actorId, c)).has('usuarios.administrar')) {
+                if (!(await permisosDeUsuario(actor.usuarioId, c)).has('usuarios.administrar')) {
                     throw new ErrorPos('ESTADO_NO_PERMITE', 'No puede quitarse a sí mismo el permiso de administrar usuarios')
                 }
             }
-            await registrarBitacora(c, { accion: 'rol.editar', exito: true, usuarioId: actorId, entidad: 'rol', entidadId: String(rolId), detalle: d })
+            await registrarBitacora(c, { accion: 'rol.editar', exito: true, usuarioId: actor.usuarioId, entidad: 'rol', entidadId: String(rolId), detalle: d })
         })
     } catch (e) {
         if (esUnicoUsuario(e)) throw new ErrorPos('CONFLICTO', `Ya existe el rol ${d.codigo ?? ''}`)

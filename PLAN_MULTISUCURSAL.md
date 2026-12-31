@@ -450,13 +450,13 @@ Con una sola sucursal, todo como hoy, y al usuario nuevo se le asigna esa. Con v
 - Quien no ve todas: lista solo a quienes comparten una sucursal con él; no edita ni restablece la clave de alguien con un permiso
   que él no tiene; no da un permiso que no tiene; asigna solo sucursales propias y **no quita las que no ve**; no toca roles.
 
-- [ ] Pruebas que fallan (`encargado` = rol con `usuarios.administrar` y permisos de cajero, asignado a Norte):
+- [x] Pruebas que fallan (`encargado` = rol con `usuarios.administrar` y permisos de cajero, asignado a Norte):
   - `I-SUC-12` con una sola, `crearUsuario` sin `sucursales` deja la fila `(usuario, 1)`; con dos, lanza `VALIDACION`.
   - `I-SUC-13` `listarUsuarios(encargado)` no trae a los de Centro; editar a uno de Centro → `NO_ENCONTRADO`.
   - `I-SUC-14` restablecer la clave de un administrador asignado a Norte → `SIN_PERMISO`; dar el rol `regente` → `SIN_PERMISO`;
     `editarRol` → `SIN_PERMISO`.
   - `I-SUC-15` alguien de Centro y Norte, editado por el encargado con `sucursales: [norte.id]`, conserva Centro.
-- [ ] Implementar. Verificación estándar. Commit: «Limitar la administración de usuarios a sus sucursales».
+- [x] Implementar. Verificación estándar. Commit: «Limitar la administración de usuarios a sus sucursales».
 
 #### M06 · Prueba de consultas sin sucursal (chico)
 
