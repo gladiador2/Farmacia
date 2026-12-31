@@ -728,13 +728,13 @@ Depende de: M05, M09, M14, M15.
 Se cargan en Centro datos con marcas únicas (cliente, lote, caja, proveedor, usuario y motivo que dicen `MARCA-CENTRO`) y se recorren
 todas las rutas con un usuario de Norte que tiene **todos** los permisos menos los dos de sucursales.
 
-- [ ] Pruebas:
+- [x] Pruebas:
   - `I-SUC-48` por id: 404 al leer y al cambiar. Listas: 200 y el cuerpo **no contiene** `MARCA-CENTRO`.
   - `I-SUC-49` el mismo usuario con `ver_todas`: 200 al leer, 403 al cambiar, y la base no cambió.
   - `I-SUC-50` todo handler de `lib/*/rutas.ts` (hoy 55) y toda clave de `CLASE_DE_RUTA` tiene su caso, o está en
     `SIN_DATOS_DE_SUCURSAL: Record<string, string>` con el motivo.
   - `I-SUC-17` con `PENDIENTES = {}`.
-- [ ] Verificación estándar. Commit: «Comprobar que ninguna ruta muestra datos de otra sucursal».
+- [x] Verificación estándar. Commit: «Comprobar que ninguna ruta muestra datos de otra sucursal».
 
 ### Etapa 7 — Pantallas
 

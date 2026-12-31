@@ -122,7 +122,8 @@ corepack pnpm sifen:generar-clave     # Nueva SIFEN_CLAVE_CIFRADO
 ### Rutas y seguridad
 - Cada `app/api/**/route.ts` solo reexporta handlers de `lib/<módulo>/rutas.ts`, y cada handler va envuelto en
   `conPermiso('permiso' | 'sesion' | 'publica', …)`. Lo controla `lib/pos/pruebas/rutas-protegidas.test.ts`
-- Toda ruta nueva entra en la matriz `lib/pos/pruebas/matriz-acceso.test.ts` (y en `tests/e2e/permisos-api.spec.ts`)
+- Toda ruta nueva entra en la matriz `lib/pos/pruebas/matriz-acceso.test.ts` (y en `tests/e2e/permisos-api.spec.ts`) y en la tabla de
+  `lib/pos/pruebas/aislamiento.sucursales.test.ts`, con su caso o con el motivo por el que no hace falta (I-SUC-50)
 - Los permisos están en `lib/auth/catalogo-permisos.ts` y `db/pos/0003_permisos_iniciales.sql`; uno nuevo va en una
   migración nueva
 
@@ -577,5 +578,9 @@ reglas, el modelo y las tareas (M01–M20) están en `PLAN_MULTISUCURSAL.md`; se
 - **Usuarios** (`lib/auth/limites-usuarios.ts`): con varias sucursales, quien administra usuarios sin administrar las sucursales no da un
   permiso que no tiene, no le cambia los datos ni la clave a quien puede más y asigna solo donde trabaja. A los de otra sucursal no
   los ve, y si alguien también trabaja en otra, editarlo no se la quita. Los roles los cambia solo quien ve todas.
+- **Aislamiento** (`lib/pos/pruebas/aislamiento.sucursales.test.ts`): Centro se llena por donde se llena de verdad, marcado, y alguien que
+  puede hacer de todo pero solo en Norte recorre todas las rutas del POS y del motor: la marca no puede salir en ninguna respuesta y nada
+  de Centro puede cambiar. Si dos comprobaciones cuidan lo mismo (`obtenerVenta` y `exigirVentaVisible`, `cerrarArqueo` y `trabarCaja`),
+  la prueba falla recién cuando faltan las dos.
 - **Pruebas:** los `*.sucursales.test.ts` corren en `farmacia_pos_sucursales_test`, con 0013 y dos sucursales (`dosSucursales()` en
   `lib/pos/pruebas/fixtures.ts`: Centro, 001, y Norte, 002). Lo que se prueba con una sola no puede compartir la base con ellos.
