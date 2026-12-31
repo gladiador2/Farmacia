@@ -13,6 +13,7 @@ import type { ResultadoVenta } from '../pos-types.ts'
 import { leerConfig } from '../sifen/config/configuracion.ts'
 import { ErrorApi } from '../sifen/domain/errores.ts'
 import { despuesDeConfirmar, emitirFacturaEnTransaccion, snapshotEmisor } from '../sifen/pos-puente.ts'
+import { sucursalDe } from '../sucursales/alcance.ts'
 import type { ActorPos } from '../sucursales/alcance.ts'
 import { documentoVenta, resumenVenta } from './consultas.ts'
 import { ventaADocumentoMinimo } from './documento-sifen.ts'
@@ -165,7 +166,7 @@ export async function crearVenta(datos: unknown, sesion: ActorPos, opciones: { e
                 }
                 return { ventaId: existente.id, documentoId: existente.documento_id, yaExistia: true, advertencias: [], esperar: 0 }
             }
-            const caja = await exigirCajaAbierta(c, pedido.cajaId)
+            const caja = await exigirCajaAbierta(c, pedido.cajaId, sucursalDe(sesion.alcance))
             const plan = await prepararVenta(c, pedido, sesion, { ahora: opciones.ahora })
             const r = await escribirVenta(c, pedido, hash, plan, caja, sesion.usuarioId)
             return { ...r, yaExistia: false, esperar: opciones.esperarSegundos ?? plan.esperarSifenSegundos }

@@ -6,7 +6,7 @@ import { randomUUID } from 'node:crypto'
 import { escribirAjuste } from '../pos/ajustes.ts'
 import { cambiosDeDetalle } from '../pos/bitacora-texto.ts'
 import { consultar } from '../pos/db.ts'
-import { articuloConLote, crearUsuarioConRol } from '../pos/pruebas/fixtures.ts'
+import { articuloConLote, CASA_CENTRAL, crearUsuarioConRol } from '../pos/pruebas/fixtures.ts'
 import type { UsuarioDePrueba } from '../pos/pruebas/fixtures.ts'
 import type { ArqueoDetalle, FilaArqueo, MedioCaja } from '../pos-types.ts'
 import { arrancarSifen } from '../sifen/arranque.ts'
@@ -66,7 +66,7 @@ after(async () => {
 
 /** Una caja propia de la prueba, abierta con ese fondo. */
 async function cajaAbierta(fondoInicial = 0, quien = cajero): Promise<{ cajaId: number; arqueoId: number }> {
-    const caja = await crearCaja({ nombre: `Caja ${randomUUID().slice(0, 8)}` }, regente.usuarioId)
+    const caja = await crearCaja({ nombre: `Caja ${randomUUID().slice(0, 8)}` }, regente)
     return { cajaId: caja.id, arqueoId: (await abrirCaja(caja.id, { fondoInicial }, quien)).id }
 }
 
@@ -95,19 +95,19 @@ async function cerrarJusto(arqueoId: number, quien = regente) {
 }
 
 test('I-CAJ-01: se abre con su fondo, una sola vez', async () => {
-    const caja = await crearCaja({ nombre: '  Caja de prueba  ' }, regente.usuarioId)
+    const caja = await crearCaja({ nombre: '  Caja de prueba  ' }, regente)
     assert.deepEqual([caja.nombre, caja.activa, caja.arqueo], ['Caja de prueba', true, null])
     for (const fondoInicial of [-1, 1.5, '200000', undefined]) await assert.rejects(abrirCaja(caja.id, { fondoInicial }, cajero), esCodigo('VALIDACION'))
     const a = await abrirCaja(caja.id, { fondoInicial: 200000 }, cajero)
     assert.deepEqual([a.cajaId, a.caja, a.fondoInicial, a.cerradoEn, a.ultimoMovimientoId], [caja.id, 'Caja de prueba', 200000, null, 0])
     await assert.rejects(abrirCaja(caja.id, { fondoInicial: 0 }, regente), esCodigo('CONFLICTO', /ya está abierta/))
     await assert.rejects(abrirCaja(999999, { fondoInicial: 0 }, cajero), esCodigo('NO_ENCONTRADO'))
-    assert.equal((await listarCajas()).find((c) => c.id === caja.id)?.arqueo?.id, a.id)
+    assert.equal((await listarCajas([CASA_CENTRAL])).find((c) => c.id === caja.id)?.arqueo?.id, a.id)
     assert.deepEqual(esperado(await ver(a.id)), { efectivo: 200000 })
 })
 
 test('I-CAJ-02: sin la caja abierta no se vende; abierta, la venta entra una vez y con cada medio de pago', async () => {
-    const caja = await crearCaja({ nombre: `Caja ${randomUUID().slice(0, 8)}` }, regente.usuarioId)
+    const caja = await crearCaja({ nombre: `Caja ${randomUUID().slice(0, 8)}` }, regente)
     const contar = async () => (await consultar<{ ventas: number; saldo: number }>('SELECT (SELECT count(*)::int FROM pos.ventas) AS ventas, saldo FROM pos.lotes WHERE id = $1', [producto.loteId]))[0]
     const antes = await contar()
     await assert.rejects(vender(caja.id, 2), esCodigo('CAJA_CERRADA', /cerrada/))
@@ -193,14 +193,14 @@ test('I-CAJ-05: lo que SIFEN confirma con la caja cerrada espera, y entra en el 
     await conciliarVentas()
     await reintentarDevolucion(b.id, regente.usuarioId)
     assert.equal((await obtenerVenta(cancelada.ventaId)).estado, 'anulada')
-    assert.deepEqual((await listarCajas()).find((c) => c.id === cajaId)?.enEspera, { cantidad: 2, efectivo: -5500 })
+    assert.deepEqual((await listarCajas([CASA_CENTRAL])).find((c) => c.id === cajaId)?.enEspera, { cantidad: 2, efectivo: -5500 })
     assert.deepEqual(await ver(arqueoId), cerrado)
 
     const siguiente = await abrirCaja(cajaId, { fondoInicial: 30000 }, cajero)
     const a = await ver(siguiente.id)
     assert.deepEqual([fila(a, 'anulacion').montos, fila(a, 'devolucion').montos], [{ efectivo: -4400 }, { efectivo: -1100 }])
     assert.deepEqual(esperado(a), { efectivo: 24500 })
-    assert.equal((await listarCajas()).find((c) => c.id === cajaId)?.enEspera, null)
+    assert.equal((await listarCajas([CASA_CENTRAL])).find((c) => c.id === cajaId)?.enEspera, null)
 })
 
 test('I-CAJ-05: lo que SIFEN ya canceló entra antes de ver o de cerrar, sin esperar al conciliador', async () => {
@@ -309,12 +309,12 @@ test('I-CAJ-09: el cajero cuenta sin ver lo que tiene que haber, y al cerrar ve 
     // Los arqueos de otros no los ve; quien tiene el permiso, todos.
     await assert.rejects(obtenerArqueo(arqueoId, otroCajero), esCodigo('SIN_PERMISO'))
     await assert.rejects(operacionesDelArqueo(arqueoId, {}, otroCajero), esCodigo('SIN_PERMISO'))
-    const lista = async (s: ActorPos) => (await listarArqueos({ cajaId }, s)).items.map((a) => a.id)
+    const lista = async (s: ActorPos) => (await listarArqueos({ sucursales: [CASA_CENTRAL], cajaId }, s)).items.map((a) => a.id)
     assert.deepEqual([await lista(cajero), await lista(otroCajero), await lista(regente)], [[arqueoId], [], [arqueoId]])
     assert.equal((await ver(arqueoId)).cuentas?.diferencia, -500)
     const sinPermisos: ActorPos = { ...cajero, permisos: new Set() }
     await assert.rejects(obtenerArqueo(arqueoId, sinPermisos), esCodigo('SIN_PERMISO'))
-    await assert.rejects(listarArqueos({}, sinPermisos), esCodigo('SIN_PERMISO'))
+    await assert.rejects(listarArqueos({ sucursales: [CASA_CENTRAL] }, sinPermisos), esCodigo('SIN_PERMISO'))
 })
 
 test('I-CAJ-09: el historial muestra cada arqueo cerrado y encuentra los que no coincidieron', async () => {
@@ -326,34 +326,34 @@ test('I-CAJ-09: el historial muestra cada arqueo cerrado y encuentra los que no 
     const { ultimoMovimientoId } = await ver(otro.id)
     await cerrarArqueo(otro.id, { contado: { efectivo: 6100 }, ultimoMovimientoId, confirmar: true }, cajero)
     const abierto = await abrirCaja(cajaId, { fondoInicial: 0 }, cajero)
-    const todos = await listarArqueos({ cajaId }, regente)
+    const todos = await listarArqueos({ sucursales: [CASA_CENTRAL], cajaId }, regente)
     assert.deepEqual(todos.items.map((a) => a.id), [otro.id, justo])
     assert.ok(!todos.items.some((a) => a.id === abierto.id))
     assert.deepEqual([todos.items[0].esperado, todos.items[0].contado], [6100, 6100])
     assert.deepEqual(todos.items[0].diferencias, [{ medio: 'efectivo', monto: 1100 }, { medio: 'transferencia', monto: -1100 }])
-    assert.deepEqual((await listarArqueos({ cajaId, conDiferencia: true }, regente)).items.map((a) => a.id), [otro.id])
-    assert.deepEqual((await listarArqueos({ cajaId, hasta: '2020-01-01' }, regente)).items, [])
+    assert.deepEqual((await listarArqueos({ sucursales: [CASA_CENTRAL], cajaId, conDiferencia: true }, regente)).items.map((a) => a.id), [otro.id])
+    assert.deepEqual((await listarArqueos({ sucursales: [CASA_CENTRAL], cajaId, hasta: '2020-01-01' }, regente)).items, [])
 })
 
 test('I-CAJ-10: con más de una caja hay que decir cuál, y una no se desactiva con cuentas pendientes', async () => {
     const { cajaId, arqueoId } = await cajaAbierta(0)
     await assert.rejects(vender(undefined as unknown as number, 1), esCodigo('VALIDACION', /más de una caja/))
     await assert.rejects(vender(999999, 1), esCodigo('VALIDACION', /no existe o está desactivada/))
-    const nombre = (await listarCajas()).find((c) => c.id === cajaId)?.nombre ?? ''
-    await assert.rejects(crearCaja({ nombre: nombre.toUpperCase() }, regente.usuarioId), esCodigo('CONFLICTO', /ya hay una caja/i))
-    await assert.rejects(crearCaja({ nombre: '   ' }, regente.usuarioId), esCodigo('VALIDACION'))
-    assert.equal((await editarCaja(cajaId, { nombre: `${nombre} bis` }, regente.usuarioId)).nombre, `${nombre} bis`)
+    const nombre = (await listarCajas([CASA_CENTRAL])).find((c) => c.id === cajaId)?.nombre ?? ''
+    await assert.rejects(crearCaja({ nombre: nombre.toUpperCase() }, regente), esCodigo('CONFLICTO', /ya hay una caja/i))
+    await assert.rejects(crearCaja({ nombre: '   ' }, regente), esCodigo('VALIDACION'))
+    assert.equal((await editarCaja(cajaId, { nombre: `${nombre} bis` }, regente)).nombre, `${nombre} bis`)
     const [{ detalle }] = await consultar<{ detalle: unknown }>("SELECT detalle FROM pos.bitacora WHERE accion = 'caja.editar' AND entidad_id = $1 ORDER BY id DESC LIMIT 1", [String(cajaId)])
     assert.deepEqual(cambiosDeDetalle(detalle), [{ dato: 'nombre', antes: nombre, despues: `${nombre} bis` }], 'la bitácora dice qué cambió')
-    await assert.rejects(editarCaja(cajaId, { activa: false }, regente.usuarioId), esCodigo('ESTADO_NO_PERMITE', /cerrala/))
+    await assert.rejects(editarCaja(cajaId, { activa: false }, regente), esCodigo('ESTADO_NO_PERMITE', /cerrala/))
     await cerrarJusto(arqueoId)
     // Una operación que espera el próximo arqueo se perdería de vista.
     await consultar("INSERT INTO pos.movimientos_caja (caja_id, tipo, medio, monto, venta_id, usuario_id) SELECT $1, 'anulacion', 'efectivo', -100, max(id), $2 FROM pos.ventas", [cajaId, regente.usuarioId])
-    await assert.rejects(editarCaja(cajaId, { activa: false }, regente.usuarioId), esCodigo('ESTADO_NO_PERMITE', /próximo arqueo/))
+    await assert.rejects(editarCaja(cajaId, { activa: false }, regente), esCodigo('ESTADO_NO_PERMITE', /próximo arqueo/))
     await cerrarJusto((await abrirCaja(cajaId, { fondoInicial: 100 }, cajero)).id)
-    assert.equal((await editarCaja(cajaId, { activa: false }, regente.usuarioId)).activa, false)
+    assert.equal((await editarCaja(cajaId, { activa: false }, regente)).activa, false)
     await assert.rejects(abrirCaja(cajaId, { fondoInicial: 0 }, cajero), esCodigo('ESTADO_NO_PERMITE', /desactivada/))
-    assert.equal((await editarCaja(cajaId, { activa: true }, regente.usuarioId)).activa, true)
+    assert.equal((await editarCaja(cajaId, { activa: true }, regente)).activa, true)
 })
 
 test('I-CAJ-11: cerrar mientras se vende: cada venta queda en el arqueo o no se registra', async () => {
@@ -384,6 +384,7 @@ test('I-CAJ-12: el arqueo impreso lleva las cuentas, y con detalle cada operaci�
     assert.match(corto, /Ventas \(1\) \| Gs\. 11\.000/)
     assert.match(corto, /Anulaciones \(1\) \| -Gs\. 11\.000/)
     assert.match(corto, /Coincide/)
+    assert.ok(!/sucursal/i.test(corto), 'con una sola no se la nombra')
     const factura = (await obtenerVenta(v.ventaId)).documento?.numero ?? '-'
     assert.ok(!corto.includes(factura))
     const largo = await texto(true)

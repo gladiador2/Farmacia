@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import type { CajaEstado } from '../pos-types.ts'
 import { cajaDeCookie, cajaDeTrabajo, cookieDeCaja } from './terminal.ts'
 
-const caja = (id: number, activa = true): CajaEstado => ({ id, nombre: `Caja ${id}`, activa, arqueo: null, enEspera: null })
+const caja = (id: number, activa = true): CajaEstado => ({ id, sucursalId: 1, nombre: `Caja ${id}`, activa, arqueo: null, enEspera: null })
 
 test('U-CAJ-07: con una sola caja no hay que elegir; con varias, la terminal recuerda la suya', () => {
     assert.equal(cajaDeTrabajo([caja(1), caja(2, false)], null)?.id, 1)

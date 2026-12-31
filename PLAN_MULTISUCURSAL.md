@@ -562,14 +562,14 @@ llamadas a `exigirCajaAbierta`), `lib/pos-types.ts`, `app/page.tsx`, `lib/pos/pr
 - `cajasPara`, sin sucursal elegida, devuelve `[]` y no lanza: `app/page.tsx` tiene que dibujarse para preguntar cuál (M17).
 - La caja guardada en la terminal no necesita cambios: `cajaDeTrabajo` ya ignora la que no está en la lista.
 
-- [ ] Pruebas que fallan:
+- [x] Pruebas que fallan:
   - `I-SUC-28` con una caja abierta en cada sucursal, `exigirCajaAbierta(c, undefined, norte.id)` da la de Norte; con el id de la de
     Centro → `VALIDACION`, «Esa caja no existe o está desactivada: elegí otra».
   - `I-SUC-29` abrir, cerrar o ver el arqueo de Centro desde Norte → `NO_ENCONTRADO`; `GET /api/cajas` no lista su caja; con
     `actual: null`, `cajasPara` → `[]`.
   - `I-SUC-30` `anotarAnulacion` de una venta de Norte (cargada por SQL) cobrada en una caja que después se desactivó: la plata sale
     de la otra caja de Norte, no de la de Centro.
-- [ ] Implementar. Verificación estándar. Commit: «Separar las cajas y los arqueos por sucursal».
+- [x] Implementar. Verificación estándar. Commit: «Separar las cajas y los arqueos por sucursal».
 
 #### M11 · La venta (mediano)
 

@@ -6,7 +6,7 @@ import { randomBytes } from 'node:crypto'
 import { writeFileSync } from 'node:fs'
 import { crearUsuario } from '../../lib/auth/usuarios.ts'
 import { abrirCaja } from '../../lib/caja/arqueos.ts'
-import { listarCajas } from '../../lib/caja/cajas.ts'
+import { cajasPara } from '../../lib/caja/cajas.ts'
 import { cerrarPool, consultar } from '../../lib/pos/db.ts'
 import { configurarSifenPrueba } from '../../lib/sifen/pruebas/configurar.ts'
 import { actorDeProceso } from '../../lib/sucursales/sucursales.ts'
@@ -40,8 +40,9 @@ async function main(): Promise<void> {
     }
     await configurarSifenPrueba(usuarios.administrador.id)
     // Sin una caja abierta no se vende.
-    const [caja] = await listarCajas()
-    await abrirCaja(caja.id, { fondoInicial: 0 }, await actorDeProceso(usuarios.administrador.id))
+    const administrador = await actorDeProceso(usuarios.administrador.id)
+    const [caja] = await cajasPara(administrador)
+    await abrirCaja(caja.id, { fondoInicial: 0 }, administrador)
     writeFileSync(destino, JSON.stringify({ base, usuarios }, null, 2))
     console.log(`Base ${base} preparada: ${USUARIOS.length} usuarios, SIFEN simulado configurado y ${caja.nombre} abierta.`)
 }

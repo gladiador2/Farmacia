@@ -2,7 +2,7 @@
 import { conPermiso } from '../auth/guardas.ts'
 import type { SesionActiva } from '../auth/guardas.ts'
 import { ErrorPos } from '../pos/errores.ts'
-import { actorDe, cuerpo, enteroDeFiltro, idDeRuta, marcaDeFiltro, opcionDeFiltro, parametro, usuarioDe } from '../pos/http.ts'
+import { actorDe, cuerpo, enteroDeFiltro, idDeRuta, marcaDeFiltro, opcionDeFiltro, parametro, sucursalesDeFiltro } from '../pos/http.ts'
 import type { ConId } from '../pos/http.ts'
 import { ok } from '../pos/respuesta.ts'
 import type { ActorPos } from '../sucursales/alcance.ts'
@@ -17,14 +17,17 @@ function conCaja(s: SesionActiva | null): ActorPos {
     return actor
 }
 
-/** GET /api/cajas (con sesión): las cajas y si están abiertas. */
-export const cajas = conPermiso('sesion', async (_req, _ctx, s) => Response.json(ok(await cajasPara(actorDe(s).permisos))))
+/** GET /api/cajas?sucursal (con sesión): las cajas y si están abiertas. */
+export const cajas = conPermiso('sesion', async (req, _ctx, s) => {
+    const actor = actorDe(s)
+    return Response.json(ok(await cajasPara(actor, sucursalesDeFiltro(req, actor.alcance))))
+})
 
 /** POST /api/cajas { nombre } → 201 */
-export const nuevaCaja = conPermiso('ajustes.editar', async (req, _ctx, s) => Response.json(ok(await crearCaja(await cuerpo(req), usuarioDe(s))), { status: 201 }))
+export const nuevaCaja = conPermiso('ajustes.editar', async (req, _ctx, s) => Response.json(ok(await crearCaja(await cuerpo(req), actorDe(s))), { status: 201 }))
 
 /** PUT /api/cajas/{id} { nombre?, activa? } */
-export const cambiarCaja = conPermiso<ConId>('ajustes.editar', async (req, ctx, s) => Response.json(ok(await editarCaja(await idDeRuta(ctx), await cuerpo(req), usuarioDe(s)))))
+export const cambiarCaja = conPermiso<ConId>('ajustes.editar', async (req, ctx, s) => Response.json(ok(await editarCaja(await idDeRuta(ctx), await cuerpo(req), actorDe(s)))))
 
 /** POST /api/cajas/{id}/abrir { fondoInicial } → 201 ArqueoDetalle */
 export const abrir = conPermiso<ConId>('caja.operar', async (req, ctx, s) => Response.json(ok(await abrirCaja(await idDeRuta(ctx), await cuerpo(req), actorDe(s))), { status: 201 }))
@@ -35,16 +38,18 @@ export const anotar = conPermiso<ConId>('caja.operar', async (req, ctx, s) => {
     return Response.json(ok(r), { status: r.yaExistia ? 200 : 201 })
 })
 
-/** GET /api/arqueos?cajaId&desde&hasta&diferencia=1&pagina → Listado<ArqueoResumen>, los cerrados */
-export const arqueos = conPermiso('sesion', async (req, _ctx, s) =>
-    Response.json(ok(await listarArqueos({
+/** GET /api/arqueos?cajaId&desde&hasta&diferencia=1&sucursal&pagina → Listado<ArqueoResumen>, los cerrados */
+export const arqueos = conPermiso('sesion', async (req, _ctx, s) => {
+    const actor = conCaja(s)
+    return Response.json(ok(await listarArqueos({
+        sucursales: sucursalesDeFiltro(req, actor.alcance),
         cajaId: enteroDeFiltro(req, 'cajaId'),
         desde: parametro(req, 'desde'),
         hasta: parametro(req, 'hasta'),
         conDiferencia: marcaDeFiltro(req, 'diferencia'),
         pagina: enteroDeFiltro(req, 'pagina') ?? 1,
-    }, conCaja(s))))
-)
+    }, actor)))
+})
 
 /** GET /api/arqueos/{id} → ArqueoDetalle */
 export const arqueo = conPermiso<ConId>('sesion', async (_req, ctx, s) => Response.json(ok(await verArqueo(await idDeRuta(ctx), conCaja(s)))))

@@ -122,8 +122,8 @@ export async function anularVenta(ventaId: number, datos: unknown, usuarioId: nu
         paso = await enTransaccion<Paso>(async (c) => {
             // Primero el bloqueo y después, en otra sentencia, las devoluciones: en READ COMMITTED las subconsultas de la
             // misma sentencia FOR UPDATE usan la foto anterior a la espera y no verían una devolución recién confirmada.
-            const [bloqueada] = await consultar<{ estado: EstadoVenta; documento_id: number | null }>(
-                'SELECT estado, documento_id FROM pos.ventas WHERE id = $1 FOR UPDATE',
+            const [bloqueada] = await consultar<{ estado: EstadoVenta; documento_id: number | null; sucursal_id: number }>(
+                'SELECT estado, documento_id, sucursal_id FROM pos.ventas WHERE id = $1 FOR UPDATE',
                 [ventaId],
                 c
             )
@@ -137,7 +137,7 @@ export async function anularVenta(ventaId: number, datos: unknown, usuarioId: nu
             const v = { ...bloqueada, ...cuenta }
             // De qué caja y cómo se devuelve queda en la venta: la confirmación puede llegar más tarde, con la respuesta de SIFEN.
             const elegirCaja = async () => {
-                const caja = await exigirCajaAbierta(c, cajaId)
+                const caja = await exigirCajaAbierta(c, cajaId, v.sucursal_id)
                 await consultar('UPDATE pos.ventas SET anulacion_caja_id = $2, anulacion_reintegro = $3 WHERE id = $1', [ventaId, caja.cajaId, reintegro], c)
             }
             if (v.estado === 'anulada') return { tipo: 'listo' }

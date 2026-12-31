@@ -16,7 +16,8 @@ export default async function Page() {
   const estado = await estadoSesionParaPagina(galletas.get('farmacia_sesion')?.value, galletas.get(COOKIE_SUCURSAL)?.value)
   if (!estado.autenticado || !estado.usuario) redirect('/login')
   if (estado.usuario.debeCambiarClave) redirect('/login?cambiarClave=1')
-  const [apariencia, negocio, cajas] = await Promise.all([aparienciaDeLaFarmacia(), datosDelNegocio(), cajasPara(new Set(estado.usuario.permisos))])
+  const { id: usuarioId, permisos, alcance } = estado.usuario
+  const [apariencia, negocio, cajas] = await Promise.all([aparienciaDeLaFarmacia(), datosDelNegocio(), cajasPara({ usuarioId, permisos: new Set(permisos), alcance })])
   return (
     <AparienciaProvider inicial={apariencia}>
       <SesionProvider inicial={estado}>

@@ -1,3 +1,5 @@
+import type { SucursalRef } from './sucursales/alcance.ts'
+
 export type SifenState = 'approved' | 'contingency' | 'rejected'
 export type PosMode = 'touch' | 'keyboard'
 
@@ -198,6 +200,7 @@ export interface ImporteMedio {
 /** Una caja y, si está abierta, el arqueo que tiene en curso. */
 export interface CajaEstado {
   id: number
+  sucursalId: number
   nombre: string
   activa: boolean
   arqueo: { id: number; abiertoEn: string; abiertoPor: string } | null
@@ -233,6 +236,7 @@ export interface CuentasArqueo {
 
 export interface ArqueoDetalle {
   id: number
+  sucursal: SucursalRef
   cajaId: number
   caja: string
   abiertoEn: string
@@ -251,6 +255,7 @@ export interface ArqueoDetalle {
 
 export interface ArqueoResumen {
   id: number
+  sucursal: SucursalRef
   cajaId: number
   caja: string
   abiertoEn: string

@@ -34,10 +34,11 @@ export async function usuarioConSesion(roles: string | string[], ahora: Date = n
 /** Deja abierta la caja activa: sin una caja abierta no se vende, no se anula ni se devuelve. */
 export async function abrirCajaDePrueba(usuarioId: number): Promise<void> {
     const { abrirCaja } = await import('../../caja/arqueos.ts')
-    const { listarCajas } = await import('../../caja/cajas.ts')
+    const { cajasPara } = await import('../../caja/cajas.ts')
     const { actorDeProceso } = await import('../../sucursales/sucursales.ts')
-    const caja = (await listarCajas()).find((c) => c.activa)
-    if (caja?.arqueo === null) await abrirCaja(caja.id, { fondoInicial: 0 }, await actorDeProceso(usuarioId))
+    const actor = await actorDeProceso(usuarioId)
+    const caja = (await cajasPara(actor)).find((c) => c.activa)
+    if (caja?.arqueo === null) await abrirCaja(caja.id, { fondoInicial: 0 }, actor)
 }
 
 export interface SucursalDePrueba {

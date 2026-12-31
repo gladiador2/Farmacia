@@ -21,14 +21,19 @@ function renglonesDetalle(operaciones: readonly OperacionCaja[]): Renglon[] {
     })
 }
 
-/** `operaciones` null: solo los totales. Las de una misma operación (dos medios de pago) tienen que venir juntas. */
-export function renglonesArqueo(a: ArqueoDetalle, operaciones: readonly OperacionCaja[] | null, negocio: Negocio): Renglon[] {
+/**
+ * `operaciones` null: solo los totales. Las de una misma operación (dos medios de pago) tienen que venir juntas. Con una sola
+ * sucursal (`hayVarias` falso) no se la nombra.
+ */
+export function renglonesArqueo(a: ArqueoDetalle, operaciones: readonly OperacionCaja[] | null, negocio: Negocio, hayVarias: boolean): Renglon[] {
     const { filas = [], medios = [], esperado = 0, contado, diferencia } = a.cuentas ?? {}
     const usados = medios.filter((m) => m.medio === 'efectivo' || m.esperado !== 0 || m.contado)
     const r: Renglon[] = []
     if (negocio.nombre) r.push(texto(negocio.nombre, { alinear: 'centro', negrita: true }))
     if (negocio.ruc) r.push(texto(`RUC: ${negocio.ruc}`, { alinear: 'centro' }))
-    r.push(texto(`ARQUEO DE CAJA N° ${a.id}`, { alinear: 'centro', negrita: true }), texto(a.caja, { alinear: 'centro' }), sep)
+    r.push(texto(`ARQUEO DE CAJA N° ${a.id}`, { alinear: 'centro', negrita: true }))
+    if (hayVarias) r.push(texto(`Sucursal: ${a.sucursal.nombre}`, { alinear: 'centro' }))
+    r.push(texto(a.caja, { alinear: 'centro' }), sep)
     r.push(texto(`Abrió: ${a.abiertoPor}, ${fechaHora(a.abiertoEn)}`))
     if (a.cerradoEn) r.push(texto(`Cerró: ${a.cerradoPor}, ${fechaHora(a.cerradoEn)}`))
     r.push(sep, ...filas.map((f) => par(f.cantidad === null ? NOMBRE_FILA[f.tipo] : `${NOMBRE_FILA[f.tipo]} (${f.cantidad})`, f.total)), sep)

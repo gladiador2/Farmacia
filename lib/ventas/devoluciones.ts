@@ -161,9 +161,9 @@ export async function crearDevolucion(ventaId: number, datos: unknown, usuarioId
                 if (previa !== null) return { devolucionId: previa, yaExistia: true }
             }
             // A: valida contra lo vendido menos lo devuelto (borradores y confirmadas) con la venta bloqueada.
-            const [v] = await consultar<{ estado: string; documento_id: number | null }>('SELECT estado, documento_id FROM pos.ventas WHERE id = $1 FOR UPDATE', [ventaId], c)
+            const [v] = await consultar<{ estado: string; documento_id: number | null; sucursal_id: number }>('SELECT estado, documento_id, sucursal_id FROM pos.ventas WHERE id = $1 FOR UPDATE', [ventaId], c)
             if (v.estado !== 'confirmada') throw new ErrorPos('ESTADO_NO_PERMITE', v.estado === 'anulada' ? 'La venta está anulada' : 'La venta se está anulando')
-            const caja = await exigirCajaAbierta(c, d.cajaId)
+            const caja = await exigirCajaAbierta(c, d.cajaId, v.sucursal_id)
             const items = await consultar<{ id: number; cantidad: number; factor: number; precio_unitario: number; descuento: number; devuelto: number }>(
                 `SELECT vi.id, vi.cantidad, vi.factor, vi.precio_unitario, vi.descuento,
                         coalesce((SELECT sum(di.cantidad) FROM pos.devolucion_items di JOIN pos.devoluciones dv ON dv.id = di.devolucion_id
