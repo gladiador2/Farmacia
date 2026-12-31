@@ -39,6 +39,7 @@ farmacia/
 │   ├── farmacia/                  # FEFO, vencimientos, recetas (y las ya usadas), alertas, libro de controlados
 │   ├── comprobantes/, ventas/     # impuestos, ticket, plantillas, KuDE histórico; venta, anulación, devoluciones
 │   ├── caja/                      # cajas, movimientos, cuentas del arqueo, con qué se devuelve la plata
+│   ├── sucursales/                # qué sucursales alcanza cada uno (puro) y sus datos; cookie y cabecera
 │   ├── sifen/                     # Motor SIFEN copiado de BackendApp (ver lib/sifen/LEEME.md); pos-puente.ts
 │   ├── apariencia.ts              # Sistema de apariencia: tema, claro/oscuro, densidad, tamaño, bordes, contraste
 │   ├── api-cliente.ts, sifen-api.ts  # clientes del navegador
@@ -538,5 +539,11 @@ reglas, el modelo y las tareas (M01–M20) están en `PLAN_MULTISUCURSAL.md`; se
 - **Base** (0012): `sucursal_id` en lo que es de un local, y claves foráneas de dos columnas que impiden mezclar dos sucursales en
   una operación. `db/pos/pendientes/` no lo lee `pos:migrar`: 0013 saca lo que impide la segunda sucursal y, con ella, el código que
   no escribe la sucursal no puede vender.
+- **El alcance de un pedido** (`lib/sucursales/alcance.ts`, puro): qué sucursales ve quien lo hace y en cuál está. Ver no es trabajar:
+  `sucursalVista` para mirar, `sucursalDe` para operar, y `exigirVisible` / `exigirActual` para algo que se pide por su id. `conPermiso`
+  lo deja en la sesión con la cabecera `X-Sucursal` (la pone cada pestaña) o la cookie `farmacia_sucursal`, y no corta: salir tiene
+  que andar aunque le hayan sacado la sucursal.
+- **La sucursal nunca es opcional:** lo que lee o escribe algo de una recibe `ActorPos` (`actorDe(s)` en las rutas,
+  `await actorDeProceso(id)` en guiones y pruebas) o `sucursalId`, sin valor por defecto. Así `tsc` marca al que se la olvide.
 - **Pruebas:** los `*.sucursales.test.ts` corren en `farmacia_pos_sucursales_test`, con 0013 y dos sucursales (`dosSucursales()` en
   `lib/pos/pruebas/fixtures.ts`: Centro, 001, y Norte, 002). Lo que se prueba con una sola no puede compartir la base con ellos.

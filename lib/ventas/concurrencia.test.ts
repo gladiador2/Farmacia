@@ -4,13 +4,13 @@ import { after, before, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { crearAutorizacion } from '../auth/autorizaciones.ts'
-import { permisosDeUsuario } from '../auth/usuarios.ts'
 import { escribirAjuste } from '../pos/ajustes.ts'
 import { consultar } from '../pos/db.ts'
 import { hoyParaguay } from '../pos/fechas.ts'
 import { abrirCajaDePrueba, articuloConLote, crearUsuarioConRol } from '../pos/pruebas/fixtures.ts'
 import type { UsuarioDePrueba } from '../pos/pruebas/fixtures.ts'
 import type { ArticuloCatalogo } from '../pos-types.ts'
+import { actorDeProceso } from '../sucursales/sucursales.ts'
 import { crearVenta } from './crear-venta.ts'
 import type { PedidoVentaEntrada } from './esquemas.ts'
 
@@ -30,7 +30,7 @@ after(async () => {
     await escribirAjuste('ventas.emitirFactura', true, admin.id)
 })
 
-const sesion = async (u: UsuarioDePrueba) => ({ usuarioId: u.id, permisos: await permisosDeUsuario(u.id) })
+const sesion = (u: UsuarioDePrueba) => actorDeProceso(u.id)
 const unidad = (a: ArticuloCatalogo) => a.presentaciones.find((p) => p.factor === 1)?.id ?? 0
 const saldo = async (loteId: number) => (await consultar<{ saldo: number }>('SELECT saldo FROM pos.lotes WHERE id = $1', [loteId]))[0].saldo
 const codigo = (r: PromiseSettledResult<unknown>) => (r.status === 'fulfilled' ? 'OK' : ((r.reason as { codigo?: string }).codigo ?? String(r.reason)))

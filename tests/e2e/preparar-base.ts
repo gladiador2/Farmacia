@@ -4,11 +4,12 @@
 // Escribe los usuarios en el archivo E2E_DATOS, que leen las pruebas (tests/e2e/utils.ts).
 import { randomBytes } from 'node:crypto'
 import { writeFileSync } from 'node:fs'
-import { crearUsuario, permisosDeUsuario } from '../../lib/auth/usuarios.ts'
+import { crearUsuario } from '../../lib/auth/usuarios.ts'
 import { abrirCaja } from '../../lib/caja/arqueos.ts'
 import { listarCajas } from '../../lib/caja/cajas.ts'
 import { cerrarPool, consultar } from '../../lib/pos/db.ts'
 import { configurarSifenPrueba } from '../../lib/sifen/pruebas/configurar.ts'
+import { actorDeProceso } from '../../lib/sucursales/sucursales.ts'
 
 export const ROLES_E2E = ['administrador', 'regente', 'cajero', 'auxiliar', 'auditor'] as const
 export type RolE2E = (typeof ROLES_E2E)[number]
@@ -40,7 +41,7 @@ async function main(): Promise<void> {
     await configurarSifenPrueba(usuarios.administrador.id)
     // Sin una caja abierta no se vende.
     const [caja] = await listarCajas()
-    await abrirCaja(caja.id, { fondoInicial: 0 }, { usuarioId: usuarios.administrador.id, permisos: await permisosDeUsuario(usuarios.administrador.id) })
+    await abrirCaja(caja.id, { fondoInicial: 0 }, await actorDeProceso(usuarios.administrador.id))
     writeFileSync(destino, JSON.stringify({ base, usuarios }, null, 2))
     console.log(`Base ${base} preparada: ${USUARIOS.length} usuarios, SIFEN simulado configurado y ${caja.nombre} abierta.`)
 }

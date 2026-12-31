@@ -3,6 +3,8 @@ import { ErrorApi } from '../sifen/domain/errores.ts'
 import { ESTADO_HTTP, ErrorPos, traducirErrorPg } from '../pos/errores.ts'
 import type { CodigoErrorPos } from '../pos/errores.ts'
 import { error, errorDesdeApi } from '../pos/respuesta.ts'
+import { elegirSucursal } from '../sucursales/alcance.ts'
+import { CABECERA_SUCURSAL, COOKIE_SUCURSAL } from '../sucursales/terminal.ts'
 import type { Permiso } from './catalogo-permisos.ts'
 import { borrarCookieSesion, leerCookie } from './cookies.ts'
 import { leerSesion } from './sesiones.ts'
@@ -59,6 +61,12 @@ function cumpleRegla(sesion: SesionActiva, regla: Regla): boolean {
     return lista.every((p) => tienePermiso(sesion, p))
 }
 
+/** La sesión, parada en la sucursal del pedido: la que muestra la pantalla (cabecera) o la de la terminal (cookie). */
+export function conSucursalDelPedido(sesion: SesionPos, req: Request): SesionPos {
+    const cookie = leerCookie(req.headers.get('cookie'), COOKIE_SUCURSAL)
+    return { ...sesion, alcance: elegirSucursal(sesion.alcance, { cabecera: req.headers.get(CABECERA_SUCURSAL), cookie }) }
+}
+
 export function conPermiso<C>(
     regla: Regla,
     manejador: (req: Request, ctx: C, sesion: SesionActiva | null) => Promise<Response>,
@@ -94,7 +102,10 @@ export function conPermiso<C>(
                 if (!cumpleRegla(sesion, regla)) return json(error('SIN_PERMISO', 'No tiene permiso para esta acción'), 403)
             }
 
-            // 5. Manejador.
+            // 5. En qué sucursal. No corta acá: salir o cambiar la clave tienen que andar aunque la sucursal ya no sirva.
+            if (sesion) sesion = conSucursalDelPedido(sesion, req)
+
+            // 6. Manejador.
             let respuesta: Response
             try {
                 respuesta = await manejador(req, ctx, sesion)

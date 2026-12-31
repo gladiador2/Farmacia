@@ -6,6 +6,9 @@ import type { Ejecutor } from '../pos/db.ts'
 import { ErrorPos } from '../pos/errores.ts'
 import { registrarBitacora } from '../pos/bitacora.ts'
 import { leerAjustes } from '../pos/ajustes.ts'
+import { elegirSucursal } from '../sucursales/alcance.ts'
+import type { AlcanceSucursales } from '../sucursales/alcance.ts'
+import { alcanceDeUsuario } from '../sucursales/sucursales.ts'
 import type { Permiso } from './catalogo-permisos.ts'
 import { hashearClave, validarClave, verificarClave } from './claves.ts'
 import { registrarIntento } from './limite-intentos.ts'
@@ -20,6 +23,8 @@ export interface SesionPos {
     nombre: string
     roles: string[]
     permisos: Set<Permiso>
+    /** Las sucursales que ve; en cuál está la dice cada pedido (`conSucursalDelPedido`). */
+    alcance: AlcanceSucursales
     debeCambiarClave: boolean
     soloCambioClave: boolean
     expiraEn: Date
@@ -28,7 +33,7 @@ export interface SesionPos {
 
 export interface EstadoSesionPos {
     autenticado: boolean
-    usuario: { id: number; usuario: string; nombre: string; roles: string[]; permisos: Permiso[]; debeCambiarClave: boolean } | null
+    usuario: { id: number; usuario: string; nombre: string; roles: string[]; permisos: Permiso[]; alcance: AlcanceSucursales; debeCambiarClave: boolean } | null
     expiraEn: string | null
     inactividadExpiraEn: string | null
 }
@@ -65,6 +70,7 @@ export function estadoSesion(s: SesionPos | null): EstadoSesionPos {
             nombre: s.nombre,
             roles: s.roles,
             permisos: [...s.permisos].sort(),
+            alcance: s.alcance,
             debeCambiarClave: s.debeCambiarClave,
         },
         expiraEn: s.expiraEn.toISOString(),
@@ -76,13 +82,15 @@ async function armarSesion(
     c: Ejecutor,
     fila: { id: string; usuario_id: number; usuario: string; nombre: string; debe_cambiar_clave: boolean; solo_cambio_clave: boolean; expira_en: Date; ultima_actividad_en: Date; inactividad_minutos: number }
 ): Promise<SesionPos> {
+    const permisos = await permisosDeUsuario(fila.usuario_id, c)
     return {
         id: fila.id,
         usuarioId: fila.usuario_id,
         usuario: fila.usuario,
         nombre: fila.nombre,
         roles: await rolesDeUsuario(fila.usuario_id, c),
-        permisos: await permisosDeUsuario(fila.usuario_id, c),
+        permisos,
+        alcance: await alcanceDeUsuario(fila.usuario_id, permisos, c),
         debeCambiarClave: fila.debe_cambiar_clave,
         soloCambioClave: fila.solo_cambio_clave,
         expiraEn: fila.expira_en,
@@ -280,11 +288,12 @@ export async function cambiarClave(token: string | null, datos: { claveActual: s
     })
 }
 
-/** Para app/page.tsx y app/login: nunca lanza; no renueva. */
-export async function estadoSesionParaPagina(token: string | null | undefined): Promise<EstadoSesionPos> {
+/** Para app/page.tsx y app/login: nunca lanza; no renueva. `sucursal`: la cookie de la terminal. */
+export async function estadoSesionParaPagina(token: string | null | undefined, sucursal: string | null = null): Promise<EstadoSesionPos> {
     if (!token) return estadoSesion(null)
     try {
-        return estadoSesion(await leerSesion(token, new Date(), { renovar: false }))
+        const s = await leerSesion(token, new Date(), { renovar: false })
+        return estadoSesion({ ...s, alcance: elegirSucursal(s.alcance, { cabecera: null, cookie: sucursal }) })
     } catch {
         return estadoSesion(null)
     }

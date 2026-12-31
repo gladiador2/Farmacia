@@ -2,7 +2,6 @@
 import { after, before, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
-import { permisosDeUsuario } from '../auth/usuarios.ts'
 import { abrirStock } from '../inventario/movimientos.ts'
 import { escribirAjuste } from '../pos/ajustes.ts'
 import { consultar } from '../pos/db.ts'
@@ -16,6 +15,7 @@ import { detenerRecuperacionEventos } from '../sifen/nucleo/eventos.ts'
 import { detenerConsultaLotes } from '../sifen/nucleo/lotes.ts'
 import { configurarSifenPrueba } from '../sifen/pruebas/configurar.ts'
 import { cancelarFactura } from '../sifen/pos-puente.ts'
+import { actorDeProceso } from '../sucursales/sucursales.ts'
 import { anularVenta } from './anular-venta.ts'
 import { MOTIVO_CANCELADA_EN_SIFEN, conciliarVentas } from './conciliar.ts'
 import { obtenerVenta } from './consultas.ts'
@@ -46,7 +46,7 @@ after(async () => {
     await detenerCola(5000)
 })
 
-const sesion = async (u: UsuarioDePrueba) => ({ usuarioId: u.id, permisos: await permisosDeUsuario(u.id) })
+const sesion = (u: UsuarioDePrueba) => actorDeProceso(u.id)
 const unidad = (a: ArticuloCatalogo) => a.presentaciones.find((p) => p.factor === 1)?.id ?? 0
 const saldo = async (loteId: number) => (await consultar<{ saldo: number }>('SELECT saldo FROM pos.lotes WHERE id = $1', [loteId]))[0].saldo
 

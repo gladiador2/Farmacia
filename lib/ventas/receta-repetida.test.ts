@@ -5,13 +5,13 @@ import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { crearAutorizacion } from '../auth/autorizaciones.ts'
 import type { ContextoAutorizacion } from '../auth/autorizaciones.ts'
-import { permisosDeUsuario } from '../auth/usuarios.ts'
 import { escribirAjuste } from '../pos/ajustes.ts'
 import { consultar } from '../pos/db.ts'
 import { hoyParaguay } from '../pos/fechas.ts'
 import { abrirCajaDePrueba, articuloConLote, crearUsuarioConRol } from '../pos/pruebas/fixtures.ts'
 import type { UsuarioDePrueba } from '../pos/pruebas/fixtures.ts'
 import type { ResultadoVenta } from '../pos-types.ts'
+import { actorDeProceso } from '../sucursales/sucursales.ts'
 import { anularVenta } from './anular-venta.ts'
 import { obtenerVenta } from './consultas.ts'
 import { crearVenta } from './crear-venta.ts'
@@ -65,7 +65,7 @@ async function vender(quien: UsuarioDePrueba, p: Producto, r: RecetaPedido, extr
         pagos: [{ tipo: 'efectivo', monto: 1100 * cantidad }],
         ...extra,
     }
-    return crearVenta(pedido, { usuarioId: quien.id, permisos: await permisosDeUsuario(quien.id) })
+    return crearVenta(pedido, await actorDeProceso(quien.id))
 }
 
 /** El regente firma en el mostrador para el cajero. */

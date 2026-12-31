@@ -3,8 +3,6 @@
 import { after, before, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
-import type { Permiso } from '../auth/catalogo-permisos.ts'
-import { permisosDeUsuario } from '../auth/usuarios.ts'
 import { escribirAjuste } from '../pos/ajustes.ts'
 import { cambiosDeDetalle } from '../pos/bitacora-texto.ts'
 import { consultar } from '../pos/db.ts'
@@ -17,6 +15,8 @@ import { detenerRecuperacionEventos } from '../sifen/nucleo/eventos.ts'
 import { detenerConsultaLotes } from '../sifen/nucleo/lotes.ts'
 import { cancelarFactura } from '../sifen/pos-puente.ts'
 import { configurarSifenPrueba } from '../sifen/pruebas/configurar.ts'
+import type { ActorPos } from '../sucursales/alcance.ts'
+import { actorDeProceso } from '../sucursales/sucursales.ts'
 import { anularVenta } from '../ventas/anular-venta.ts'
 import { conciliarVentas } from '../ventas/conciliar.ts'
 import { obtenerVenta } from '../ventas/consultas.ts'
@@ -26,14 +26,12 @@ import type { PedidoVentaEntrada } from '../ventas/esquemas.ts'
 import { abrirCaja, anotarManual, cerrarArqueo, listarArqueos, obtenerArqueo, operacionesDelArqueo, ticketDeArqueo, verArqueo } from './arqueos.ts'
 import { crearCaja, editarCaja, listarCajas } from './cajas.ts'
 
-interface Sesion { usuarioId: number; permisos: ReadonlySet<Permiso> }
-
 const PRECIO = 1100
 const CLIENTE = { documento: '3456789', documentoTipo: 1 as const, nombre: 'Cliente De Caja' }
 
-let cajero: Sesion
-let regente: Sesion
-let otroCajero: Sesion
+let cajero: ActorPos
+let regente: ActorPos
+let otroCajero: ActorPos
 let producto: { presentacionId: number; loteId: number }
 
 const esCodigo = (codigo: string, texto?: RegExp) => (e: unknown) => {
@@ -43,7 +41,7 @@ const esCodigo = (codigo: string, texto?: RegExp) => (e: unknown) => {
     return true
 }
 
-const sesionDe = async (u: UsuarioDePrueba): Promise<Sesion> => ({ usuarioId: u.id, permisos: await permisosDeUsuario(u.id) })
+const sesionDe = (u: UsuarioDePrueba) => actorDeProceso(u.id)
 
 before(async () => {
     const admin = await crearUsuarioConRol('administrador')
@@ -311,10 +309,10 @@ test('I-CAJ-09: el cajero cuenta sin ver lo que tiene que haber, y al cerrar ve 
     // Los arqueos de otros no los ve; quien tiene el permiso, todos.
     await assert.rejects(obtenerArqueo(arqueoId, otroCajero), esCodigo('SIN_PERMISO'))
     await assert.rejects(operacionesDelArqueo(arqueoId, {}, otroCajero), esCodigo('SIN_PERMISO'))
-    const lista = async (s: Sesion) => (await listarArqueos({ cajaId }, s)).items.map((a) => a.id)
+    const lista = async (s: ActorPos) => (await listarArqueos({ cajaId }, s)).items.map((a) => a.id)
     assert.deepEqual([await lista(cajero), await lista(otroCajero), await lista(regente)], [[arqueoId], [], [arqueoId]])
     assert.equal((await ver(arqueoId)).cuentas?.diferencia, -500)
-    const sinPermisos: Sesion = { usuarioId: cajero.usuarioId, permisos: new Set() }
+    const sinPermisos: ActorPos = { ...cajero, permisos: new Set() }
     await assert.rejects(obtenerArqueo(arqueoId, sinPermisos), esCodigo('SIN_PERMISO'))
     await assert.rejects(listarArqueos({}, sinPermisos), esCodigo('SIN_PERMISO'))
 })

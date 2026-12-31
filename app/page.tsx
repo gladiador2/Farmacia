@@ -9,10 +9,11 @@ import { cajaDeCookie, COOKIE_CAJA } from '@/lib/caja/terminal'
 import { COOKIE_MODO, modoDeCookie } from '@/lib/modo-venta'
 import { aparienciaDeLaFarmacia } from '@/lib/pos/apariencia-servidor'
 import { datosDelNegocio } from '@/lib/pos/negocio'
+import { COOKIE_SUCURSAL } from '@/lib/sucursales/terminal'
 
 export default async function Page() {
   const galletas = await cookies()
-  const estado = await estadoSesionParaPagina(galletas.get('farmacia_sesion')?.value)
+  const estado = await estadoSesionParaPagina(galletas.get('farmacia_sesion')?.value, galletas.get(COOKIE_SUCURSAL)?.value)
   if (!estado.autenticado || !estado.usuario) redirect('/login')
   if (estado.usuario.debeCambiarClave) redirect('/login?cambiarClave=1')
   const [apariencia, negocio, cajas] = await Promise.all([aparienciaDeLaFarmacia(), datosDelNegocio(), cajasPara(new Set(estado.usuario.permisos))])

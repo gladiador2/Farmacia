@@ -2,7 +2,6 @@
 // con lo que se contó (el total de cada medio de pago, sin billetes ni monedas).
 import type { PoolClient } from 'pg'
 import { z } from 'zod'
-import type { Permiso } from '../auth/catalogo-permisos.ts'
 import type { Listado } from '../catalogo/articulos.ts'
 import { plantillaVigente } from '../comprobantes/plantillas.ts'
 import type { ConfigTicket } from '../comprobantes/plantillas.ts'
@@ -17,18 +16,13 @@ import { diaDeFiltro } from '../pos/fechas.ts'
 import { bloquearClave, hashDePedido } from '../pos/idempotencia.ts'
 import { datosDelNegocio } from '../pos/negocio.ts'
 import type { ArqueoDetalle, ArqueoResumen, CuentasArqueo, ImporteMedio, MedioCaja, OperacionCaja, TipoMovimientoCaja } from '../pos-types.ts'
+import type { ActorPos } from '../sucursales/alcance.ts'
 import { conciliarVentas } from '../ventas/conciliar.ts'
 import { renglonesArqueo } from './arqueo-ticket.ts'
 import { cuentasDelArqueo, diferenciaEn, diferenciasDe, MEDIOS_CAJA } from './cuentas.ts'
 import type { GrupoCaja } from './cuentas.ts'
 import { lanzar, validar } from './errores.ts'
 import { cajaCerrada } from './movimientos.ts'
-
-/** Quién pide y con qué permisos: `caja.operar` abre, cuenta y cierra; `caja.ver` además ve las cuentas de todos. */
-export interface SesionCaja {
-    usuarioId: number
-    permisos: ReadonlySet<Permiso>
-}
 
 const MAXIMO = 1_000_000_000
 const importe = (que: string) => z.number({ error: `${que}: falta el importe` }).int(`${que}: un número entero`).max(MAXIMO, `${que}: el número es demasiado grande`)
@@ -94,15 +88,16 @@ const contadoDe = (arqueoId: number, c: Ejecutor = pool) => consultar<ImporteMed
 /** Lo que SIFEN ya confirmó entra antes de mostrar o contar. Si no se puede ahora, lo trae después el conciliador. */
 const ponerAlDia = () => conciliarVentas().catch((e: unknown) => console.error('[farmacia] no se pudo conciliar antes del arqueo:', e))
 
-const veTodo = (s: SesionCaja) => s.permisos.has('caja.ver')
+/** `caja.operar` abre, cuenta y cierra; `caja.ver` además ve las cuentas de todos. */
+const veTodo = (s: ActorPos) => s.permisos.has('caja.ver')
 
 /** Con `caja.operar` se opera la caja abierta (también si la abrió otro) y se ven los arqueos propios; con `caja.ver`, todos. */
-function exigirAcceso(a: FilaArqueoBase, s: SesionCaja): void {
+function exigirAcceso(a: FilaArqueoBase, s: ActorPos): void {
     const propio = a.cerrado_en === null || a.abierto_por_id === s.usuarioId || a.cerrado_por_id === s.usuarioId
     if (!veTodo(s) && !(s.permisos.has('caja.operar') && propio)) throw new ErrorPos('SIN_PERMISO', 'No tiene permiso para ver este arqueo')
 }
 
-export async function obtenerArqueo(id: number, s: SesionCaja): Promise<ArqueoDetalle> {
+export async function obtenerArqueo(id: number, s: ActorPos): Promise<ArqueoDetalle> {
     const a = await filaArqueo(id)
     exigirAcceso(a, s)
     const { grupos, ultimoMovimientoId } = await movimientosSumados(id, pool)
@@ -123,7 +118,7 @@ export async function obtenerArqueo(id: number, s: SesionCaja): Promise<ArqueoDe
 }
 
 /** El arqueo en curso o cerrado, con lo último que confirmó SIFEN. */
-export async function verArqueo(id: number, s: SesionCaja): Promise<ArqueoDetalle> {
+export async function verArqueo(id: number, s: ActorPos): Promise<ArqueoDetalle> {
     await ponerAlDia()
     return obtenerArqueo(id, s)
 }
@@ -137,7 +132,7 @@ async function trabarCaja(c: PoolClient, cajaId: number): Promise<{ id: number; 
 
 const arqueoAbiertoDe = async (c: PoolClient, cajaId: number): Promise<FilaArqueoBase | undefined> => (await consultar<FilaArqueoBase>(`${SELECT_ARQUEO} WHERE a.caja_id = $1 AND a.cerrado_en IS NULL`, [cajaId], c))[0]
 
-export async function abrirCaja(cajaId: number, datos: unknown, s: SesionCaja): Promise<ArqueoDetalle> {
+export async function abrirCaja(cajaId: number, datos: unknown, s: ActorPos): Promise<ArqueoDetalle> {
     const { fondoInicial } = validar(esquemaApertura, datos)
     const id = await enTransaccion(async (c) => {
         const caja = await trabarCaja(c, cajaId)
@@ -156,7 +151,7 @@ type Contado = z.output<typeof esquemaCierre>['contado']
 const importesDe = (contado: Contado): ImporteMedio[] => MEDIOS_CAJA.flatMap((medio) => (contado[medio] ? [{ medio, monto: contado[medio] }] : []))
 
 /** Quien no puede ver las cuentas se entera de en qué medio no coincide, no de cuánto tiene que haber. */
-function noCoincide(cuentas: CuentasArqueo, s: SesionCaja): ErrorPos {
+function noCoincide(cuentas: CuentasArqueo, s: ActorPos): ErrorPos {
     const diferencias = diferenciasDe(cuentas.medios)
     const mensaje = veTodo(s)
         ? `No coincide. ${diferencias.map(diferenciaEn).join('. ')}.`
@@ -165,13 +160,13 @@ function noCoincide(cuentas: CuentasArqueo, s: SesionCaja): ErrorPos {
 }
 
 /** El mismo cierre otra vez (se cortó la respuesta) no es un error. */
-async function yaCerrado(c: PoolClient, a: FilaArqueoBase, contado: readonly ImporteMedio[], s: SesionCaja): Promise<void> {
+async function yaCerrado(c: PoolClient, a: FilaArqueoBase, contado: readonly ImporteMedio[], s: ActorPos): Promise<void> {
     const guardado = (await contadoDe(a.id, c)).filter((g) => g.monto !== 0)
     const igual = a.cerrado_por_id === s.usuarioId && guardado.length === contado.length && contado.every((i) => guardado.some((g) => g.medio === i.medio && g.monto === i.monto))
     if (!igual) throw new ErrorPos('ESTADO_NO_PERMITE', `El arqueo ya está cerrado: lo cerró ${a.cerrado_por} el ${fechaHora(a.cerrado_en?.toISOString() ?? '')}`)
 }
 
-export async function cerrarArqueo(id: number, datos: unknown, s: SesionCaja): Promise<ArqueoDetalle> {
+export async function cerrarArqueo(id: number, datos: unknown, s: ActorPos): Promise<ArqueoDetalle> {
     const d = validar(esquemaCierre, datos)
     const contado = importesDe(d.contado)
     const { caja_id: cajaId } = await filaArqueo(id)
@@ -204,7 +199,7 @@ export async function cerrarArqueo(id: number, datos: unknown, s: SesionCaja): P
 }
 
 /** Un ingreso o un retiro de efectivo que no es una venta: cambio, un pago, plata que va al banco. */
-export async function anotarManual(cajaId: number, datos: unknown, s: SesionCaja): Promise<{ arqueoId: number; yaExistia: boolean }> {
+export async function anotarManual(cajaId: number, datos: unknown, s: ActorPos): Promise<{ arqueoId: number; yaExistia: boolean }> {
     const { idempotencia, ...d } = validar(esquemaManual, datos)
     const hash = hashDePedido({ cajaId, ...d })
     return enTransaccion(async (c) => {
@@ -248,7 +243,7 @@ export interface FiltroArqueos {
 const paginado = (f: { pagina?: number; porPagina?: number }) => ({ porPagina: Math.min(100, Math.max(1, f.porPagina ?? 50)), pagina: Math.max(1, f.pagina ?? 1) })
 
 /** Los arqueos cerrados, del último al primero. Sin `caja.ver`, solo los que abrió o cerró quien pregunta. */
-export async function listarArqueos(f: FiltroArqueos, s: SesionCaja): Promise<Listado<ArqueoResumen>> {
+export async function listarArqueos(f: FiltroArqueos, s: ActorPos): Promise<Listado<ArqueoResumen>> {
     if (!veTodo(s) && !s.permisos.has('caja.operar')) throw new ErrorPos('SIN_PERMISO', 'No tiene permiso para ver los arqueos')
     const { porPagina, pagina } = paginado(f)
     const donde = `
@@ -305,7 +300,7 @@ const aOperacion = (f: FilaOperacion): OperacionCaja => ({
 })
 
 /** Las operaciones del arqueo, de la última a la primera. Mientras la caja está abierta, quien cuenta sin ver las cuentas ve solo los ingresos y los retiros. */
-export async function operacionesDelArqueo(id: number, f: FiltroOperaciones, s: SesionCaja): Promise<Listado<OperacionCaja>> {
+export async function operacionesDelArqueo(id: number, f: FiltroOperaciones, s: ActorPos): Promise<Listado<OperacionCaja>> {
     const a = await filaArqueo(id)
     exigirAcceso(a, s)
     const { porPagina, pagina } = paginado(f)
@@ -317,7 +312,7 @@ export async function operacionesDelArqueo(id: number, f: FiltroOperaciones, s: 
 }
 
 /** El arqueo cerrado, para imprimir en el papel del ticket. Con detalle, todas sus operaciones en orden. */
-export async function ticketDeArqueo(id: number, conDetalle: boolean, s: SesionCaja): Promise<{ renglones: Renglon[]; config: ConfigTicket }> {
+export async function ticketDeArqueo(id: number, conDetalle: boolean, s: ActorPos): Promise<{ renglones: Renglon[]; config: ConfigTicket }> {
     const a = await obtenerArqueo(id, s)
     if (a.cerradoEn === null) throw new ErrorPos('ESTADO_NO_PERMITE', 'La caja sigue abierta: el arqueo se imprime después de cerrarla')
     // Las filas de una operación tienen la misma hora (la de su transacción): así salen juntas.

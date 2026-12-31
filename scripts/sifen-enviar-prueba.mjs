@@ -35,7 +35,7 @@ async function main() {
     const { pool } = await importar('lib/sifen/db/pool.ts');
     const { snapshotEmisor, resumenDocumento } = await importar('lib/sifen/pos-puente.ts');
     const { descifrar } = await importar('lib/sifen/seguridad/cifrado.ts');
-    const { permisosDeUsuario } = await importar('lib/auth/usuarios.ts');
+    const { actorDeProceso } = await importar('lib/sucursales/sucursales.ts');
 
     try {
         const [{ base }] = await consultar('SELECT current_database() AS base');
@@ -100,9 +100,9 @@ async function main() {
         let sesion = null;
         let quien = null;
         for (const u of usuarios) {
-            const permisos = await permisosDeUsuario(u.id);
-            if (permisos.has('ventas.crear')) {
-                sesion = { usuarioId: u.id, permisos };
+            const actor = await actorDeProceso(u.id);
+            if (actor.permisos.has('ventas.crear')) {
+                sesion = actor;
                 quien = u.usuario;
                 break;
             }

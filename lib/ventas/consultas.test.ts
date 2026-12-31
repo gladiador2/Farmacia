@@ -2,7 +2,6 @@
 import { after, before, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
-import { permisosDeUsuario } from '../auth/usuarios.ts'
 import { escribirAjuste } from '../pos/ajustes.ts'
 import { abrirCajaDePrueba, articuloConLote, crearUsuarioConRol } from '../pos/pruebas/fixtures.ts'
 import type { UsuarioDePrueba } from '../pos/pruebas/fixtures.ts'
@@ -14,6 +13,7 @@ import { detenerRecuperacionEventos } from '../sifen/nucleo/eventos.ts'
 import { detenerConsultaLotes } from '../sifen/nucleo/lotes.ts'
 import { configurarSifenPrueba } from '../sifen/pruebas/configurar.ts'
 import { encimados, paginasDePdf, textoDePagina } from '../pos/pruebas/textos-pdf.ts'
+import { actorDeProceso } from '../sucursales/sucursales.ts'
 import { anularVenta } from './anular-venta.ts'
 import { kudeDeVenta, listarVentas, obtenerVenta, ticketDeVenta } from './consultas.ts'
 import { crearVenta } from './crear-venta.ts'
@@ -45,7 +45,7 @@ async function vender(cliente?: PedidoVentaEntrada['cliente'], conFactura = true
     const presentacionId = articulo.presentaciones.find((p) => p.factor === 1)?.id ?? 0
     const r = await crearVenta(
         { idempotencia: randomUUID(), ...(cliente ? { cliente } : {}), items: [{ presentacionId, cantidad: 1, loteId }], pagos: [{ tipo: 'efectivo', monto: 1100 }] },
-        { usuarioId: regente.id, permisos: await permisosDeUsuario(regente.id) },
+        await actorDeProceso(regente.id),
         { esperarSegundos: 30 }
     )
     return obtenerVenta(r.venta.id)

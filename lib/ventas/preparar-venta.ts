@@ -1,7 +1,6 @@
 // Preparar la venta (SPEC 3 pasos 5–9 y 5.4): bloquea artículos y lotes, valida lotes, FEFO, recetas, autorizaciones,
 // precios e IVA con los datos de la base y devuelve el plan. No escribe nada (salvo los bloqueos).
 import type { PoolClient } from 'pg'
-import type { Permiso } from '../auth/catalogo-permisos.ts'
 import { autorizacionPara, cargarAutorizaciones, errorFaltaAutorizacion } from '../auth/autorizaciones.ts'
 import { liquidar } from '../comprobantes/impuestos.ts'
 import type { Liquidacion } from '../comprobantes/impuestos.ts'
@@ -17,13 +16,9 @@ import { ErrorPos } from '../pos/errores.ts'
 import { hoyParaguay } from '../pos/fechas.ts'
 import type { CondicionVenta } from '../pos-types.ts'
 import { redondeoActivo } from '../sifen/pos-puente.ts'
+import type { ActorPos } from '../sucursales/alcance.ts'
 import type { PagoPedido, PedidoVenta, RecetaPedido } from './esquemas.ts'
 import { redondeoDe } from './redondeo.ts'
-
-export interface SesionVenta {
-    usuarioId: number
-    permisos: ReadonlySet<Permiso>
-}
 
 export interface LineaPlan {
     /** Posición en la venta (1..n), en el orden del pedido. */
@@ -144,7 +139,7 @@ function aRecetaEntrada(r: RecetaPedido): RecetaEntrada {
 }
 
 /** Pasos 5 a 9 del flujo de cobro. `c` es la transacción de la venta (los bloqueos duran hasta su fin). */
-export async function prepararVenta(c: PoolClient, pedido: PedidoVenta, sesion: SesionVenta, opciones: { ahora?: Date } = {}): Promise<PlanVenta> {
+export async function prepararVenta(c: PoolClient, pedido: PedidoVenta, sesion: ActorPos, opciones: { ahora?: Date } = {}): Promise<PlanVenta> {
     const ajustes = await leerAjustes(c)
     const ctx: ContextoFefo = { hoy: hoyParaguay(opciones.ahora), diasBloqueo: Number(ajustes['farmacia.bloqueoVentaDiasAntesVencimiento']) }
 

@@ -5,7 +5,7 @@ import { ok } from '../pos/respuesta.ts'
 import { cuerpo, idDeRuta, usuarioDe } from '../pos/http.ts'
 import type { ConId } from '../pos/http.ts'
 import { borrarCookieSesion, crearCookieSesion, leerCookie } from './cookies.ts'
-import { CABECERA_INACTIVIDAD, conPermiso, esHttps } from './guardas.ts'
+import { CABECERA_INACTIVIDAD, conPermiso, conSucursalDelPedido, esHttps } from './guardas.ts'
 import { cambiarClave as cambiarClaveSesion, entrar, estadoSesion, salir } from './sesiones.ts'
 import type { Contexto, SesionCreada } from './sesiones.ts'
 import { crearAutorizacion } from './autorizaciones.ts'
@@ -27,7 +27,7 @@ function contexto(req: Request): Contexto {
 
 function conSesionNueva(req: Request, creada: SesionCreada): Response {
     const ahora = new Date()
-    const r = Response.json(ok(estadoSesion(creada.sesion)))
+    const r = Response.json(ok(estadoSesion(conSucursalDelPedido(creada.sesion, req))))
     r.headers.set('set-cookie', crearCookieSesion(creada.token, creada.sesion.expiraEn, ahora, esHttps(req)))
     r.headers.set(CABECERA_INACTIVIDAD, creada.sesion.inactividadExpiraEn.toISOString())
     return r

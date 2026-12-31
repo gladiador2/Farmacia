@@ -1,6 +1,8 @@
 // Utilidades de los handlers del POS (lib/*/rutas.ts).
 import { ErrorPos } from './errores.ts'
 import type { SesionPos } from '../auth/sesiones.ts'
+import { idsVisibles, sucursalVista } from '../sucursales/alcance.ts'
+import type { ActorPos, AlcanceSucursales } from '../sucursales/alcance.ts'
 
 export type ConId = { params: Promise<{ id: string }> }
 
@@ -25,10 +27,13 @@ export async function idDeRuta(ctx: ConId): Promise<number> {
     return enteroPositivo(id)
 }
 
-export function usuarioDe(s: SesionPos | null): number {
+/** Quién hace el pedido, con qué permisos y desde qué sucursal. */
+export function actorDe(s: SesionPos | null): ActorPos {
     if (!s) throw new ErrorPos('NO_AUTENTICADO', 'Inicie sesión')
-    return s.usuarioId
+    return s
 }
+
+export const usuarioDe = (s: SesionPos | null): number => actorDe(s).usuarioId
 
 export function parametro(req: Request, nombre: string): string | null {
     return new URL(req.url).searchParams.get(nombre)
@@ -58,3 +63,14 @@ export function enteroDeFiltro(req: Request, nombre: string): number | null {
 
 /** Interruptor de una consulta: «1» lo prende; «0», vacío o ausente, no. */
 export const marcaDeFiltro = (req: Request, nombre: string): boolean => opcionDeFiltro(req, nombre, ['0', '1']) === '1'
+
+/** De qué sucursales es una lista: la actual o, con `?sucursal=`, otra que ve («todas»: las que ve). */
+export function sucursalesDeFiltro(req: Request, a: AlcanceSucursales): number[] {
+    const visibles = idsVisibles(a)
+    const todas = parametro(req, 'sucursal')?.trim() === 'todas'
+    const pedida = todas ? null : enteroDeFiltro(req, 'sucursal')
+    if (todas && visibles.length > 0) return visibles
+    if (pedida === null) return [sucursalVista(a)]
+    if (!visibles.includes(pedida)) throw new ErrorPos('SIN_PERMISO', 'No podés ver esa sucursal')
+    return [pedida]
+}

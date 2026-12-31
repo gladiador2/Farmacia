@@ -1,6 +1,6 @@
 // Handlers de /api/ventas (SPEC 9). app/api/ventas/**/route.ts solo los reexporta.
 import { conPermiso } from '../auth/guardas.ts'
-import { cuerpo, enteroDeFiltro, idDeRuta, opcionDeFiltro, parametro, usuarioDe } from '../pos/http.ts'
+import { actorDe, cuerpo, enteroDeFiltro, idDeRuta, opcionDeFiltro, parametro, usuarioDe } from '../pos/http.ts'
 import type { ConId } from '../pos/http.ts'
 import { ok } from '../pos/respuesta.ts'
 import { ESTADOS_VENTA, kudeDeVenta, listarVentas, obtenerVenta, ticketDeVenta } from './consultas.ts'
@@ -14,7 +14,7 @@ export const crear = conPermiso('ventas.crear', async (req, _ctx, s) => {
     const datos = await cuerpo(req)
     const esperar = parametro(req, 'esperarSegundos')
     const n = esperar === null ? undefined : Number(esperar)
-    const r = await crearVenta(datos, { usuarioId: usuarioDe(s), permisos: s?.permisos ?? new Set() }, {
+    const r = await crearVenta(datos, actorDe(s), {
         esperarSegundos: n !== undefined && Number.isFinite(n) ? n : undefined,
     })
     return Response.json(ok(r), { status: r.yaExistia ? 200 : 201 })

@@ -30,9 +30,9 @@ export async function usuarioConSesion(roles: string | string[], ahora: Date = n
 export async function abrirCajaDePrueba(usuarioId: number): Promise<void> {
     const { abrirCaja } = await import('../../caja/arqueos.ts')
     const { listarCajas } = await import('../../caja/cajas.ts')
-    const { permisosDeUsuario } = await import('../../auth/usuarios.ts')
+    const { actorDeProceso } = await import('../../sucursales/sucursales.ts')
     const caja = (await listarCajas()).find((c) => c.activa)
-    if (caja?.arqueo === null) await abrirCaja(caja.id, { fondoInicial: 0 }, { usuarioId, permisos: await permisosDeUsuario(usuarioId) })
+    if (caja?.arqueo === null) await abrirCaja(caja.id, { fondoInicial: 0 }, await actorDeProceso(usuarioId))
 }
 
 export interface SucursalDePrueba {
@@ -50,7 +50,7 @@ export async function dosSucursales(usuarioId: number): Promise<{ centro: Sucurs
     const { consultar } = await import('../db.ts')
     const { agregarEstablecimientoPrueba, configurarSifenPrueba } = await import('../../sifen/pruebas/configurar.ts')
     const { abrirCaja } = await import('../../caja/arqueos.ts')
-    const { permisosDeUsuario } = await import('../../auth/usuarios.ts')
+    const { actorDeProceso } = await import('../../sucursales/sucursales.ts')
     await configurarSifenPrueba(usuarioId)
     await agregarEstablecimientoPrueba(usuarioId, { codigo: '002', denominacion: 'Sucursal Norte', direccion: 'Ruta Norte' })
     await consultar("UPDATE pos.sucursales SET nombre = 'Centro', establecimiento = '001', punto = '001', activa = true WHERE id = 1")
@@ -61,7 +61,7 @@ export async function dosSucursales(usuarioId: number): Promise<{ centro: Sucurs
         `SELECT s.id, s.nombre, s.establecimiento, k.id AS caja_id, EXISTS (SELECT 1 FROM pos.arqueos a WHERE a.caja_id = k.id AND a.cerrado_en IS NULL) AS abierta
          FROM pos.sucursales s JOIN pos.cajas k ON k.sucursal_id = s.id AND k.nombre = 'Caja 1' WHERE s.establecimiento IN ('001', '002') ORDER BY s.establecimiento`
     )
-    for (const f of filas.filter((x) => !x.abierta)) await abrirCaja(f.caja_id, { fondoInicial: 0 }, { usuarioId, permisos: await permisosDeUsuario(usuarioId) })
+    for (const f of filas.filter((x) => !x.abierta)) await abrirCaja(f.caja_id, { fondoInicial: 0 }, await actorDeProceso(usuarioId, f.id))
     const [centro, norte] = filas.map((f) => ({ id: f.id, nombre: f.nombre, establecimiento: f.establecimiento, cajaId: f.caja_id }))
     return { centro, norte }
 }

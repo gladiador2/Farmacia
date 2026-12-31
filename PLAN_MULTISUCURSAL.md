@@ -421,15 +421,15 @@ export function sucursalesDeFiltro(req: Request, a: AlcanceSucursales): number[]
 
 En lugar de `{ usuarioId, permisos }`: `actorDe(s)` en las rutas y `await actorDeProceso(id)` en las pruebas y los guiones.
 
-- [ ] Pruebas que fallan:
+- [x] Pruebas que fallan:
   - `I-SUC-07` con una sola, los cinco roles de fábrica reciben `{ actual: 1, ajena: false, todas: true }`.
   - `I-SUC-08` cajero de Norte con la cabecera de Norte: `actual === norte.id`; con la de Centro, una ruta de prueba que usa
     `sucursalDe` contesta 409 `REQUIERE_SUCURSAL` y `logout` contesta 200.
   - `I-SUC-09` sin volver a entrar: se borra su fila de `usuario_sucursales` y el pedido siguiente contesta 409.
   - `I-SUC-10` sin ninguna sucursal: `detalles` vacío y el tercer texto de la sección 9.
   - `I-SUC-11` `sucursalesDeFiltro`: sin parámetro → `[actual]`; `todas` → las visibles; una que no ve → 403; `x` → 400.
-- [ ] Implementar. `alcanceDeUsuario` es una sola consulta: todas las sucursales con `LEFT JOIN` a las del usuario.
-- [ ] Verificación estándar. Commit: «Llevar la sucursal en la sesión y en cada pedido».
+- [x] Implementar. `alcanceDeUsuario` es una sola consulta: todas las sucursales con `LEFT JOIN` a las del usuario.
+- [x] Verificación estándar. Commit: «Llevar la sucursal en la sesión y en cada pedido».
 
 #### M05 · Usuarios y roles sin escalada (mediano)
 

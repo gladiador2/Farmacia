@@ -13,12 +13,13 @@ import type { ResultadoVenta } from '../pos-types.ts'
 import { leerConfig } from '../sifen/config/configuracion.ts'
 import { ErrorApi } from '../sifen/domain/errores.ts'
 import { despuesDeConfirmar, emitirFacturaEnTransaccion, snapshotEmisor } from '../sifen/pos-puente.ts'
+import type { ActorPos } from '../sucursales/alcance.ts'
 import { documentoVenta, resumenVenta } from './consultas.ts'
 import { ventaADocumentoMinimo } from './documento-sifen.ts'
 import { validarPedido } from './esquemas.ts'
 import type { PedidoVenta, RecetaPedido } from './esquemas.ts'
 import { prepararVenta } from './preparar-venta.ts'
-import type { LineaPlan, PlanVenta, SesionVenta } from './preparar-venta.ts'
+import type { LineaPlan, PlanVenta } from './preparar-venta.ts'
 
 /** sha256 del JSON canónico del pedido sin la idempotencia (para reconocer un reintento del mismo cobro). */
 export function hashPedido(p: PedidoVenta): string {
@@ -145,7 +146,7 @@ async function escribirVenta(c: PoolClient, pedido: PedidoVenta, hash: string, p
 }
 
 /** POST /api/ventas. Devuelve el resultado y si la venta ya existía (reintento con la misma idempotencia). */
-export async function crearVenta(datos: unknown, sesion: SesionVenta, opciones: { esperarSegundos?: number; ahora?: Date } = {}): Promise<ResultadoVenta> {
+export async function crearVenta(datos: unknown, sesion: ActorPos, opciones: { esperarSegundos?: number; ahora?: Date } = {}): Promise<ResultadoVenta> {
     const pedido = validarPedido(datos)
     const hash = hashPedido(pedido)
     let escrita: Escrita

@@ -3,7 +3,6 @@ import { after, before, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { crearAutorizacion } from '../auth/autorizaciones.ts'
-import { permisosDeUsuario } from '../auth/usuarios.ts'
 import { cambiarEstadoLote } from '../inventario/lotes.ts'
 import { abrirStock } from '../inventario/movimientos.ts'
 import { escribirAjuste } from '../pos/ajustes.ts'
@@ -20,6 +19,7 @@ import { detenerRecuperacionEventos } from '../sifen/nucleo/eventos.ts'
 import { detenerConsultaLotes } from '../sifen/nucleo/lotes.ts'
 import { configurarSifenPrueba } from '../sifen/pruebas/configurar.ts'
 import { detalleDocumento, xmlFirmadoDe } from '../sifen/pos-puente.ts'
+import { actorDeProceso } from '../sucursales/sucursales.ts'
 import { obtenerVenta, ticketDeVenta } from './consultas.ts'
 import { crearVenta } from './crear-venta.ts'
 import type { PedidoVentaEntrada } from './esquemas.ts'
@@ -52,9 +52,7 @@ after(async () => {
     await detenerCola(5000)
 })
 
-async function sesion(u: UsuarioDePrueba) {
-    return { usuarioId: u.id, permisos: await permisosDeUsuario(u.id) }
-}
+const sesion = (u: UsuarioDePrueba) => actorDeProceso(u.id)
 
 function presentacion(a: ArticuloCatalogo, factor: number): number {
     const p = a.presentaciones.find((x) => x.factor === factor)

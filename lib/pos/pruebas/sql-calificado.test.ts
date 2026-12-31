@@ -1,6 +1,6 @@
 // SPEC 0.6 y R5 (T53): todo SQL del POS califica el esquema. Prueba estática: en los literales SQL de
-// lib/{pos,auth,catalogo,inventario,farmacia,comprobantes,ventas,caja}, la palabra que sigue a FROM, JOIN, INTO, UPDATE o
-// TABLE empieza con `pos.` o `sifen.`, o es una subconsulta, un CTE del mismo literal o una función de tabla conocida.
+// lib/{pos,auth,catalogo,inventario,farmacia,comprobantes,ventas,caja,sucursales}, la palabra que sigue a FROM, JOIN, INTO,
+// UPDATE o TABLE empieza con `pos.` o `sifen.`, o es una subconsulta, un CTE del mismo literal o una función de tabla conocida.
 // Así nadie lee `sifen.lotes` o `sifen.usuarios` sin querer por el search_path. lib/sifen sigue su propio estilo.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url'
 
 const ESTE_ARCHIVO = fileURLToPath(import.meta.url)
 const RAIZ = resolve(dirname(ESTE_ARCHIVO), '../../..')
-const CARPETAS = ['pos', 'auth', 'catalogo', 'inventario', 'farmacia', 'comprobantes', 'ventas', 'caja']
+const CARPETAS = ['pos', 'auth', 'catalogo', 'inventario', 'farmacia', 'comprobantes', 'ventas', 'caja', 'sucursales']
 
 /** Marca que deja una interpolación `${…}` dentro de un template literal (un nombre de tabla dinámico no se puede revisar). */
 const EXPRESION = '__EXPRESION__'
