@@ -82,8 +82,8 @@ Código que lo declara explícitamente: "No hay persistencia ni base de datos", 
   11 lotes). Lo que se registra ahí no se borra: para la operación real hay que recrear la base.
 - `0009_reintentos.sql` y `0010_recetas_usadas.sql` (2026-12-29) hay que aplicarlas con `corepack pnpm pos:migrar` en
   cada base antes de usar el código nuevo. En la de Neon (la demo) ya están, desde el 2026-12-30.
-- `0011_cajas.sql` (2026-12-30), igual: sin ella la pantalla principal no abre. En la de Neon todavía falta, y hay que
-  aplicarla antes de publicar el arqueo de caja.
+- `0011_cajas.sql` (2026-12-30), igual: sin ella la pantalla principal no abre. En la de Neon ya está, desde el
+  2026-12-31.
 - En la base de la demo (Neon) están además los 45 medicamentos de `corepack pnpm pos:catalogo-paraguay`, sin stock, desde
   el 2026-12-30. En la `farmacia` local hay que correr el comando.
 - **Regla:** solo tocar la base principal `farmacia` y, para pruebas, bases temporales `*_test`. Los corredores de
