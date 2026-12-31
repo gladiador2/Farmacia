@@ -469,11 +469,11 @@ Depende de: M04.
 `lotes`, `ingresos`, `movimientos_stock`, `libro_controlados`, `ventas`, `devoluciones`, `cajas`, `arqueos`, `movimientos_caja`,
 `autorizaciones`, `bitacora` o `v_stock_articulos` contiene `sucursal_id`, o lleva en la línea de arriba `// sucursal: <por qué no>`.
 
-- [ ] Pruebas:
+- [x] Pruebas:
   - `I-SUC-16` el analizador marca `FROM pos.ventas WHERE id = $1` y acepta la misma con `// sucursal: …` arriba o con `sucursal_id`.
   - `I-SUC-17` lo que falta, por archivo, es **exactamente** `PENDIENTES: Record<string, number>`: ni más ni menos. Arranca con la
     cuenta de hoy; cada tarea de las etapas 3 a 6 baja sus archivos y M16 exige `{}`.
-- [ ] Verificación estándar. Commit: «Vigilar las consultas sin sucursal».
+- [x] Verificación estándar. Commit: «Vigilar las consultas sin sucursal».
 
 ### Etapa 3 — Stock
 
