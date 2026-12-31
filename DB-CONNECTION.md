@@ -50,6 +50,7 @@ corepack pnpm pos:semilla-demo             # opcional: 6 artículos y 11 lotes d
 | `0009_reintentos.sql` | `idempotencia` y `hash_pedido` en `ingresos` y `devoluciones`: repetir el mismo pedido no lo registra dos veces |
 | `0010_recetas_usadas.sql` | Función `pos.digitos()` (los números de un texto, sin ceros adelante) e índices para buscar en qué ventas se usó una receta; no cambia datos |
 | `0011_cajas.sql` | `cajas` (con «Caja 1»), `arqueos`, `arqueo_medios`, `movimientos_caja`; de qué caja sale la plata que se devuelve, y cómo (`ventas.anulacion_caja_id` y `anulacion_reintegro`, `devoluciones.caja_id` y `reintegro`); permisos `caja.operar` y `caja.ver`. No cambia las ventas anteriores: quedan sin caja |
+| `0012_sucursales.sql` | `sucursales` (con «Casa central»), `usuario_sucursales` y `sucursal_id` en lo que es de un local: lotes, ingresos, kardex, libro, ventas, devoluciones, cajas, movimientos de caja, autorizaciones y bitácora; vista `v_stock_sucursales`, `pos.verificar_libro(<sucursal>, <artículo>)`; permisos `sucursales.ver_todas` y `sucursales.administrar`. Lo que ya existía queda en la 1, y todavía no deja crear la segunda |
 
 Los usuarios viven en `sifen.usuarios` (lo comparten el POS y el motor); sus roles y permisos, en el esquema `pos`.
 

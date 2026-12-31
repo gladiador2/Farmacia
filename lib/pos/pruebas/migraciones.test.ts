@@ -210,3 +210,59 @@ test('I-MIG-05: la caja arranca con «Caja 1», y la opera quien ya vendía, anu
         await c.end()
     }
 })
+
+/** Un controlado con un lote que entró y salió, cargado como lo hace el programa publicado: sin decir la sucursal. */
+async function controladoConLibro(c: pg.Client): Promise<{ articuloId: number; loteId: number; sucursalId: number }> {
+    const { crearUsuarioConRol, datosArticulo } = await import('./fixtures.ts')
+    const { crearArticulo } = await import('../../catalogo/articulos.ts')
+    const usuario = await crearUsuarioConRol('regente')
+    const articulo = await crearArticulo(datosArticulo({ condicionVenta: 'controlado_psicotropico', controlaLote: true }), usuario.id)
+    const { rows: [lote] } = await c.query(
+        "INSERT INTO pos.lotes (articulo_id, numero, vencimiento) VALUES ($1, 'SUC01', current_date + 400) RETURNING id, sucursal_id",
+        [articulo.id]
+    )
+    await c.query("SELECT pos.registrar_movimiento('apertura', $1, 10, $2)", [lote.id, usuario.id])
+    await c.query("SELECT pos.registrar_movimiento('ajuste_negativo', $1, -3, $2, '{\"motivo\":\"Rotura\"}')", [lote.id, usuario.id])
+    return { articuloId: articulo.id, loteId: lote.id, sucursalId: lote.sucursal_id }
+}
+
+test('I-SUC-01: lo que se inserta sin decir la sucursal queda en la primera', async () => {
+    const c = new pg.Client({ connectionString: process.env.DATABASE_URL })
+    await c.connect()
+    try {
+        const { rows: sucursales } = await c.query('SELECT id, nombre, activa, establecimiento FROM pos.sucursales')
+        assert.deepEqual(sucursales, [{ id: 1, nombre: 'Casa central', activa: true, establecimiento: null }])
+        const { articuloId, loteId, sucursalId } = await controladoConLibro(c)
+        assert.equal(sucursalId, 1)
+        const { rows: movimientos } = await c.query('SELECT DISTINCT sucursal_id FROM pos.movimientos_stock WHERE lote_id = $1', [loteId])
+        assert.deepEqual(movimientos, [{ sucursal_id: 1 }])
+        const { rows: folios } = await c.query('SELECT folio, sucursal_id, saldo_articulo FROM pos.libro_controlados WHERE articulo_id = $1 ORDER BY folio', [articuloId])
+        assert.deepEqual(folios, [{ folio: 1, sucursal_id: 1, saldo_articulo: 10 }, { folio: 2, sucursal_id: 1, saldo_articulo: 7 }])
+    } finally {
+        await c.end()
+    }
+})
+
+test('I-SUC-02: todavía no se puede crear la segunda sucursal', async () => {
+    const c = new pg.Client({ connectionString: process.env.DATABASE_URL })
+    await c.connect()
+    try {
+        await assert.rejects(c.query("INSERT INTO pos.sucursales (nombre) VALUES ('Norte')"), { code: '23505', constraint: 'sucursales_una_sola' })
+    } finally {
+        await c.end()
+    }
+})
+
+test('I-SUC-03: con una sola sucursal, su libro y el de la empresa son el mismo', async () => {
+    const c = new pg.Client({ connectionString: process.env.DATABASE_URL })
+    await c.connect()
+    try {
+        const { articuloId } = await controladoConLibro(c)
+        assert.deepEqual((await c.query('SELECT * FROM pos.verificar_libro($1)', [articuloId])).rows, [])
+        assert.deepEqual((await c.query('SELECT * FROM pos.verificar_libro(1, $1)', [articuloId])).rows, [])
+        const { rows: [stock] } = await c.query('SELECT sucursal_id, saldo_total, saldo_vendible FROM pos.v_stock_sucursales WHERE articulo_id = $1', [articuloId])
+        assert.deepEqual(stock, { sucursal_id: 1, saldo_total: 7, saldo_vendible: 7 })
+    } finally {
+        await c.end()
+    }
+})

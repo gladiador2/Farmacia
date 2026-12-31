@@ -53,7 +53,7 @@ todas), y el servidor rechaza (403) cualquier acción sin permiso aunque alguien
 | **Auxiliar** | Depósito | Ingresar mercadería, ver catálogo, stock y ventas |
 | **Auditor** | Control interno | Solo lectura: ventas, arqueos de caja, libro de controlados y bitácora |
 
-Los 25 permisos tienen su descripción en «Usuarios». Los que más se usan:
+Los 27 permisos tienen su descripción en «Usuarios». Los que más se usan:
 
 | Permiso | Qué habilita |
 |---|---|
@@ -67,6 +67,7 @@ Los 25 permisos tienen su descripción en «Usuarios». Los que más se usan:
 | `stock.recibir`, `stock.ajustar`, `lotes.cambiar_estado` | Ingresos, bajas y ajustes, cuarentena |
 | `farmacia.controlados.ajustar` | Bajas y ajustes de controlados (además de `stock.ajustar`) |
 | `usuarios.administrar`, `auditoria.ver` | Usuarios y roles; bitácora |
+| `sucursales.ver_todas`, `sucursales.administrar` | Ver los datos de todas las sucursales; crearlas y elegir dónde trabaja cada uno. Con una sola sucursal no cambian nada |
 
 Reglas: no se puede desactivar ni quitarle el rol al último administrador activo, y nadie puede quitarse a sí mismo
 el permiso de administrar usuarios. Un cambio de permisos vale desde la siguiente acción del usuario.

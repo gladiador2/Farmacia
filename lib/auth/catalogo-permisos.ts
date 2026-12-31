@@ -21,6 +21,8 @@ export const PERMISOS = {
     'facturacion_electronica.anular': 'Cancelar, inutilizar, corregir y reenviar documentos',
     'facturacion_electronica.configurar': 'Emisor, establecimientos, timbrados, numeración, certificado, CSC y ambiente',
     'facturacion_electronica.sistema': 'Ver salud, registros y llamadas a SIFEN',
+    'sucursales.ver_todas': 'Ver los datos de todas las sucursales, no solo de las asignadas',
+    'sucursales.administrar': 'Crear y editar sucursales y elegir en cuáles trabaja cada usuario',
     'usuarios.administrar': 'Usuarios, roles y permisos',
     'auditoria.ver': 'Ver la bitácora',
     'ajustes.editar': 'Ajustes del POS: alertas, recetas, sesión y facturación en la venta',
