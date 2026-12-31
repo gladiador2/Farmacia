@@ -22,10 +22,10 @@ extensión `.ts`) y sus reglas de tipos, más estrictas que las del resto de far
 
 | Tipo | Archivos |
 |---|---|
-| Copias idénticas (salvo `.js` → `.ts` en los imports) | `completado/*` (menos `documento.ts`), `correo/*`, `domain/*` (menos `catalogos.ts` y `esquemas.ts`), `nucleo/{conciliacion,contexto,emision,posproceso}.ts`, `repositorios/*` (menos `resumen.ts`), `seguridad/cifrado.ts`, `servicios/*` (menos `documentos.ts` y `sistema.ts`), `sifen/{libConfig,respuestas,semaforo}.ts`, `utils/{describirError,xml}.ts` |
-| Copias con `from 'express'` → `from '../http/express.ts'` | `rutas/{catalogos,configuracion,numeracion,plantillas,respuesta,sifen,sistema}.ts` |
+| Copias idénticas (salvo `.js` → `.ts` en los imports) | `completado/*` (menos `documento.ts`), `correo/*`, `domain/*` (menos `catalogos.ts` y `esquemas.ts`), `nucleo/{conciliacion,contexto,emision,posproceso}.ts`, `repositorios/*` (menos `documentos.ts`, `eventos.ts` y `resumen.ts`), `seguridad/cifrado.ts`, `servicios/*` (menos `documentos.ts`, `numeracion.ts` y `sistema.ts`), `sifen/{libConfig,respuestas,semaforo}.ts`, `utils/{describirError,xml}.ts` |
+| Copias con `from 'express'` → `from '../http/express.ts'` | `rutas/{catalogos,plantillas,respuesta,sifen,sistema}.ts` |
 | Adaptadas | ver la tabla siguiente |
-| Nuevas | `arranque.ts`, `http/express.ts`, `repositorios/resumen.ts` y `rutas/resumen.ts` (los comprobantes de un período, para «Facturación»), `seguridad/ip.ts`, `utils/global.ts`, `utils/interop.ts`, `pruebas/flujo-completo.test.ts`, `pruebas/configurar.ts`, `tsconfig.json` |
+| Nuevas | `arranque.ts`, `http/express.ts`, `repositorios/resumen.ts` y `rutas/resumen.ts` (los comprobantes de un período, para «Facturación»), `seguridad/establecimientos.ts`, `seguridad/ip.ts`, `utils/global.ts`, `utils/interop.ts`, `pruebas/flujo-completo.test.ts`, `pruebas/configurar.ts`, `tsconfig.json` |
 | No copiadas | usuarios, sesiones, tokens de integración, auditoría por API, el asistente de consultas (SQLCoder/Ollama), la CLI y el servidor Express (`app.ts`, `servidor.ts`) |
 
 | Archivo adaptado | Cambio |
@@ -40,7 +40,8 @@ extensión `.ts`) y sus reglas de tipos, más estrictas que las del resto de far
 | `db/migraciones.ts` | Usa `scripts/sifen-migrar.mjs` con `import(/* webpackIgnore: true */ ...)` |
 | `sifen/parches.ts` | `import(/* webpackIgnore: true */ ...)` del script de verificación |
 | `seguridad/autenticar.ts`, `seguridad/requerirCapacidad.ts` | Actor = usuario de la sesión del POS (`req.sesion`); cada capacidad exige un permiso del POS (SPEC 7.1); `verificarPeticion` sigue contra CSRF y DNS rebinding |
-| `rutas/index.ts` | Monta las rutas bajo `/api/sifen`, atiende el `Request` de Next.js y recibe la sesión del POS |
+| `rutas/index.ts` | Monta las rutas bajo `/api/sifen`, atiende el `Request` de Next.js, recibe la sesión del POS y pone primero la puerta de los establecimientos |
+| `repositorios/{documentos,eventos}.ts`, `servicios/{documentos,numeracion}.ts`, `rutas/{documentos,numeracion,configuracion}.ts` | Los listados, los números y la configuración muestran solo los establecimientos que dejó anotados la puerta (ver «Varias sucursales») |
 | `servicios/documentos.ts` | La nota de crédito sale con el establecimiento y el punto de su factura (`valoresEmisionDe`), no con los de «Emisión por defecto»: con varias sucursales son de otra |
 | `rutas/salud.ts`, `servicios/sistema.ts` | Comentarios y datos del servidor (no hay host/puerto propios ni `AUTH_MODE`) |
 | `utils/logger.ts` | Sin el registro de peticiones de Express; el logger no falla si falta la carpeta |
@@ -54,6 +55,8 @@ extensión `.ts`) y sus reglas de tipos, más estrictas que las del resto de far
   `req.params/query/body`, `res.status/json/send/type/setHeader/locals`) y `despachar()`, que convierte el `Request`
   de Next.js en ese formato: lee el JSON (límite 2 MB, errores como body-parser) y la consulta (claves repetidas →
   arreglo).
+  `req.ruta` dice qué ruta va a atender el pedido (`GET /documentos/:id`) antes de llegar a ella: la puerta de los
+  establecimientos se fía de eso y no vuelve a leer la dirección por su cuenta.
 - **`app/api/sifen/[...ruta]/route.ts`**: entrega todo `/api/sifen/*` a `rutas/index.ts`.
 - **`seguridad/ip.ts`**: de qué dirección viene cada pedido. `anotarConexiones()` (la llama `instrumentation.ts`) agrega a
   `X-Forwarded-For` la de quien se conectó, porque Next.js no se la da a las rutas, e `ipDePeticion()` elige la que vale.
@@ -118,6 +121,20 @@ La sesión y los permisos son los del POS: `app/api/sifen/[...ruta]/route.ts` le
 ahí saca el actor `seguridad/autenticar.ts`, y `seguridad/requerirCapacidad.ts` traduce cada capacidad de BackendApp
 (`documentos:emitir`, `configuracion:editar`, ...) a un permiso del POS. Además, `verificarPeticion` acepta solo pedidos
 locales o de los hosts de `SIFEN_HOSTS_PERMITIDOS` (ver docs/SIFEN.md §9).
+
+## Varias sucursales
+
+El motor no sabe de sucursales: sabe de establecimientos. El POS le dice en la sesión cuáles alcanza quien pide
+(`AlcanceSifen`, lo arma `alcanceSifen` en `lib/sucursales/alcance.ts`; `null` con una sola sucursal, que no limita nada).
+
+- **Una sola puerta** (`seguridad/establecimientos.ts`), antes que todas las rutas. `CLASE_DE_RUTA` dice de qué clase es cada
+  una. **Al traer o agregar una ruta hay que anotarla ahí**: si falta, falla `I-SUC-42` y, mientras tanto, se le niega a quien no
+  ve todas las sucursales.
+- Las rutas que listan (clase `lista`) filtran con `establecimientosDe(res)` o `muestra(res)`. Si el pedido no pasó por la puerta,
+  lanzan un error en lugar de mostrar todo.
+- Las que reciben el id de un documento no tienen que hacer nada: la puerta ya comprobó que se ve y, si cambia algo, que es del
+  establecimiento donde está trabajando quien pide.
+- Pruebas: `rutas/establecimientos.sucursales.test.ts` (corre con `pnpm test`, con dos sucursales).
 
 ## Problemas de xmlgen que se corrigen de este lado (`nucleo/generacion.ts`)
 

@@ -6,6 +6,7 @@ import { leerConfig } from '../config/configuracion.ts';
 import { pool } from '../db/pool.ts';
 import { esquemaDia } from '../domain/esquemas.ts';
 import { resumirDocumentos } from '../repositorios/resumen.ts';
+import { establecimientosDe } from '../seguridad/establecimientos.ts';
 import { requerirCapacidad } from '../seguridad/requerirCapacidad.ts';
 import { responderOk, validarConsulta } from './respuesta.ts';
 
@@ -17,5 +18,5 @@ export const rutasResumen = Router();
 
 rutasResumen.get('/documentos/resumen', ver, validarConsulta(esquemaResumen), async (_req, res) => {
   const q = res.locals['consulta'] as z.infer<typeof esquemaResumen>;
-  responderOk(res, await resumirDocumentos(pool, { ambiente: await leerConfig('sifen.ambiente'), ...q }));
+  responderOk(res, await resumirDocumentos(pool, { ambiente: await leerConfig('sifen.ambiente'), establecimientos: establecimientosDe(res), ...q }));
 });

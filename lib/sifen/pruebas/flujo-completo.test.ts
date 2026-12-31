@@ -34,7 +34,7 @@ function sesionSintetica(quien: Quien): SesionSifen | null {
   if (quien === 'nadie') return null;
   const usuarioId = Number(process.env[quien === 'admin' ? 'SIFEN_PRUEBA_ADMIN_ID' : 'SIFEN_PRUEBA_CAJERO_ID']);
   const permisos = quien === 'admin' ? TODOS_LOS_PERMISOS : new Set(['facturacion_electronica.ver']);
-  return { usuarioId, permisos, debeCambiarClave: false };
+  return { usuarioId, permisos, debeCambiarClave: false, alcance: null };
 }
 
 async function entrarPorHttp(servidor: string, quien: 'admin' | 'cajero'): Promise<string> {

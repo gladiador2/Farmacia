@@ -46,7 +46,7 @@ async function pedir(atender: Manejador | 'sifen', ruta: string, cuerpo?: unknow
     let r: Response
     if (atender === 'sifen') {
         const s = await leerSesion(token)
-        r = await atenderPedidoSifen(req, { usuarioId: s.usuarioId, permisos: s.permisos, debeCambiarClave: false })
+        r = await atenderPedidoSifen(req, { usuarioId: s.usuarioId, permisos: s.permisos, debeCambiarClave: false, alcance: null })
     } else {
         r = await atender(req, { params: Promise.resolve({ id: /\/(\d+)(?:\/|$)/.exec(ruta.split('?')[0])?.[1] ?? '0' }) })
     }

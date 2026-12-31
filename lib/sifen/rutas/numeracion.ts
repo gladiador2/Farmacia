@@ -1,4 +1,5 @@
 // Numeración, huecos, inutilizaciones y eventos (§10.5).
+// ADAPTADO para farmacia: las listas muestran solo los establecimientos que dice la puerta (seguridad/establecimientos.ts).
 import { Router } from '../http/express.ts';
 import { z } from 'zod';
 import { leerConfig } from '../config/configuracion.ts';
@@ -6,6 +7,7 @@ import type { Ambiente } from '../domain/contratos.ts';
 import { esquemaDia } from '../domain/esquemas.ts';
 import { inutilizarNumeros } from '../nucleo/eventos.ts';
 import { actorDe } from '../seguridad/autenticar.ts';
+import { establecimientosDe, muestra } from '../seguridad/establecimientos.ts';
 import { requerirCapacidad } from '../seguridad/requerirCapacidad.ts';
 import { calcularHuecos, listarEventosApi, listarNumeraciones } from '../servicios/numeracion.ts';
 import { resultadoEvento } from '../servicios/documentos.ts';
@@ -41,11 +43,15 @@ async function ambienteDe(consulta: z.infer<typeof esquemaAmbiente>): Promise<Am
 }
 
 rutasNumeracion.get('/numeracion', ver, validarConsulta(esquemaAmbiente), async (_req, res) => {
-  responderOk(res, await listarNumeraciones(await ambienteDe(res.locals['consulta'] as z.infer<typeof esquemaAmbiente>)));
+  const numeraciones = await listarNumeraciones(await ambienteDe(res.locals['consulta'] as z.infer<typeof esquemaAmbiente>));
+  const sirve = muestra(res);
+  responderOk(res, numeraciones.filter((n) => sirve(n.establecimiento)));
 });
 
 rutasNumeracion.get('/numeracion/huecos', ver, validarConsulta(esquemaAmbiente), async (_req, res) => {
-  responderOk(res, await calcularHuecos(await ambienteDe(res.locals['consulta'] as z.infer<typeof esquemaAmbiente>)));
+  const huecos = await calcularHuecos(await ambienteDe(res.locals['consulta'] as z.infer<typeof esquemaAmbiente>));
+  const sirve = muestra(res);
+  responderOk(res, huecos.filter((h) => sirve(h.numeracion.establecimiento)));
 });
 
 rutasNumeracion.post('/inutilizaciones', requerirCapacidad('numeracion:inutilizar'), validarCuerpo(esquemaInutilizacion), async (req, res) => {
@@ -54,5 +60,5 @@ rutasNumeracion.post('/inutilizaciones', requerirCapacidad('numeracion:inutiliza
 });
 
 rutasNumeracion.get('/eventos', ver, validarConsulta(esquemaEventos), async (_req, res) => {
-  responderOk(res, await listarEventosApi(res.locals['consulta'] as z.infer<typeof esquemaEventos>));
+  responderOk(res, await listarEventosApi({ ...(res.locals['consulta'] as z.infer<typeof esquemaEventos>), establecimientos: establecimientosDe(res) }));
 });

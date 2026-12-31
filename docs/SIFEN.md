@@ -246,6 +246,10 @@ salió. Si SIFEN registra la cancelación más tarde, la venta queda «Anulació
 | `POST /sifen/consulta-ruc`, `/consulta-cdc`, `/consulta-lote`, `GET /sifen/semaforo` | Consultas a SIFEN |
 | `GET/POST/PUT/DELETE /plantillas` | Plantillas de documentos |
 
+Con varias sucursales, los listados (`/documentos`, `/documentos/resumen`, `/numeracion`, `/numeracion/huecos`, `/eventos` y
+`/configuracion`) muestran el establecimiento de la sucursal donde está quien pide. Se elige otro con `?establecimiento=002`, y
+`?establecimiento=todos` trae todos los que puede ver (sección 9).
+
 Todas cuelgan de `/api/sifen` y exigen sesión y permiso (sección 9), salvo `GET /salud`. Los cuerpos se validan con los esquemas de `lib/sifen/domain/esquemas.ts` y los tipos
 de las respuestas están en `lib/sifen/domain/contratos.ts`.
 
@@ -302,6 +306,17 @@ de las respuestas están en `lib/sifen/domain/contratos.ts`.
   Cobrar, anular y devolver una venta no pasan por estas rutas: usan los permisos de venta (`ventas.crear`,
   `ventas.anular`, `devoluciones.crear`) y el puente. Los roles y permisos se administran en «Usuarios»
   (detalle en [docs/FARMACIA.md](./FARMACIA.md)).
+- **Varias sucursales.** Además del permiso, cada uno alcanza solo los comprobantes de las sucursales donde trabaja (con «Ver
+  todas las sucursales», los de todas). La cuenta es por establecimiento, que es lo que va escrito en cada documento:
+
+  | Qué | Quien no ve todas | Quien ve todas |
+  |---|---|---|
+  | Listados, KuDE, XML y detalle | Solo los de sus sucursales; los demás se contestan como si no existieran (404) | Todos |
+  | Cancelar, corregir, reenviar, inutilizar… | Solo los de la sucursal donde está trabajando (403 en las otras) | Igual: tiene que estar en esa sucursal |
+  | Emitir por la API, la configuración, los registros del sistema | No (403) | Sí, con su permiso |
+
+  Un documento de un establecimiento que no es de ninguna sucursal lo ve solo quien ve todas. Con una sola sucursal no cambia
+  nada. Lo resuelve `lib/sifen/seguridad/establecimientos.ts`, antes que cualquier ruta.
 - **Quién hizo qué.** El motor guarda el usuario de la sesión en el historial y la auditoría de cada documento; el POS
   anota en `pos.bitacora` las ventas, anulaciones, devoluciones, accesos y cambios de configuración.
 - **Pedidos de otros sitios.** Además de la sesión, la API (y todas las rutas del POS) acepta solo pedidos cuyo `Host`

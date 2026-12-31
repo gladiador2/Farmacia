@@ -102,7 +102,7 @@ test('I-FAC-01: el resumen cuenta todos los comprobantes del período, no los ú
         await copiar(1, '2026-02-11 00:00:00', 'aprobado', 40)
         await copiar(1, '2026-02-09 23:59:59', 'aprobado', 30)
 
-        const pedido = { ambiente: 'test', desde: '2026-02-10', hasta: '2026-02-10', por: 'dia' } as const
+        const pedido = { ambiente: 'test', establecimientos: null, desde: '2026-02-10', hasta: '2026-02-10', por: 'dia' } as const
         assert.deepEqual(await resumirDocumentos(c, pedido), [
             renglon('2026-02-10', 1, 'aprobado', 131, 130_500.5),
             renglon('2026-02-10', 1, 'cancelado', 4, 28_000),
@@ -124,7 +124,7 @@ test('I-FAC-02: la ruta pide las dos fechas y no toma «resumen» por el número
     const s = await leerSesion((await usuarioConSesion('cajero')).token)
     const pedir = async (q: string): Promise<{ status: number; cuerpo: { ok: boolean; data?: unknown; error?: { codigo: string } } }> => {
         const r = await atenderPedidoSifen(new Request(`http://localhost:3000/api/sifen/documentos/resumen${q}`, { headers: { host: 'localhost:3000' } }),
-            { usuarioId: s.usuarioId, permisos: s.permisos, debeCambiarClave: false })
+            { usuarioId: s.usuarioId, permisos: s.permisos, debeCambiarClave: false, alcance: null })
         return { status: r.status, cuerpo: await r.json() }
     }
     for (const por of ['', '&por=dia', '&por=mes']) assert.deepEqual(await pedir(`?desde=2026-02-10&hasta=2026-02-11${por}`), { status: 200, cuerpo: { ok: true, data: [] } })

@@ -1,10 +1,15 @@
 import { randomBytes } from 'node:crypto'
+import { PERMISOS } from '../../auth/catalogo-permisos.ts'
+import type { Permiso } from '../../auth/catalogo-permisos.ts'
 import { crearUsuario } from '../../auth/usuarios.ts'
 import type { Excepcion } from '../../auth/usuarios.ts'
 import type { ActorPos } from '../../sucursales/alcance.ts'
 
 /** La sucursal de la base que tiene una sola. */
 export const CASA_CENTRAL = 1
+
+/** Con esto, un usuario que no es administrador puede hacer de todo, pero solo donde trabaja: le faltan los permisos de sucursales. */
+export const TODO_MENOS_SUCURSALES: Excepcion[] = (Object.keys(PERMISOS) as Permiso[]).filter((p) => !p.startsWith('sucursales.')).map((permiso) => ({ permiso, concedido: true }))
 
 export interface UsuarioDePrueba {
     id: number

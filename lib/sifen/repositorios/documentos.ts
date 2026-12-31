@@ -1,4 +1,5 @@
 // Repositorio de documentos (§5.5, §6). El estado solo cambia con cambiarEstado.
+// ADAPTADO para farmacia: la lista y la búsqueda por referencia filtran por establecimiento (el de cada sucursal).
 import type { PoolClient } from 'pg';
 import type { Actor } from '../domain/actor.ts';
 import type { EstadoDocumento } from '../domain/contratos.ts';
@@ -291,6 +292,8 @@ export async function buscarActivoPorReferencia(
 
 export interface FiltroListado {
   ambiente: 'test' | 'prod';
+  /** Solo los de estos establecimientos; null = todos. */
+  establecimientos: readonly string[] | null;
   desde?: string | undefined;
   hasta?: string | undefined;
   estados?: readonly EstadoDocumento[] | undefined;
@@ -324,6 +327,7 @@ export async function listarDocumentosFiltrados(c: Ejecutor, f: FiltroListado): 
     return `$${valores.length}`;
   };
   const condiciones = [`ambiente = ${parametro(f.ambiente)}`];
+  if (f.establecimientos !== null) condiciones.push(`establecimiento = ANY(${parametro([...f.establecimientos])}::text[])`);
   if (f.desde !== undefined) condiciones.push(`fecha_emision::date >= ${parametro(f.desde)}::date`);
   if (f.hasta !== undefined) condiciones.push(`fecha_emision::date <= ${parametro(f.hasta)}::date`);
   if (f.estados !== undefined && f.estados.length > 0) condiciones.push(`estado = ANY(${parametro([...f.estados])}::text[])`);
@@ -351,13 +355,14 @@ export async function buscarPorReferenciaReciente(
   ambiente: 'test' | 'prod',
   tipoDocumento: number,
   referencia: string,
+  establecimientos: readonly string[] | null,
 ): Promise<FilaDocumento | null> {
   const filas = await consultar<Record<string, unknown>>(
     `SELECT * FROM documentos
-     WHERE ambiente = $1 AND tipo_documento = $2 AND referencia = $3
+     WHERE ambiente = $1 AND tipo_documento = $2 AND referencia = $3 AND ($4::text[] IS NULL OR establecimiento = ANY($4))
      ORDER BY (estado NOT IN ('cancelado', 'inutilizado')) DESC, creado_en DESC, id DESC
      LIMIT 1`,
-    [ambiente, tipoDocumento, referencia],
+    [ambiente, tipoDocumento, referencia, establecimientos],
     c,
   );
   const fila = filas[0];

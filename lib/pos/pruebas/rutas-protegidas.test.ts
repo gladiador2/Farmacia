@@ -142,6 +142,9 @@ test('I-ACC-03: /api/sifen/* pasa por el motor con la sesión del POS', () => {
     const codigo = sinComentarios(readFileSync(join(APP_API, MOTOR_SIFEN), 'utf8'))
     assert.match(codigo, /atenderPedidoSifen\(peticion, await sesionDe\(peticion\)\)/)
     assert.match(codigo, /leerSesion\(/)
+    // Con varias sucursales, limitada a lo que alcanza quien pide, desde la que muestra su pantalla.
+    assert.match(codigo, /conSucursalDelPedido\(/)
+    assert.match(codigo, /alcance: alcanceSifen\(/)
     const exportaciones = [...codigo.matchAll(/^export\s+(.*)$/gm)].map((m) => m[1].trim())
     assert.ok(exportaciones.length > 0)
     for (const e of exportaciones) assert.match(e, /^const (GET|POST|PUT|PATCH|DELETE) = atender$/, `exportación inesperada: ${e}`)
@@ -151,7 +154,7 @@ test('I-ACC-03: cada ruta del motor SIFEN exige una capacidad, salvo GET /salud'
     const carpeta = join(RAIZ, 'lib', 'sifen', 'rutas')
     const fallas: string[] = []
     let revisadas = 0
-    for (const nombre of readdirSync(carpeta).filter((n) => n.endsWith('.ts'))) {
+    for (const nombre of readdirSync(carpeta).filter((n) => n.endsWith('.ts') && !n.endsWith('.test.ts'))) {
         const codigo = sinComentarios(readFileSync(join(carpeta, nombre), 'utf8'))
         const guardas = new Set([...codigo.matchAll(/^const (\w+) = requerirCapacidad\(/gm)].map((m) => m[1]))
         const llamadas = [...codigo.matchAll(/\b\w+\.(get|post|put|delete|patch)\(/g)]

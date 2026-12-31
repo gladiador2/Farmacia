@@ -2,7 +2,7 @@
 import type { EstadoDocumento } from '../sifen/domain/contratos.ts'
 import type { FiltrosResumen, RenglonResumen } from '../sifen/repositorios/resumen.ts'
 
-export type Rango = Omit<FiltrosResumen, 'ambiente'>
+export type Rango = Pick<FiltrosResumen, 'desde' | 'hasta' | 'por'>
 
 export const PERIODOS = [
     { valor: 'hoy', texto: 'Hoy' },

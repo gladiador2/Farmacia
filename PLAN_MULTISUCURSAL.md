@@ -688,15 +688,15 @@ export const limitarEstablecimientos: RequestHandler              // primero de 
 - Textos del 403: en `documento` y `numeracion`, «Es de otra sucursal: cambiá a esa para seguir»; en `empresa` y en lo que no está en la
   tabla, «Es de toda la empresa: lo hace quien ve todas las sucursales».
 
-- [ ] Pruebas que fallan:
+- [x] Pruebas que fallan:
   - `I-SUC-42` cada una de las 61 rutas registradas en `lib/sifen/rutas/*.ts` está en `CLASE_DE_RUTA` una sola vez, y no sobra ninguna.
   - `I-SUC-43` regente de Norte: detalle, KuDE, XML y referencia de una factura de Centro → 404; la lista, el resumen, la numeración,
     los eventos y la configuración no nombran el `001`.
   - `I-SUC-44` con `ver_todas`: `?establecimiento=todos` trae los dos; cancelar una de Centro → 403.
   - `I-SUC-45` una ruta de prueba sin clasificar → 403 para quien no ve todas y 200 para quien sí.
-- [ ] Implementar. `sesionDe` usa `conSucursalDelPedido` y conserva la forma
+- [x] Implementar. `sesionDe` usa `conSucursalDelPedido` y conserva la forma
   `atenderPedidoSifen(peticion, await sesionDe(peticion))`, que I-ACC-03 comprueba.
-- [ ] Verificación estándar más `sifen:tipos`, `sifen:prueba` y `sifen:prueba:next`. Commit: «Limitar la API de facturación a los
+- [x] Verificación estándar más `sifen:tipos`, `sifen:prueba` y `sifen:prueba:next`. Commit: «Limitar la API de facturación a los
   establecimientos de cada uno».
 
 ### Etapa 6 — Bitácora y control

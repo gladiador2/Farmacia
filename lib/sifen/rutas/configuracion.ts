@@ -1,4 +1,5 @@
 // Rutas de configuración del emisor, los establecimientos, los timbrados y la numeración (§10.7).
+// ADAPTADO para farmacia: se lee solo lo de los establecimientos que dice la puerta (seguridad/establecimientos.ts).
 import { Router } from '../http/express.ts';
 import type { Request } from '../http/express.ts';
 import type { z } from 'zod';
@@ -13,6 +14,7 @@ import {
 } from '../domain/esquemas.ts';
 import { obtenerArchivo } from '../repositorios/archivos.ts';
 import { actorDe } from '../seguridad/autenticar.ts';
+import { muestra } from '../seguridad/establecimientos.ts';
 import { requerirCapacidad } from '../seguridad/requerirCapacidad.ts';
 import {
   cambiarCorreo, cambiarCsc, cambiarCscDeTimbrado, cambiarEmision, cambiarKude, cambiarLogo, cambiarLotes, cambiarSeguridad, cambiarSifen,
@@ -49,7 +51,14 @@ const cuerpo = <T extends z.ZodType>(req: Request): z.infer<T> => req.body as z.
 const ip = (req: Request): string | null => req.ip ?? null;
 
 rutasConfiguracion.get('/configuracion', ver, async (_req, res) => {
-  responderOk(res, await obtenerConfiguracionCompleta());
+  const c = await obtenerConfiguracionCompleta();
+  const sirve = muestra(res);
+  responderOk(res, {
+    ...c,
+    establecimientos: c.establecimientos.filter((e) => sirve(e.codigo)),
+    numeraciones: c.numeraciones.filter((n) => sirve(n.establecimiento)),
+    emision: sirve(c.emision.establecimientoPorDefecto) ? c.emision : { ...c.emision, establecimientoPorDefecto: '', puntoPorDefecto: '' },
+  });
 });
 
 rutasConfiguracion.put('/configuracion/emisor', editar, validarCuerpo(esquemaEmisor), async (req, res) => {

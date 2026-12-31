@@ -2,6 +2,7 @@
 // vender, anular ni ajustar en una que no se tiene asignada. Puro: las sucursales y los permisos los lee sucursales.ts.
 import type { Permiso } from '../auth/catalogo-permisos.ts'
 import { ErrorPos } from '../pos/errores.ts'
+import type { AlcanceSifen } from '../sifen/http/express.ts'
 import { sucursalDeTexto } from './terminal.ts'
 
 export interface SucursalRef {
@@ -76,6 +77,18 @@ export function elegirSucursal(a: AlcanceSucursales, pedida: { cabecera: string 
 export const unaSola = (a: AlcanceSucursales): boolean => a.todas && a.sucursales.length === 1
 
 export const idsVisibles = (a: AlcanceSucursales): number[] => a.sucursales.map((s) => s.id)
+
+/** El mismo alcance para la API de facturación, que sabe de establecimientos y no de sucursales. null = sin límite: hay una sola. */
+export function alcanceSifen(a: AlcanceSucursales): AlcanceSifen | null {
+    if (unaSola(a)) return null
+    const actual = a.sucursales.find((s) => s.id === a.actual)
+    return {
+        todas: a.todas,
+        visibles: a.sucursales.flatMap((s) => s.establecimiento ?? []),
+        actual: actual?.establecimiento ?? null,
+        opera: actual?.propia ? actual.establecimiento : null,
+    }
+}
 
 /** Dónde pasó algo que se cuenta a quien quizás no ve esa sucursal: «en «Centro»» o «en otra sucursal». */
 export function enCual(a: AlcanceSucursales, sucursalId: number): string {

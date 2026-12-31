@@ -17,6 +17,9 @@ import styles from './pos-workspace.module.css'
 type Pestana = 'general' | 'empresa' | 'timbrados' | 'certificado'
 const PESTANAS: Array<[Pestana, string]> = [['general', 'General'], ['empresa', 'Empresa'], ['timbrados', 'Timbrados y numeración'], ['certificado', 'Certificado']]
 
+/** Acá se administran los establecimientos: van todos, no solo el de la sucursal en la que se está. */
+const TODOS = { establecimiento: 'todos' }
+
 interface Fallo { mensaje: string; detalles: Array<{ ruta: string; mensaje: string }> }
 
 function falloDe(e: unknown): Fallo {
@@ -43,7 +46,7 @@ export default function PosSifenSettings() {
   const [ocupado, setOcupado] = useState(false)
 
   const recargar = useCallback(async () => {
-    try { setConfig(await obtenerConfiguracion()) } catch (e) { setFallo(falloDe(e)) }
+    try { setConfig(await obtenerConfiguracion(TODOS)) } catch (e) { setFallo(falloDe(e)) }
   }, [])
   useEffect(() => { void recargar() }, [recargar])
 
@@ -227,7 +230,7 @@ function Timbrados({ config, hacer }: { config: ConfiguracionCompleta; hacer: Ha
       </form>
     </Seccion>
     <Seccion titulo="Huecos de numeración">
-      <button type="button" className={styles.secondaryButton} onClick={() => void hacer(async () => { setHuecos(await huecosNumeracion()) }, 'Huecos actualizados')}>Revisar huecos</button>
+      <button type="button" className={styles.secondaryButton} onClick={() => void hacer(async () => { setHuecos(await huecosNumeracion(TODOS)) }, 'Huecos actualizados')}>Revisar huecos</button>
       {huecos && (huecos.length === 0 ? <p>Sin numeraciones.</p> : <ul className={styles.moduleFeatures}>{huecos.map((h) => <li key={h.numeracion.id}>{h.numeracion.tipoDocumentoNombre} {h.numeracion.establecimiento}-{h.numeracion.punto}: {h.sinDocumento.length === 0 && h.rechazados.length === 0 ? 'sin huecos' : `sin documento: ${h.sinDocumento.join(', ') || '—'}${h.truncado ? '…' : ''} · rechazados: ${h.rechazados.map((r) => r.numero).join(', ') || '—'}`}</li>)}</ul>)}
     </Seccion>
   </>

@@ -5,6 +5,7 @@ import { ErrorApi } from '../domain/errores.ts';
 import { Router, despachar } from '../http/express.ts';
 import type { SesionSifen } from '../http/express.ts';
 import { verificarPeticion } from '../seguridad/autenticar.ts';
+import { limitarEstablecimientos } from '../seguridad/establecimientos.ts';
 import { rutasCatalogos } from './catalogos.ts';
 import { rutasConfiguracion } from './configuracion.ts';
 import { rutasDocumentos } from './documentos.ts';
@@ -20,6 +21,7 @@ export const PREFIJO_API_SIFEN = '/api/sifen';
 
 function crearRouter(): Router {
   const router = Router();
+  router.use(limitarEstablecimientos); // primero: todo lo que sigue pasa por esta puerta
   router.use(rutasSalud);
   router.use(rutasCatalogos);
   router.use(rutasResumen);
@@ -33,6 +35,9 @@ function crearRouter(): Router {
 }
 
 const router = crearRouter();
+
+/** Todas las rutas del motor ('GET /documentos/:id'). */
+export const RUTAS_SIFEN: readonly string[] = router.rutas();
 
 /** Atiende un pedido a /api/sifen/* (lo llama app/api/sifen/[...ruta]/route.ts). */
 // ADAPTADO para farmacia: recibe la sesión del POS (SPEC 7.3).

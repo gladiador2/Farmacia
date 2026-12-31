@@ -1,4 +1,5 @@
 // Repositorio de eventos (§5, §9.9). Quien llama maneja la transacción.
+// ADAPTADO para farmacia: la lista filtra por establecimiento (el de cada sucursal).
 import { consultar } from '../db/pool.ts';
 import type { Ejecutor } from '../db/pool.ts';
 import type { Actor } from '../domain/actor.ts';
@@ -263,6 +264,8 @@ export async function obtenerEventoConAutor(c: Ejecutor, id: number): Promise<Ev
 }
 
 export interface FiltroEventos {
+  /** Solo los de estos establecimientos; null = todos. */
+  establecimientos: readonly string[] | null;
   tipo?: TipoEvento | undefined;
   estado?: EstadoEvento | undefined;
   /** `YYYY-MM-DD`, día de Paraguay. */
@@ -278,6 +281,12 @@ const MS_DIA = 86_400_000;
 export async function listarEventos(c: Ejecutor, f: FiltroEventos): Promise<{ filas: EventoConAutor[]; total: number }> {
   const condiciones: string[] = [];
   const valores: unknown[] = [];
+  if (f.establecimientos !== null) {
+    // Un evento es de un documento o, si inutiliza números, de una numeración.
+    valores.push([...f.establecimientos]);
+    condiciones.push(`COALESCE((SELECT x.establecimiento FROM documentos x WHERE x.id = e.documento_id),
+                               (SELECT n.establecimiento FROM numeraciones n WHERE n.id = e.numeracion_id)) = ANY($${valores.length}::text[])`);
+  }
   if (f.tipo !== undefined) {
     valores.push(f.tipo);
     condiciones.push(`e.tipo = $${valores.length}`);

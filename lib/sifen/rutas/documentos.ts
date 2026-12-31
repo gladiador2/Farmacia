@@ -15,6 +15,7 @@ import { obtenerDocumento } from '../repositorios/documentos.ts';
 import { pool } from '../db/pool.ts';
 import type { EstadoDocumento } from '../domain/contratos.ts';
 import { actorDe, origenDe } from '../seguridad/autenticar.ts';
+import { establecimientosDe } from '../seguridad/establecimientos.ts';
 import { requerirCapacidad } from '../seguridad/requerirCapacidad.ts';
 import {
   accionesDisponibles, buscarPorReferencia, corregirDocumento, emitirCompleto, emitirMinimo, emitirNotaCreditoApi, listarDocumentos,
@@ -88,6 +89,7 @@ rutasDocumentos.get('/documentos', ver, validarConsulta(esquemaListado), async (
   const q = res.locals['consulta'] as z.infer<typeof esquemaListado>;
   responderOk(res, await listarDocumentos({
     ambiente: q.ambiente ?? await leerConfig('sifen.ambiente'),
+    establecimientos: establecimientosDe(res), // ADAPTADO para farmacia: los de la sucursal
     desde: q.desde,
     hasta: q.hasta,
     estados: q.estado,
@@ -108,7 +110,7 @@ rutasDocumentos.get('/documentos/por-referencia/:referencia', ver, validarConsul
     ]);
   }
   const { tipo } = res.locals['consulta'] as z.infer<typeof esquemaPorReferencia>;
-  responderOk(res, await buscarPorReferencia(referencia.data, tipo));
+  responderOk(res, await buscarPorReferencia(referencia.data, tipo, establecimientosDe(res)));
 });
 
 rutasDocumentos.get('/documentos/:id', ver, async (req, res) => {

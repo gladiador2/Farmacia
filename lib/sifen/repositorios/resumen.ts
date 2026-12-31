@@ -15,6 +15,8 @@ export interface RenglonResumen {
 
 export interface FiltrosResumen {
   ambiente: Ambiente;
+  /** Solo los de estos establecimientos; null = todos. */
+  establecimientos: readonly string[] | null;
   /** Los dos días van incluidos. */
   desde: string;
   hasta: string;
@@ -29,9 +31,10 @@ export async function resumirDocumentos(c: Ejecutor, f: FiltrosResumen): Promise
     `SELECT to_char(fecha_emision, $4) AS periodo, tipo_documento, estado, count(*)::int AS cantidad, sum(total) AS total
      FROM documentos
      WHERE ambiente = $1 AND fecha_emision >= $2::date AND fecha_emision < $3::date + 1
+       AND ($5::text[] IS NULL OR establecimiento = ANY($5))
      GROUP BY 1, 2, 3
      ORDER BY 1, 2, 3`,
-    [f.ambiente, f.desde, f.hasta, FORMATO[f.por]],
+    [f.ambiente, f.desde, f.hasta, FORMATO[f.por], f.establecimientos],
     c,
   );
   return filas.map((r) => ({ periodo: r.periodo, tipoDocumento: r.tipo_documento, estado: r.estado, cantidad: r.cantidad, total: Number(r.total) }));

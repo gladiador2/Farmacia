@@ -1,4 +1,5 @@
 // Numeración, huecos y eventos por la API (§7.4, §10.5).
+// ADAPTADO para farmacia: la lista de eventos filtra por establecimiento (el de cada sucursal).
 import { consultar, pool } from '../db/pool.ts';
 import type { Ambiente, EventoResumen, HuecosNumeracion, Listado, NumeracionEstado } from '../domain/contratos.ts';
 import { nombreTipoDocumento } from '../domain/estados.ts';
@@ -90,6 +91,7 @@ export async function calcularHuecos(ambiente: Ambiente): Promise<HuecosNumeraci
 }
 
 export async function listarEventosApi(f: {
+  establecimientos: readonly string[] | null;
   tipo?: TipoEvento | undefined;
   estado?: EstadoEvento | undefined;
   desde?: string | undefined;

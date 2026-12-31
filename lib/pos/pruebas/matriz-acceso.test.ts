@@ -35,7 +35,7 @@ function deManejador(m: Manejador, id?: number) {
 async function sesionSifen(token: string | null): Promise<SesionSifen | null> {
     if (!token) return null
     const s = await leerSesion(token)
-    return { usuarioId: s.usuarioId, permisos: s.permisos, debeCambiarClave: s.soloCambioClave }
+    return { usuarioId: s.usuarioId, permisos: s.permisos, debeCambiarClave: s.soloCambioClave, alcance: null }
 }
 
 const sifen = async (req: Request, token: string | null) => atenderPedidoSifen(req, await sesionSifen(token))

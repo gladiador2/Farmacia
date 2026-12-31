@@ -1,5 +1,6 @@
 // Documentos por la API (§10.2–§10.4): emisión, vista previa, resumen, detalle, listado y acciones disponibles.
-// ADAPTADO para farmacia: la nota de crédito sale con el establecimiento de su factura (valoresEmisionDe).
+// ADAPTADO para farmacia: la nota de crédito sale con el establecimiento de su factura (valoresEmisionDe), y la lista y la búsqueda por
+// referencia filtran por establecimiento (el de cada sucursal).
 import type { z } from 'zod';
 import { completarDocumento, mapearCliente } from '../completado/documento.ts';
 import type { ValoresEmision } from '../completado/documento.ts';
@@ -32,6 +33,8 @@ import { listarHistorial } from '../repositorios/historial.ts';
 
 export interface FiltrosDocumentos {
   ambiente: Ambiente;
+  /** Solo los de estos establecimientos; null = todos. */
+  establecimientos: readonly string[] | null;
   desde?: string | undefined;
   hasta?: string | undefined;
   estados?: EstadoDocumento[] | undefined;
@@ -231,6 +234,7 @@ export async function obtenerDetalle(id: number): Promise<DocumentoDetalle> {
 export async function listarDocumentos(f: FiltrosDocumentos): Promise<Listado<DocumentoResumen>> {
   const { filas, total } = await listarDocumentosFiltrados(pool, {
     ambiente: f.ambiente,
+    establecimientos: f.establecimientos,
     desde: f.desde,
     hasta: f.hasta,
     estados: f.estados,
@@ -245,9 +249,9 @@ export async function listarDocumentos(f: FiltrosDocumentos): Promise<Listado<Do
 }
 
 /** El documento activo con esa referencia en el ambiente actual; si no hay activo, el más reciente. */
-export async function buscarPorReferencia(referencia: string, tipo: 1 | 5): Promise<DocumentoResumen> {
+export async function buscarPorReferencia(referencia: string, tipo: 1 | 5, establecimientos: readonly string[] | null): Promise<DocumentoResumen> {
   const ambiente = await leerConfig('sifen.ambiente');
-  const doc = await buscarPorReferenciaReciente(pool, ambiente, tipo, referencia);
+  const doc = await buscarPorReferenciaReciente(pool, ambiente, tipo, referencia, establecimientos);
   if (doc === null) throw new ErrorApi('NO_ENCONTRADO', 'No hay un documento con esa referencia.');
   return aDocumentoResumen(doc);
 }

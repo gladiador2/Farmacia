@@ -561,6 +561,9 @@ reglas, el modelo y las tareas (M01–M20) están en `PLAN_MULTISUCURSAL.md`; se
   ve. Lo que SIFEN confirma solo no mira desde dónde: el stock y la plata vuelven a la que vendió, aunque ya haya cerrado.
 - **Factura:** cada sucursal factura y acredita con su establecimiento y su punto (`emisionDe`), y su dirección es la que va en el ticket.
   `null` = «Emisión por defecto», como con una sola. El motor no sabe de sucursales: el puente recibe la `Emision`.
+- **La API de facturación** tiene una sola puerta, antes que todas sus rutas (`lib/sifen/seguridad/establecimientos.ts`). Cada ruta va en
+  `CLASE_DE_RUTA` (I-SUC-42): la que falta se le niega a quien no ve todas. Lo de otra sucursal se contesta como si no existiera, y se
+  cambia solo desde la suya. Las listas filtran con `establecimientosDe(res)` y aceptan `?establecimiento=002|todos`.
 - **Cajas:** cada una es de una sucursal, y sus arqueos y su plata también. Se cobra en las de `sucursalDe(alcance)`; al anular o devolver,
   en las de la sucursal que vendió (`exigirCajaAbierta(c, cajaId, sucursalId)`), aunque se confirme sola. `trabarCaja` y `trabarTodas`
   no frenan a las demás sucursales.

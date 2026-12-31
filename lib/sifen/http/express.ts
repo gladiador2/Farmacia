@@ -7,11 +7,30 @@ import { ipDePeticion } from '../seguridad/ip.ts';
 
 export type Query = Record<string, string | string[]>;
 
+/** Lo que alcanza quien pide, dicho en establecimientos: el motor no sabe de sucursales. */
+export interface AlcanceSifen {
+  /** Ve todos, también los que no son de ninguna sucursal. */
+  todas: boolean;
+  visibles: readonly string[];
+  /** El que muestran las listas si no se pide otro; null = todos los que ve. */
+  actual: string | null;
+  /** El único donde puede cancelar, corregir, inutilizar…; null = ninguno. */
+  opera: string | null;
+}
+
 /** Sesión del POS que llega al motor (sección 7.3). Se define acá para que lib/sifen no importe de lib/auth. */
 export interface SesionSifen {
   usuarioId: number;
   permisos: ReadonlySet<string>;
   debeCambiarClave: boolean;
+  /** null = sin límite: hay una sola sucursal. */
+  alcance: AlcanceSifen | null;
+}
+
+/** Una ruta registrada ('GET /documentos/:id') y los parámetros con los que atiende un pedido. */
+export interface RutaResuelta {
+  ruta: string;
+  params: Record<string, string>;
 }
 
 export interface Request {
@@ -27,6 +46,8 @@ export interface Request {
   headers: Headers;
   /** Sesión del POS (null o ausente: sin sesión). */
   sesion?: SesionSifen | null;
+  /** La ruta que lo va a atender, para lo que corre antes que ella (null: ninguna). */
+  ruta: RutaResuelta | null;
 }
 
 export interface Response {
@@ -59,6 +80,10 @@ export interface Router {
   put(ruta: string, ...pasos: RequestHandler[]): Router;
   delete(ruta: string, ...pasos: RequestHandler[]): Router;
   use(destino: Router | RequestHandler): Router;
+  /** Las rutas registradas, en orden. */
+  rutas(): string[];
+  /** Qué ruta atiende ese pedido: la misma que elige `manejar`. */
+  resolver(metodo: string, path: string): RutaResuelta | null;
   /** Corre la petición; `false` si ninguna ruta la atendió. */
   manejar(req: Request, res: RespuestaInterna): Promise<boolean>;
 }
@@ -85,6 +110,8 @@ function coincide(patron: string[], partes: string[]): Record<string, string> | 
   }
   return params;
 }
+
+const nombreDeRuta = (metodo: Metodo | null, patron: string[]): string => `${metodo ?? ''} /${patron.join('/')}`;
 
 /** Corre los pasos en orden. `true` si alguno terminó la petición; `false` si todos llamaron a next(). */
 async function correrPasos(pasos: RequestHandler[], req: Request, res: RespuestaInterna): Promise<boolean> {
@@ -116,6 +143,20 @@ export function Router(): Router {
       if (typeof destino === 'function') capas.push({ metodo: null, patron: null, pasos: [destino], subrouter: null });
       else capas.push({ metodo: null, patron: null, pasos: [], subrouter: destino });
       return router;
+    },
+    rutas: () => capas.flatMap((c) => c.subrouter?.rutas() ?? (c.patron === null ? [] : [nombreDeRuta(c.metodo, c.patron)])),
+    resolver(metodo, path) {
+      const partes = segmentos(path);
+      for (const capa of capas) {
+        if (capa.subrouter !== null) {
+          const r = capa.subrouter.resolver(metodo, path);
+          if (r !== null) return r;
+        } else if (capa.patron !== null && capa.metodo === metodo) {
+          const params = coincide(capa.patron, partes);
+          if (params !== null) return { ruta: nombreDeRuta(capa.metodo, capa.patron), params };
+        }
+      }
+      return null;
     },
     async manejar(req, res) {
       const partes = segmentos(req.path);
@@ -253,6 +294,7 @@ export async function despachar(peticion: globalThis.Request, o: OpcionesDespach
     ip: ipDePeticion(peticion),
     headers: peticion.headers,
     sesion: o.sesion ?? null,
+    ruta: o.router.resolver(peticion.method.toUpperCase(), ruta),
   };
   const res = crearRespuesta();
   try {

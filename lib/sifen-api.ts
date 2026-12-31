@@ -97,7 +97,12 @@ export function buscarPorReferencia(referencia: string, tipo: 1 | 5 = 1): Promis
   return llamar('GET', `/documentos/por-referencia/${encodeURIComponent(referencia)}${consulta({ tipo })}`)
 }
 
-export interface FiltrosDocumentos {
+/** De qué establecimiento es una lista: un código («002») o «todos» los que uno ve. Sin decirlo, el de la sucursal actual. */
+export interface DeEstablecimiento {
+  establecimiento?: string
+}
+
+export interface FiltrosDocumentos extends DeEstablecimiento {
   ambiente?: 'test' | 'prod'
   /** AAAA-MM-DD */
   desde?: string
@@ -118,7 +123,7 @@ export function listarDocumentos(f: FiltrosDocumentos = {}): Promise<Listado<Doc
 }
 
 /** Cuántos comprobantes hay y cuánto suman por día o por mes, según su tipo y su estado. Los dos días van incluidos. */
-export function resumirDocumentos(f: Omit<FiltrosResumen, 'ambiente'>): Promise<RenglonResumen[]> {
+export function resumirDocumentos(f: Omit<FiltrosResumen, 'ambiente' | 'establecimientos'> & DeEstablecimiento): Promise<RenglonResumen[]> {
   return llamar('GET', `/documentos/resumen${consulta({ ...f })}`)
 }
 
@@ -132,8 +137,8 @@ export function urlKude(id: number, formato: 'A4' | 'Ticket' = 'Ticket', descarg
   return `${PREFIJO}/documentos/${id}/kude${consulta({ formato, descarga: descarga ? '1' : undefined })}`
 }
 
-export function obtenerConfiguracion(): Promise<ConfiguracionCompleta> {
-  return llamar('GET', '/configuracion')
+export function obtenerConfiguracion(f: DeEstablecimiento = {}): Promise<ConfiguracionCompleta> {
+  return llamar('GET', `/configuracion${consulta({ ...f })}`)
 }
 
 export function saludSifen(): Promise<SaludSistema> {
@@ -183,7 +188,7 @@ export const cambiarAjusteSifen = (d: { ambiente: AmbienteSifen; modoEnvio: 'sin
 export const cambiarAjusteEmision = (d: AjusteEmisionSifen) => llamar<ConfiguracionCompleta>('PUT', '/configuracion/emision', d)
 export interface AjusteSeguridadSifen { sesionHoras: number; maxIntentosLogin: number; bloqueoMinutos: number }
 export const cambiarSeguridad = (d: AjusteSeguridadSifen) => llamar<ConfiguracionCompleta>('PUT', '/configuracion/seguridad', d)
-export const huecosNumeracion = (ambiente?: AmbienteSifen) => llamar<HuecosNumeracion[]>('GET', `/numeracion/huecos${consulta({ ambiente })}`)
+export const huecosNumeracion = (f: DeEstablecimiento & { ambiente?: AmbienteSifen } = {}) => llamar<HuecosNumeracion[]>('GET', `/numeracion/huecos${consulta({ ...f })}`)
 export const semaforoSifen = () => llamar<SemaforoSifen>('GET', '/sifen/semaforo')
 
 /** Texto de cada código de `ConfiguracionCompleta.faltantes` (lib/sifen/servicios/configuracion.ts). */

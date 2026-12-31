@@ -2,7 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import type { Permiso } from '../auth/catalogo-permisos.ts'
 import { ErrorPos } from '../pos/errores.ts'
-import { armarAlcance, elegirSucursal, enCual, exigirActual, exigirVisible, idsVisibles, sucursalDe, sucursalVista } from './alcance.ts'
+import { alcanceSifen, armarAlcance, elegirSucursal, enCual, exigirActual, exigirVisible, idsVisibles, sucursalDe, sucursalVista } from './alcance.ts'
 import type { AlcanceSucursales, FilaSucursal } from './alcance.ts'
 import { cookieDeSucursal, sucursalDeTexto } from './terminal.ts'
 
@@ -105,6 +105,18 @@ test('U-SUC-07: una sucursal cerrada se mira y no se usa, y cerrar una no devuel
     assert.equal(elegirSucursal(a, sinDecir).actual, 1, 'la única donde puede trabajar')
     falla(() => sucursalDe(en(cerrada, cajero, 2)), 'SIN_PERMISO', '«Norte» está cerrada: solo podés ver sus datos')
     assert.deepEqual(idsVisibles(armarAlcance([C, { ...N, activa: false }], cajero)), [], 'sin asignar, tampoco ve la única que queda')
+})
+
+test('U-SUC-08: para la API de facturación, el alcance se dice en establecimientos; con una sola sucursal no hay límite', () => {
+    for (const filas of [[C], [{ ...C, establecimiento: null }]]) assert.equal(alcanceSifen(en(filas, cajero, 1)), null)
+    assert.deepEqual(alcanceSifen(en(enLasDos, cajero, 1)), { todas: false, visibles: ['001', '002'], actual: '001', opera: '001' })
+    assert.deepEqual(alcanceSifen(en(soloNorte, cajero, 2)), { todas: false, visibles: ['002'], actual: '002', opera: '002' })
+    const auditor = permisos('sucursales.ver_todas')
+    assert.deepEqual(alcanceSifen(en(soloNorte, auditor, 1)), { todas: true, visibles: ['001', '002'], actual: '001', opera: null }, 've Centro, pero no trabaja ahí')
+    assert.deepEqual(alcanceSifen(en([C, { ...N, asignada: true, activa: false }], auditor, 2)), { todas: true, visibles: ['001', '002'], actual: '002', opera: null }, 'una cerrada solo se mira')
+    assert.deepEqual(alcanceSifen(en(enLasDos, cajero, null)), { todas: false, visibles: ['001', '002'], actual: null, opera: null })
+    assert.deepEqual(alcanceSifen(en([C, N], cajero, null)), { todas: false, visibles: [], actual: null, opera: null }, 'sin ninguna asignada no ve nada')
+    assert.deepEqual(alcanceSifen(en([{ ...C, establecimiento: null, asignada: true }, N], cajero, 1)), { todas: false, visibles: [], actual: null, opera: null }, 'le falta el establecimiento')
 })
 
 test('U-SUC-03: la sucursal de la terminal va en una cookie que el servidor puede leer', () => {

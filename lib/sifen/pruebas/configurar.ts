@@ -51,7 +51,7 @@ export async function configurarSifenPrueba(usuarioId: number): Promise<void> {
 async function pedidosDePrueba(usuarioId: number): Promise<(metodo: string, ruta: string, cuerpo: unknown) => Promise<unknown>> {
   const { atenderPedidoSifen } = await import('../rutas/index.ts');
   const { PERMISO_DE_CAPACIDAD } = await import('../seguridad/requerirCapacidad.ts');
-  const sesion = { usuarioId, permisos: new Set(Object.values(PERMISO_DE_CAPACIDAD).filter((p): p is string => p !== null)), debeCambiarClave: false };
+  const sesion = { usuarioId, permisos: new Set(Object.values(PERMISO_DE_CAPACIDAD).filter((p): p is string => p !== null)), debeCambiarClave: false, alcance: null };
   return async (metodo, ruta, cuerpo) => {
     const r = await atenderPedidoSifen(
       new Request(`http://localhost:3000/api/sifen${ruta}`, {
