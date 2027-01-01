@@ -6,6 +6,7 @@ import { actorDeProceso } from '../sucursales/sucursales.ts'
 import { MAX_INTENTOS_POR_IP, reiniciarLimiteIntentos } from './limite-intentos.ts'
 import { restablecerClave } from './usuarios.ts'
 import { cambiarClave, login, logout, renovar, sesion } from './rutas.ts'
+import type { EstadoSesionPos } from './sesiones.ts'
 
 function pedido(metodo: string, opciones: { cookie?: string; cuerpo?: unknown; ip?: string } = {}): Request {
     const h = new Headers({ host: 'localhost:3000', origin: 'http://localhost:3000', 'x-forwarded-for': opciones.ip ?? 'rutas-test' })
@@ -62,6 +63,18 @@ test('I-SES-06: inventar una IP distinta en cada intento no saltea el límite de
     for (let i = 1; i <= MAX_INTENTOS_POR_IP; i++) assert.equal(await intento(i), 401, `intento ${i}`)
     assert.equal(await intento(MAX_INTENTOS_POR_IP + 1), 429)
     reiniciarLimiteIntentos()
+})
+
+test('I-SES-07: con los vencimientos va la hora del servidor, para no medirlos con la de la PC', async () => {
+    reiniciarLimiteIntentos()
+    const u = await crearUsuarioConRol('cajero')
+    const r = await login(pedido('POST', { cuerpo: { usuario: u.usuario, clave: u.clave } }), {})
+    const cookie = cookieDe(r)
+    for (const respuesta of [r, await sesion(pedido('GET', { cookie }), {}), await renovar(pedido('POST', { cookie }), {})]) {
+        const { ahora, inactividadExpiraEn } = ((await respuesta.json()) as { data: EstadoSesionPos }).data
+        assert.ok(Math.abs(Date.parse(ahora) - Date.now()) < 10_000, ahora)
+        assert.ok(Date.parse(inactividadExpiraEn ?? '') > Date.parse(ahora))
+    }
 })
 
 test('sesión sin cookie → { autenticado: false }, no 401; login mal → 401; cuerpo inválido → 400', async () => {

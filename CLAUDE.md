@@ -129,6 +129,8 @@ corepack pnpm sifen:generar-clave     # Nueva SIFEN_CLAVE_CIFRADO
   `conPermiso('permiso' | 'sesion' | 'publica', …)`. Lo controla `lib/pos/pruebas/rutas-protegidas.test.ts`
 - Toda ruta nueva entra en la matriz `lib/pos/pruebas/matriz-acceso.test.ts` (y en `tests/e2e/permisos-api.spec.ts`) y en la tabla de
   `lib/pos/pruebas/aislamiento.sucursales.test.ts`, con su caso o con el motivo por el que no hace falta (I-SUC-50)
+- La sesión vence por la hora del servidor: la pantalla la mide con `EstadoSesionPos.ahora`, no con la de la PC, y antes de cerrarla se lo
+  pregunta. Sigue si es de la misma persona; si en otra pestaña entró otra, se cierra (E2E-ACC-06/07)
 - Los permisos están en `lib/auth/catalogo-permisos.ts` y `db/pos/0003_permisos_iniciales.sql`; uno nuevo va en una
   migración nueva
 
@@ -630,7 +632,12 @@ Pedido del usuario: «corrige los detalles menores», los cinco que había dejad
 - **Menú:** «SISTEMA» queda separado de la última sección aunque no entren todas. E2E-APA-04.
 - **Guardar algo en una sucursal mientras la cierran:** ver «Administrarlas», arriba. I-SUC-60.
 
-Al comprobarlos apareció otro, también corregido:
+Al comprobarlos aparecieron dos más, también corregidos:
 
 - **Filtros cortados** en Ventas, Kardex, el libro y la bitácora: en una tablet parada no se llegaba a «Hasta». `.tableToolbar` baja de
   renglón, y lo que va junto (las dos fechas) va en `deFiltro.grupo`. E2E-APA-03 mide todas las secciones en cinco tamaños.
+- **La hora de la PC:** adelantada más que el tiempo de inactividad, no se podía entrar. La pantalla daba por vencida una sesión abierta y
+  el ingreso la devolvía al POS, sin parar. Atrasada, el aviso salía tarde. E2E-ACC-06/07 e I-SES-07.
+
+Verificado: `tsc`, `test` 484/484, `build`, `test:e2e` 111/111, `sifen:tipos`, `sifen:verificar-parches`, `sifen:prueba` y
+`sifen:prueba:next` 17/17. Sin probar: una tablet y un celular de verdad (se midió con el tamaño de la ventana).

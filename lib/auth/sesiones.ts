@@ -36,6 +36,8 @@ export interface EstadoSesionPos {
     usuario: { id: number; usuario: string; nombre: string; roles: string[]; permisos: Permiso[]; alcance: AlcanceSucursales; debeCambiarClave: boolean } | null
     expiraEn: string | null
     inactividadExpiraEn: string | null
+    /** La hora del servidor: los vencimientos se miden contra esta, porque la de la PC puede estar mal. */
+    ahora: string
 }
 
 export interface SesionCreada {
@@ -60,8 +62,8 @@ export function hashToken(token: string): string {
     return createHash('sha256').update(token, 'utf8').digest('hex')
 }
 
-export function estadoSesion(s: SesionPos | null): EstadoSesionPos {
-    if (!s) return { autenticado: false, usuario: null, expiraEn: null, inactividadExpiraEn: null }
+export function estadoSesion(s: SesionPos | null, ahora = new Date()): EstadoSesionPos {
+    if (!s) return { autenticado: false, usuario: null, expiraEn: null, inactividadExpiraEn: null, ahora: ahora.toISOString() }
     return {
         autenticado: true,
         usuario: {
@@ -75,6 +77,7 @@ export function estadoSesion(s: SesionPos | null): EstadoSesionPos {
         },
         expiraEn: s.expiraEn.toISOString(),
         inactividadExpiraEn: s.inactividadExpiraEn.toISOString(),
+        ahora: ahora.toISOString(),
     }
 }
 

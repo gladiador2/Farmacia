@@ -47,7 +47,9 @@ function irAlLogin(motivo: string | null) {
 export default function SesionProvider({ inicial, children }: { inicial: EstadoSesionPos; children: ReactNode }) {
   const [estado, setEstado] = useState(inicial)
   const [expira, setExpira] = useState<number | null>(inicial.inactividadExpiraEn ? Date.parse(inicial.inactividadExpiraEn) : null)
-  const [ahora, setAhora] = useState(() => Date.now())
+  // La hora del servidor, que es quien pone los vencimientos: la de esta PC puede estar mal. El desfase es lo que hay entre las dos.
+  const [ahora, setAhora] = useState(() => Date.parse(inicial.ahora))
+  const desfase = useRef(Date.parse(inicial.ahora) - Date.now())
   const ultimaActividad = useRef(Date.now())
   const terminada = useRef(false)
   const usuarioId = inicial.usuario?.id
@@ -68,18 +70,35 @@ export default function SesionProvider({ inicial, children }: { inicial: EstadoS
     irAlLogin(motivo)
   }, [usuarioId])
 
+  const recibir = useCallback((e: EstadoSesionPos) => {
+    setEstado(e)
+    desfase.current = Date.parse(e.ahora) - Date.now()
+    setAhora(Date.parse(e.ahora))
+    if (e.inactividadExpiraEn) setExpira(Date.parse(e.inactividadExpiraEn))
+  }, [])
+
   const renovar = useCallback(async () => {
     const esta = ++ultima.current
     try {
       const e = await llamarApi<EstadoSesionPos>('POST', '/api/auth/sesion/renovar')
       // La que se pidió antes de que le sacaran la sucursal, si llega última, diría que todavía la tiene.
-      if (esta !== ultima.current) return
-      setEstado(e)
-      if (e.inactividadExpiraEn) setExpira(Date.parse(e.inactividadExpiraEn))
+      if (esta === ultima.current) recibir(e)
     } catch {
       // El 401 ya dispara el evento de sesión terminada.
     }
-  }, [])
+  }, [recibir])
+
+  const enPantalla = estado.usuario?.id
+  /**
+   * Pasó el tiempo: si se cierra, lo decide el servidor. Puede seguir abierta: le cambiaron la hora a la PC o se usó en otra pestaña. Si en
+   * esa otra entró otra persona, se cierra igual: lo que hay acá es de la anterior.
+   */
+  const comprobar = useCallback(async () => {
+    const esta = ++ultima.current
+    const e = await llamarApi<EstadoSesionPos>('GET', '/api/auth/sesion').catch(() => null)
+    if (!e || e.usuario?.id !== enPantalla) terminar('expirada')
+    else if (esta === ultima.current) recibir(e)
+  }, [enPantalla, recibir, terminar])
 
   const salir = useCallback(async () => {
     try {
@@ -116,7 +135,7 @@ export default function SesionProvider({ inicial, children }: { inicial: EstadoS
     const latido = window.setInterval(() => {
       if (Date.now() - ultimaActividad.current <= LATIDO_MS) void renovar()
     }, LATIDO_MS)
-    const reloj = window.setInterval(() => setAhora(Date.now()), 1000)
+    const reloj = window.setInterval(() => setAhora(Date.now() + desfase.current), 1000)
     return () => {
       window.removeEventListener(EVENTO_SESION_TERMINADA, alTerminar)
       window.removeEventListener(EVENTO_INACTIVIDAD, alExpirar)
@@ -129,9 +148,10 @@ export default function SesionProvider({ inicial, children }: { inicial: EstadoS
   }, [renovar, terminar])
 
   const absoluta = estado.expiraEn ? Date.parse(estado.expiraEn) : null
+  const vencida = (expira !== null && ahora >= expira) || (absoluta !== null && ahora >= absoluta)
   useEffect(() => {
-    if ((expira !== null && ahora >= expira) || (absoluta !== null && ahora >= absoluta)) terminar('expirada')
-  }, [ahora, expira, absoluta, terminar])
+    if (vencida) void comprobar()
+  }, [vencida, comprobar])
 
   const usuario = estado.usuario
   // Si se la sacaron mientras trabajaba, lo que hay en pantalla sigue siendo de ella hasta que elija otra.

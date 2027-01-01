@@ -430,8 +430,8 @@ test('I-SUC-59: lo que pasa en Centro no le cambia nada, ni un número, a quien 
         const r: Record<string, string> = {}
         for (const c of pedidos) {
             const { estado, texto } = await pedir(token, c, norte.id, todas && c.filtro ? con(c, c.filtro === 'sucursal' ? 'todas' : 'todos') : undefined)
-            // Lo que cambia solo entre dos pedidos iguales: cuándo vence la sesión, cuánto tardó la base y a qué hora se verificó el libro.
-            r[c.clave] = `${estado} ${texto.replace(/"(\w*[eE]xpiraEn|latenciaMs|verificadoEn)":[^,}]*/g, '"$1"')}`
+            // Lo que cambia solo entre dos pedidos iguales: qué hora es y cuándo vence la sesión, cuánto tardó la base y a qué hora se verificó el libro.
+            r[c.clave] = `${estado} ${texto.replace(/"(ahora|\w*[eE]xpiraEn|latenciaMs|verificadoEn)":[^,}]*/g, '"$1"')}`
         }
         return r
     }

@@ -32,7 +32,8 @@ corepack pnpm start            # dejarlo corriendo como servicio: la cola de fac
    ejemplo `SIFEN_HOSTS_PERMITIDOS=192.168.1.10,farmacia-pc`) y reiniciar. Sin eso, el POS rechaza los pedidos que no
    llegan por `localhost`.
 6. **Reloj de la PC servidor:** en hora. De ahí sale la hora de la firma de cada factura. La zona horaria configurada en
-   la PC no importa: el sistema usa siempre la de Paraguay.
+   la PC no importa: el sistema usa siempre la de Paraguay. En las demás PC la hora también conviene tenerla bien, porque de ahí sale
+   qué día es «hoy» en la venta, en «Facturación» y en el libro; pero con la hora corrida se entra y se trabaja igual.
 7. **Caja:** antes de la primera venta hay que abrirla, con el efectivo que ya tenga (sección 6). Viene una, «Caja 1»; si en
    el mostrador hay más, se agregan en «Caja» > «Cajas».
 
