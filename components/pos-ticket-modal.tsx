@@ -26,7 +26,7 @@ export default function PosTicketModal({ ruta, antetitulo, titulo, onCerrar, chi
       <div className={styles.modalHeading}><div><span className={styles.eyebrow}>{antetitulo}</span><h2 id="ticket-titulo">{titulo}</h2></div><button onClick={onCerrar} aria-label="Cerrar"><X size={19}/></button></div>
       {children}
       {error && <p className={styles.logoError} role="alert">{error}</p>}
-      {ticket && <div style={{ display: 'flex', justifyContent: 'center', maxHeight: '60vh', overflow: 'auto' }}><PosTicketPreview renglones={ticket.renglones} anchoPapel={ticket.config.anchoPapel}/></div>}
+      {ticket && <div style={{ display: 'flex', justifyContent: 'center', maxHeight: 'calc(var(--alto-ventana) * 0.6)', overflow: 'auto' }}><PosTicketPreview renglones={ticket.renglones} anchoPapel={ticket.config.anchoPapel}/></div>}
       <div className={styles.modalActions}><button className={styles.secondaryButton} onClick={onCerrar}>Cerrar</button><button className={styles.primarySmall} onClick={() => window.print()} disabled={!ticket}><Printer size={15}/> Imprimir</button></div>
     </section>
   </div>

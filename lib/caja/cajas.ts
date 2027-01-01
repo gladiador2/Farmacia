@@ -7,6 +7,7 @@ import { ErrorPos } from '../pos/errores.ts'
 import type { CajaEstado } from '../pos-types.ts'
 import { exigirActual, sucursalDe } from '../sucursales/alcance.ts'
 import type { ActorPos } from '../sucursales/alcance.ts'
+import { exigirSucursalAbierta } from '../sucursales/sucursales.ts'
 import { lanzar, validar } from './errores.ts'
 
 const nombre = z.string({ error: 'Falta el nombre de la caja' }).trim().min(1, 'Falta el nombre de la caja').max(40, 'Nombre de la caja: hasta 40 caracteres')
@@ -52,8 +53,9 @@ async function cajaPorId(id: number, sucursalId: number): Promise<CajaEstado> {
     return caja
 }
 
-/** Traba las cajas de la sucursal, siempre en el mismo orden, y controla que el nombre no lo tenga otra. Las demás siguen cobrando. */
+/** Con la sucursal abierta, traba sus cajas, siempre en el mismo orden, y controla que el nombre no lo tenga otra. Las demás siguen cobrando. */
 async function trabarTodas(c: PoolClient, sucursalId: number, nuevoNombre: string | undefined, salvo: number | null) {
+    await exigirSucursalAbierta(c, sucursalId)
     const cajas = await consultar<{ id: number; nombre: string; activa: boolean }>('SELECT id, nombre, activa FROM pos.cajas WHERE sucursal_id = $1 ORDER BY id FOR UPDATE', [sucursalId], c)
     if (nuevoNombre === undefined) return cajas
     const [igual] = await consultar<{ nombre: string }>(

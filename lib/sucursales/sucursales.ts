@@ -1,10 +1,11 @@
-// Las sucursales en la base: cuáles alcanza un usuario y con qué establecimiento factura cada una.
+// Las sucursales en la base: cuáles alcanza un usuario, con qué establecimiento factura cada una y si se puede guardar algo en ella.
+import type { PoolClient } from 'pg'
 import type { Permiso } from '../auth/catalogo-permisos.ts'
 import { permisosDeUsuario } from '../auth/usuarios.ts'
 import { consultar, pool } from '../pos/db.ts'
 import type { Ejecutor } from '../pos/db.ts'
 import { ErrorPos } from '../pos/errores.ts'
-import { armarAlcance, elegirSucursal } from './alcance.ts'
+import { armarAlcance, elegirSucursal, textoSoloMira } from './alcance.ts'
 import type { ActorPos, AlcanceSucursales, FilaSucursal, SucursalRef } from './alcance.ts'
 
 /** Lo que ve el usuario, sin elegir todavía en cuál está: eso lo dice cada pedido. */
@@ -23,6 +24,15 @@ export async function alcanceDeUsuario(usuarioId: number, permisos: ReadonlySet<
 export async function emisionDe(c: Ejecutor, sucursalId: number): Promise<{ establecimiento: string; punto: string } | null> {
     const [fila] = await consultar<{ establecimiento: string; punto: string }>('SELECT establecimiento, punto FROM pos.sucursales WHERE id = $1 AND establecimiento IS NOT NULL', [sucursalId], c)
     return fila ?? null
+}
+
+/**
+ * Sigue abierta, y no se cierra hasta que termine esta transacción: el alcance del pedido es de cuando llegó. Lo pide, antes de cualquier
+ * otro bloqueo, lo que guarda algo en la sucursal sin pasar por una caja abierta, que ya impide cerrarla.
+ */
+export async function exigirSucursalAbierta(c: PoolClient, sucursalId: number): Promise<void> {
+    const [s] = await consultar<{ nombre: string; activa: boolean }>('SELECT nombre, activa FROM pos.sucursales WHERE id = $1 FOR SHARE', [sucursalId], c)
+    if (!s.activa) throw new ErrorPos('SIN_PERMISO', textoSoloMira(s))
 }
 
 /** Para lo que se imprime o se exporta: qué sucursal es, y si hay más de una (con una sola no se la nombra). */

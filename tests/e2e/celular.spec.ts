@@ -1,6 +1,7 @@
 // En un celular (390 px): todas las secciones, Configuración y Salir están en el menú; el total de la venta queda a la
 // vista mientras se busca y el ticket no se corta. En los diálogos de una venta, todos los botones y campos se alcanzan.
-import { abrirVenta, agregar, apiComo, cerrarResultado, cobrar, cortados, crearArticulo, entrar, esperarFacturaAprobada, expect, menu, test } from './utils.ts'
+import { randomUUID } from 'node:crypto'
+import { abrirVenta, agregar, apiComo, cajasApi, cerrarResultado, cobrar, cortados, crearArticulo, datoDe, entrar, esperarFacturaAprobada, expect, menu, test } from './utils.ts'
 
 test.use({ viewport: { width: 390, height: 844 }, hasTouch: true })
 
@@ -93,6 +94,43 @@ test('E2E-CEL-02: en el producto, el detalle de la venta y la devolución ningú
     const producto = page.getByRole('dialog', { name: nombre })
     await expect(producto.getByLabel('Nombre presentación 1')).toBeVisible()
     expect(await cortados(producto)).toEqual([])
+})
+
+test('E2E-CEL-05: el detalle de una venta larga entra en la ventana, con sus datos enteros, sea cual sea el tamaño de letra', async ({ page }) => {
+    const lotes = Array.from({ length: 14 }, (_, n) => ({ numero: `LAR-${n + 1}`, diasVencimiento: 300 + n, saldo: 1 }))
+    const a = await crearArticulo({ sku: 'E2E-CEL-LAR', nombre: 'E2E Venta Larga', precio: 1000, lotes })
+    const items = lotes.map((l) => ({ presentacionId: a.presentacionId, loteId: a.lotes[l.numero], cantidad: 1 }))
+    const api = await apiComo('administrador')
+    const caja = (await cajasApi(api)).find((c) => c.nombre === 'Caja 1')
+    const cliente = { documento: '4567890', documentoTipo: 1, nombre: 'Cliente E2E con un nombre bastante largo' }
+    const { venta } = await datoDe<{ venta: { id: number } }>(await api.post('/api/ventas', {
+        data: { idempotencia: randomUUID(), cajaId: caja?.id, cliente, items, pagos: [{ tipo: 'efectivo', monto: items.length * 1000 }] },
+    }))
+    await esperarFacturaAprobada(api, venta.id)
+    await api.dispose()
+
+    await entrar(page, 'administrador')
+    const detalle = await abrirVenta(page, venta.id)
+    await expect(detalle.getByRole('button', { name: 'Devolver' })).toBeEnabled()
+    const fallas: string[] = []
+    for (const [width, height] of [[390, 844], [360, 640], [768, 1024], [1366, 590], [1366, 768]]) for (const escala of ['100', '125']) {
+        await page.setViewportSize({ width, height })
+        await page.evaluate((e) => { document.documentElement.dataset.escala = e }, escala)
+        const mal = await detalle.evaluate((d) => {
+            const r = d.getBoundingClientRect()
+            // La tabla de productos se desplaza dentro de su recuadro.
+            const afuera = [...d.querySelectorAll('*')].filter((e) => !e.closest('table')).filter((e) => {
+                const { left, right, width } = e.getBoundingClientRect()
+                return width > 0 && (left < r.left || right > r.right)
+            })
+            return [
+                ...(r.top < 0 || r.bottom > innerHeight || r.left < 0 || r.right > innerWidth ? [`el diálogo va de ${Math.round(r.top)} a ${Math.round(r.bottom)}`] : []),
+                ...afuera.map((e) => `«${e.textContent}» empieza en ${Math.round(e.getBoundingClientRect().left)}`),
+            ]
+        })
+        fallas.push(...mal.map((m) => `${width}×${height} al ${escala} %: ${m}`))
+    }
+    expect(fallas).toEqual([])
 })
 
 test('E2E-CEL-04: el kardex y el ajuste de stock entran en la pantalla', async ({ page }) => {

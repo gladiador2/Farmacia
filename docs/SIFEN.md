@@ -91,6 +91,10 @@ Notas:
   ([docs/FARMACIA.md](./FARMACIA.md) §13). Con una sola se usa «Emisión por defecto»; al agregar la segunda, la primera se queda con
   ese establecimiento y ese punto, y «Emisión por defecto» vale solo para lo que se emite a mano. La configuración es de toda la
   empresa: la cambia quien ve todas las sucursales.
+- **Dejar de usar un establecimiento o un punto:** en la pestaña «Empresa», «Desactivar»; se vuelve a activar desde el mismo lugar. Con uno
+  inactivo no se factura: la venta se rechaza antes de cobrar y el aviso dice cuál es. Lo ya emitido no cambia. Por la API es
+  `PUT /api/sifen/configuracion/establecimientos/{codigo}` con `"activo": false`, y reemplaza todos sus datos: hay que mandar también los
+  que no cambian.
 - **Producción:** `PUT /api/sifen/configuracion/sifen` con `{ "ambiente": "prod", "modoEnvio": "sincrono",
   "confirmarProduccion": true }`. El sistema rechaza el cambio (código `CONFLICTO`, con la lista de faltantes) si no
   hay certificado activo y vigente del mismo RUC que el emisor, CSC de producción, o una numeración de factura con un

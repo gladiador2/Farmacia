@@ -1058,6 +1058,8 @@ Lo que encontró la revisión final de toda la rama, ya corregido:
 - La bitácora de una receta repetida daba el número de la venta de la otra sucursal (I-SUC-56).
 - Se podía cerrar una sucursal con facturas que SIFEN todavía no había contestado (I-SUC-53).
 - Si a alguien le sacaban la sucursal con la pantalla abierta, la pantalla repetía los mismos pedidos sin parar (E2E-SUC-04).
+- Un ingreso, un ajuste o una caja nueva que se guardaba justo mientras se cerraba su sucursal quedaba en la cerrada, sin aviso
+  (I-SUC-60).
 - `DEPLOYMENT.md` dejaba el respaldo de la base en una carpeta que se sube al repositorio, no decía parar el servidor y compilaba
   después de migrar.
 - Con los comandos enteros fallaban una prueba de datos (I-SUC-48) y dos de pantalla (E2E-COMP-01 y E2E-FEFO-02), que se chocaban con

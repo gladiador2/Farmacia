@@ -4,9 +4,11 @@ import { after, before, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { editarUsuario } from '../auth/usuarios.ts'
 import { abrirCaja, cerrarArqueo } from '../caja/arqueos.ts'
-import { cajasPara } from '../caja/cajas.ts'
+import { cajasPara, crearCaja, editarCaja } from '../caja/cajas.ts'
 import { crearArticulo } from '../catalogo/articulos.ts'
-import { consultar, enTransaccion } from '../pos/db.ts'
+import { cambiarEstadoLote } from '../inventario/lotes.ts'
+import { ajustar, ingresarMercaderia } from '../inventario/movimientos.ts'
+import { consultar, enTransaccion, pool } from '../pos/db.ts'
 import { ErrorPos } from '../pos/errores.ts'
 import { articuloConLote, crearUsuarioConRol, datosArticulo, dosSucursales, ventaCargada } from '../pos/pruebas/fixtures.ts'
 import type { SucursalDePrueba, UsuarioDePrueba } from '../pos/pruebas/fixtures.ts'
@@ -36,7 +38,7 @@ after(async () => {
             await c.query('DELETE FROM pos.arqueo_medios WHERE arqueo_id IN (SELECT a.id FROM pos.arqueos a JOIN pos.cajas k ON k.id = a.caja_id WHERE k.sucursal_id = $1)', [s.id])
             await c.query('DELETE FROM pos.arqueos WHERE caja_id IN (SELECT id FROM pos.cajas WHERE sucursal_id = $1)', [s.id])
             await c.query('DELETE FROM pos.venta_pagos WHERE venta_id IN (SELECT id FROM pos.ventas WHERE sucursal_id = $1)', [s.id])
-            for (const tabla of ['bitacora', 'movimientos_caja', 'devoluciones', 'ventas', 'cajas', 'movimientos_stock', 'lotes', 'usuario_sucursales']) {
+            for (const tabla of ['bitacora', 'movimientos_caja', 'devoluciones', 'ventas', 'cajas', 'movimientos_stock', 'ingresos', 'lotes', 'usuario_sucursales']) {
                 await c.query(`DELETE FROM pos.${tabla} WHERE sucursal_id = $1`, [s.id])
             }
             await c.query('DELETE FROM pos.sucursales WHERE id = $1', [s.id])
@@ -134,8 +136,13 @@ test('I-SUC-52: la que ya estaba se queda con su establecimiento; la nueva nace 
     await noDeja([FALTA.caja])
     await consultar('UPDATE pos.cajas SET activa = true WHERE sucursal_id = $1', [sur.id])
     await consultar("UPDATE sifen.puntos_expedicion SET activo = false WHERE establecimiento = '003'")
-    await noDeja(['El punto 003-001 está inactivo'])
+    const INACTIVO = { punto: 'El punto 003-001 está inactivo: se activa en «Factura electrónica»', establecimiento: 'El establecimiento 003 está inactivo: se activa en «Factura electrónica»' }
+    await noDeja([INACTIVO.punto])
+    await consultar("UPDATE sifen.establecimientos SET activo = false WHERE codigo = '003'")
+    await noDeja([INACTIVO.establecimiento, INACTIVO.punto])
     await consultar("UPDATE sifen.puntos_expedicion SET activo = true WHERE establecimiento = '003'")
+    await noDeja([INACTIVO.establecimiento])
+    await consultar("UPDATE sifen.establecimientos SET activo = true WHERE codigo = '003'")
 
     // Un producto que se cargó justo mientras se creaba la sucursal no la vio: se completa al activarla.
     await enTransaccion(async (c) => {
@@ -215,4 +222,61 @@ test('I-SUC-53: no se cierra la única activa, ni con la caja abierta o algo sin
         await consultar("SELECT detalle FROM pos.bitacora WHERE accion = 'sucursal.editar' AND entidad_id = $1 ORDER BY id", [String(sur.id)]),
         [true, false, true].map((activa) => ({ detalle: { cambios: { activa: { antes: !activa, despues: activa } } } }))
     )
+})
+
+/** Espera a que haya `n` operaciones de esta base detenidas por un bloqueo. */
+async function detenidas(n: number): Promise<void> {
+    for (let i = 0; i < 200; i++) {
+        const [f] = await consultar<{ n: number }>("SELECT count(*)::int AS n FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'")
+        if (f.n >= n) return
+        await new Promise((ok) => setTimeout(ok, 15))
+    }
+    throw new Error(`no hay ${n} operaciones esperando`)
+}
+
+test('I-SUC-60: el cierre espera a lo que se está guardando, y lo que llega después no queda guardado en una cerrada', async () => {
+    // Pedidos que llegaron antes del cierre: para ellos la sucursal todavía está abierta.
+    const enSur = await actorDeProceso(admin.id, sur.id)
+    const { articulo, loteId } = await articuloConLote({ usuarioId: admin.id, cantidad: 0, sucursalId: sur.id })
+    const unidad = articulo.presentaciones.find((p) => p.factor === 1)
+    assert.ok(unidad)
+    const ingresar = (lote: string) =>
+        ingresarMercaderia({ proveedor: 'Droguería', items: [{ articuloId: articulo.id, presentacionId: unidad.id, cantidad: 9, lote, vencimiento: '2098-01-31' }] }, enSur)
+
+    const otra = await pool.connect()
+    try {
+        await otra.query('BEGIN')
+        await otra.query('SELECT id FROM pos.articulos WHERE id = $1 FOR UPDATE', [articulo.id])
+        const guardando = ingresar('A-TIEMPO')
+        await detenidas(1)
+        // El stock que pide confirmar ya cuenta el del ingreso.
+        const cierre = assert.rejects(editar({ activa: false }), falla('REQUIERE_CONFIRMACION', 'En «Sur» hay stock de 2 productos: con la sucursal cerrada no se puede vender ni ajustar'))
+        await Promise.race([cierre, detenidas(2)])
+        await otra.query('COMMIT')
+        await guardando
+        await cierre
+    } finally {
+        await otra.query('ROLLBACK')
+        otra.release()
+    }
+
+    assert.equal((await editar({ activa: false, confirmar: true })).activa, false)
+    const [caja] = await cajasPara(enSur)
+    const foto = async () => [
+        await consultar('SELECT id, numero, saldo, estado FROM pos.lotes WHERE sucursal_id = $1 ORDER BY id', [sur.id]),
+        await consultar('SELECT id, nombre, activa FROM pos.cajas WHERE sucursal_id = $1 ORDER BY id', [sur.id]),
+        await consultar('SELECT (SELECT count(*) FROM pos.ingresos WHERE sucursal_id = $1) AS ingresos, (SELECT count(*) FROM pos.movimientos_stock WHERE sucursal_id = $1) AS movimientos, (SELECT count(*) FROM pos.bitacora WHERE sucursal_id = $1) AS bitacora', [sur.id]),
+    ]
+    const antes = await foto()
+    const llegaTarde: Record<string, () => Promise<unknown>> = {
+        ingreso: () => ingresar('TARDE'),
+        ajuste: () => ajustar({ loteId, tipo: 'ajuste_positivo', cantidad: 3, motivo: 'Sobraban tres' }, enSur),
+        'estado de un lote': () => cambiarEstadoLote(loteId, { estado: 'cuarentena', motivo: 'Llegó mojado' }, enSur),
+        'caja nueva': () => crearCaja({ nombre: 'Tardía' }, enSur),
+        'nombre de una caja': () => editarCaja(caja.id, { nombre: 'Otra' }, enSur),
+    }
+    for (const [cual, guardar] of Object.entries(llegaTarde)) {
+        await assert.rejects(guardar(), falla('SIN_PERMISO', '«Sur» está cerrada: solo podés ver sus datos'), cual)
+    }
+    assert.deepEqual(await foto(), antes)
 })

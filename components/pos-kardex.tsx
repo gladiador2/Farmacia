@@ -90,12 +90,14 @@ export default function PosKardex() {
     {aviso && <p className={styles.moduleNotice} role="status">{aviso}</p>}
     {ajusta && <AvisoDelFiltro filtro={filtro}/>}
     <div className={styles.tablePanel}>
-      <div className={`${styles.tableToolbar} ${filtro.hay ? deFiltro.barra : ''}`}>
+      <div className={styles.tableToolbar}>
         <div className={styles.searchBox}><Search size={16}/><input value={q} onChange={(e) => setQ(e.target.value)} maxLength={60} placeholder="Producto, código o lote" aria-label="Buscar en el kardex"/></div>
         <div className={styles.filterPills} role="group" aria-label="Ver ingresos o salidas">{porSentido('', 'Todos')}{porSentido('entrada', 'Ingresos')}{porSentido('salida', 'Salidas')}</div>
         <FiltroSucursal filtro={filtro} onCambio={() => { setPagina(1); setListado(null); setAviso('') }}/>
-        <label className={styles.cardSelectLabel}><span>Desde</span><input type="date" value={desde} max={hasta || undefined} onChange={(e) => { setDesde(e.target.value); setPagina(1) }}/></label>
-        <label className={styles.cardSelectLabel}><span>Hasta</span><input type="date" value={hasta} min={desde || undefined} onChange={(e) => { setHasta(e.target.value); setPagina(1) }}/></label>
+        <div className={deFiltro.grupo}>
+          <label className={styles.cardSelectLabel}><span>Desde</span><input type="date" value={desde} max={hasta || undefined} onChange={(e) => { setDesde(e.target.value); setPagina(1) }}/></label>
+          <label className={styles.cardSelectLabel}><span>Hasta</span><input type="date" value={hasta} min={desde || undefined} onChange={(e) => { setHasta(e.target.value); setPagina(1) }}/></label>
+        </div>
       </div>
       {error && <p className={styles.logoError} role="alert">{error}</p>}
       <div className={styles.tableWrap}><table className={styles.dataTable}>

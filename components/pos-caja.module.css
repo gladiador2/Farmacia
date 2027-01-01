@@ -256,12 +256,6 @@ section.ancho {
   flex-wrap: wrap;
 }
 
-div.barra {
-  height: auto;
-  min-height: 62px;
-  padding-block: 10px;
-}
-
 /* De dónde sale cada operación: el cliente y el motivo se leen enteros. */
 .detalle {
   display: block;

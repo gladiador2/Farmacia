@@ -1,5 +1,6 @@
 // Recorre todas las secciones del menú, con sus pestañas, y junta lo que está mal dibujado: campos sin marco, casillas encima de su
-// texto y, a 390 px, lo que ensancha la página o no entra en su botón. E2E-APA-03 lo hace con una sucursal y E2E-SUC-07 con dos.
+// texto y, en el celular, en una tablet y en una PC con letra grande, lo que ensancha la página, lo que queda cortado sin poder llegar
+// y lo que no entra en su botón. E2E-APA-03 lo hace con una sucursal y E2E-SUC-07 con dos.
 import type { Page } from '@playwright/test'
 import { expect } from './utils.ts'
 
@@ -32,6 +33,22 @@ function malDibujados(page: Page): Promise<{ campos: number; fallas: string[] }>
 const textosQueNoEntran = (page: Page): Promise<string[]> => page.locator('main').evaluate((m) =>
     [...m.querySelectorAll<HTMLElement>('button, a')].filter((b) => b.offsetParent && b.scrollHeight > b.clientHeight + 1).map((b) => b.innerText.trim() || (b.getAttribute('aria-label') ?? b.tagName)))
 
+/** Botones y campos cortados por el borde de su recuadro. Dentro de algo que se desplaza (una tabla ancha) se puede llegar a ellos. */
+const inalcanzables = (page: Page): Promise<string[]> => page.evaluate(() => {
+    const cortado = (e: Element) => {
+        let borde = e.parentElement
+        while (borde && borde !== document.documentElement && getComputedStyle(borde).overflowX === 'visible') borde = borde.parentElement
+        if (!borde || ['auto', 'scroll'].includes(getComputedStyle(borde).overflowX)) return false
+        const [a, b] = [e.getBoundingClientRect(), borde.getBoundingClientRect()]
+        return a.width > 1 && (a.right > b.right + 1 || a.left < b.left - 1)
+    }
+    return [...document.querySelectorAll('button, a, input, select, textarea')].filter(cortado)
+        .map((e) => (e.getAttribute('aria-label') ?? (e.closest('label') ?? e).textContent ?? e.tagName).trim().slice(0, 60))
+})
+
+/** Ancho, alto y tamaño de letra: el celular, una tablet parada y dos PC chicas con letra grande. */
+const TAMANOS = [[390, 844, '125'], [390, 844, '100'], [768, 1024, '100'], [900, 768, '125'], [1024, 768, '125']] as const
+
 export interface Recorrido {
     fallas: string[]
     /** Cuántos campos tiene cada pantalla: que no pase por no haber encontrado nada para revisar. */
@@ -52,15 +69,18 @@ export async function recorrerPantallas(page: Page, preparar: (pantalla: string)
         campos[pantalla] = r.campos
         fallas.push(...r.fallas.map((f) => `${pantalla}: ${f}`))
         // Una tabla ancha se desplaza dentro de su recuadro, no con toda la página.
-        await page.setViewportSize({ width: 390, height: 844 })
-        for (const escala of ['125', '100']) {
+        for (const [width, height, escala] of TAMANOS) {
+            await page.setViewportSize({ width, height })
             const ancho = await page.evaluate((e) => {
                 document.documentElement.dataset.escala = e
                 return document.documentElement.scrollWidth
             }, escala)
-            if (ancho > 390) fallas.push(`${pantalla}: en el celular, al ${escala} %, se ensancha a ${ancho} px`)
-            fallas.push(...(await textosQueNoEntran(page)).map((t) => `${pantalla}: en el celular, al ${escala} %, no entra el texto de «${t}»`))
+            const donde = `${pantalla}: a ${width} px, al ${escala} %,`
+            if (ancho > width) fallas.push(`${donde} se ensancha a ${ancho} px`)
+            fallas.push(...(await inalcanzables(page)).map((t) => `${donde} queda cortado «${t}»`))
+            fallas.push(...(await textosQueNoEntran(page)).map((t) => `${donde} no entra el texto de «${t}»`))
         }
+        await page.evaluate(() => { document.documentElement.dataset.escala = '100' })
         await page.setViewportSize(pc)
     }
     const menu = page.getByRole('navigation', { name: 'Navegación principal' }).getByRole('button')

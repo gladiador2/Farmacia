@@ -91,7 +91,13 @@ function TarjetaArticulo({ articulo, onAgregar }: { articulo: ArticuloCatalogo; 
   const presentaciones = presentacionesEnVenta(articulo)
   const principios = articulo.principios.map((p) => [p.nombre, p.concentracion].filter(Boolean).join(' ')).join(' + ')
   return <article className={`${styles.productCard} ${styles[articulo.color] ?? ''}`}>
-    <div className={styles.productVisual}><span>{articulo.icono}</span><small>{articulo.categoria}</small></div>
+    <div className={styles.productVisual}>
+      <span>{articulo.icono}</span>
+      <div className={styles.productTags}>
+        <small>{articulo.categoria}</small>
+        {articulo.saldoVendible <= articulo.stockMinimo && <div className={styles.stockWarning}><AlertTriangle size={12}/> {contar(articulo.saldoVendible, articulo.unidadBase)}</div>}
+      </div>
+    </div>
     <div className={styles.productInfo}>
       <strong>{articulo.nombreComercial}</strong>
       <span className={styles.productMeta}>{articulo.sku}{articulo.laboratorio ? ` · ${articulo.laboratorio}` : ''}</span>
@@ -104,7 +110,6 @@ function TarjetaArticulo({ articulo, onAgregar }: { articulo: ArticuloCatalogo; 
         <span className={styles.addPrecio}>{p.precioLista ? <s title="Precio de lista (caja)">{money(p.precioLista)}</s> : null}Gs. {money(p.precio)}</span>
       </button>)}
     </div>
-    {articulo.saldoVendible <= articulo.stockMinimo && <span className={styles.stockWarning}><AlertTriangle size={12}/> {contar(articulo.saldoVendible, articulo.unidadBase)}</span>}
   </article>
 }
 
@@ -131,8 +136,8 @@ function ResultadoModal({ resultado, impresion, onCerrar }: { resultado: Resulta
       {resultado.advertencias.map((a) => <p key={a} className={styles.paymentNote}>{a}</p>)}
       {error && <p className={styles.logoError} role="alert">{error}</p>}
       {conKude
-        ? <iframe title={`KuDE de la venta ${id}`} src={`/api/ventas/${id}/kude`} style={{ width: '100%', height: '60vh', border: 0 }}/>
-        : ticket && <div style={{ display: 'flex', justifyContent: 'center', maxHeight: '60vh', overflow: 'auto' }}><PosTicketPreview renglones={ticket.renglones} anchoPapel={ticket.config.anchoPapel}/></div>}
+        ? <iframe title={`KuDE de la venta ${id}`} src={`/api/ventas/${id}/kude`} style={{ width: '100%', height: 'calc(var(--alto-ventana) * 0.6)', border: 0 }}/>
+        : ticket && <div style={{ display: 'flex', justifyContent: 'center', maxHeight: 'calc(var(--alto-ventana) * 0.6)', overflow: 'auto' }}><PosTicketPreview renglones={ticket.renglones} anchoPapel={ticket.config.anchoPapel}/></div>}
       <div className={styles.modalActions}>
         <button className={styles.secondaryButton} onClick={onCerrar}>Nueva venta</button>
         {conKude ? <a className={styles.primarySmall} href={`/api/ventas/${id}/kude`} target="_blank" rel="noreferrer"><Printer size={15}/> Abrir KuDE</a>
@@ -556,7 +561,7 @@ export default function PosVenta({ mode, onMode }: { mode: PosMode; onMode: (mod
     <div className={estilosClasica.ayuda}><span><kbd>F2</kbd> Buscar</span><span><kbd>↑</kbd> <kbd>↓</kbd> Elegir producto</span><span><kbd>Enter</kbd> Agregar</span><span><kbd>F8</kbd> Cobrar</span><span><kbd>Esc</kbd> Cerrar</span></div>
   </div>
 
-  const tactil = () => <>
+  const tactil = () => <div className={estilos.zona}><div className={styles.workspace}>
     <section className={styles.catalogPane}>
       {avisoCaja(estilos.avisoCaja)}
       <div className={styles.pageHeading}><div><span className={styles.eyebrow}>{fecha}</span><h1>Hola, {usuario.nombre.split(' ')[0]}</h1><p>{sucursal.propia ? 'Lista para una nueva venta.' : 'Precios y stock de esta sucursal.'}</p></div><div className={estilos.modo}>{elegirModo}</div></div>
@@ -616,9 +621,9 @@ export default function PosVenta({ mode, onMode }: { mode: PosMode; onMode: (mod
       </div>
       <div className={styles.cartActions}><button className={styles.payButton} onClick={abrirCobro} disabled={!lineas.length}><CreditCard size={18}/> Cobrar <kbd>F8</kbd><span>Gs. {money(total)}</span></button></div>
     </section>
-  </>
+  </div></div>
 
-  return <div className={clasico ? estilosClasica.raiz : styles.workspace} onClick={alClic}>
+  return <div className={estilos.raiz} onClick={alClic}>
     {clasico ? clasica() : tactil()}
 
     {aviso && <div role="status" className={`${styles.toast} ${aviso.bien ? '' : estilos.avisoAtencion} ${clasico ? estilosClasica.aviso : ''}`}>{aviso.bien ? <Check size={17}/> : <AlertTriangle size={17}/>}{aviso.texto}<button onClick={() => setAviso(null)} aria-label="Cerrar aviso"><X size={15}/></button></div>}

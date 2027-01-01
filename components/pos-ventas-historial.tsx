@@ -20,6 +20,7 @@ import PosTicketModal from './pos-ticket-modal'
 import { useBuscador } from './usar-buscador'
 import { useEscape } from './usar-escape'
 import deFiltro from './pos-filtro-sucursal.module.css'
+import estilos from './pos-ventas-historial.module.css'
 import styles from './pos-workspace.module.css'
 
 const ESTADOS: { valor: EstadoVenta | ''; texto: string }[] = [
@@ -128,7 +129,7 @@ function DetalleVenta({ id, onCerrar, onCambio }: { id: number; onCerrar: () => 
   const deOtra = venta && impedimento(usuario.alcance, venta.sucursal.id, 'Ya no podés ver esta venta')
 
   return <div className={styles.modalBackdrop} role="presentation">
-    <section className={styles.kudeModal} role="dialog" aria-modal="true" aria-labelledby="venta-titulo" style={{ maxWidth: 980, width: '95vw', maxHeight: '92vh', overflow: 'auto' }}>
+    <section className={`${styles.kudeModal} ${estilos.detalle}`} role="dialog" aria-modal="true" aria-labelledby="venta-titulo">
       <div className={styles.modalHeading}>
         <div><span className={styles.eyebrow}>{venta ? `${fechaHora(venta.fecha)} · ${venta.usuario}${unaSola(usuario.alcance) ? '' : ` · ${venta.sucursal.nombre}`}` : 'CARGANDO'}</span><h2 id="venta-titulo">Venta N° {id}</h2></div>
         <button onClick={onCerrar} aria-label="Cerrar"><X size={19}/></button>
@@ -136,7 +137,7 @@ function DetalleVenta({ id, onCerrar, onCambio }: { id: number; onCerrar: () => 
       {error && <p className={styles.logoError} role="alert">{error}</p>}
       {aviso && <p className={styles.paymentNote} role="status">{aviso}</p>}
       {venta && <>
-        <div className={styles.formActions}>
+        <div className={estilos.datos}>
           <EstadoVentaChip estado={venta.estado}/>
           <span>Cliente: <b>{venta.cliente ?? 'Sin nombre'}</b></span>
           {venta.documento ? <span>Factura <b>{venta.documento.numero}</b> <span className={claseDocumento(venta.documento)}>{venta.documento.estadoEtiqueta}</span></span> : <span>Sin factura electrónica</span>}
@@ -254,12 +255,14 @@ export default function PosVentasHistorial() {
     <div className={styles.sectionTitle}><div><span className={styles.eyebrow}>VENTAS Y COMPROBANTES</span><h1>Historial de ventas</h1><p>Cada venta con su factura electrónica, devoluciones y anulación.</p></div>
       <button className={styles.secondaryButton} onClick={() => setVersion((v) => v + 1)}><RefreshCw size={15}/> Actualizar</button></div>
     <div className={styles.tablePanel}>
-      <div className={`${styles.tableToolbar} ${filtro.hay ? deFiltro.barra : ''}`}>
+      <div className={styles.tableToolbar}>
         <div className={styles.searchBox}><Search size={16}/><input value={q} onChange={(e) => setQ(e.target.value)} placeholder="N° de venta o factura, RUC, cédula o cliente" aria-label="Buscar ventas"/></div>
         <div className={styles.filterPills} role="group" aria-label="Filtrar por estado">{ESTADOS.map((e) => <button key={e.valor} type="button" className={estado === e.valor ? styles.filterSelected : ''} onClick={() => { setEstado(e.valor); setPagina(1) }}>{e.texto}{estado === e.valor && listado ? <span>{listado.total}</span> : null}</button>)}</div>
         <FiltroSucursal filtro={filtro} onCambio={() => { setPagina(1); setListado(null) }}/>
-        <label className={styles.cardSelectLabel}><span>Desde</span><input type="date" value={desde} max={hasta || undefined} onChange={(e) => { setDesde(e.target.value); setPagina(1) }}/></label>
-        <label className={styles.cardSelectLabel}><span>Hasta</span><input type="date" value={hasta} min={desde || undefined} onChange={(e) => { setHasta(e.target.value); setPagina(1) }}/></label>
+        <div className={deFiltro.grupo}>
+          <label className={styles.cardSelectLabel}><span>Desde</span><input type="date" value={desde} max={hasta || undefined} onChange={(e) => { setDesde(e.target.value); setPagina(1) }}/></label>
+          <label className={styles.cardSelectLabel}><span>Hasta</span><input type="date" value={hasta} min={desde || undefined} onChange={(e) => { setHasta(e.target.value); setPagina(1) }}/></label>
+        </div>
       </div>
       {error && <p className={styles.logoError} role="alert">{error}</p>}
       <div className={styles.tableWrap}><table className={styles.dataTable}>

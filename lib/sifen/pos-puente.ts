@@ -51,7 +51,8 @@ export async function puntosActivos(c: Ejecutor): Promise<(Emision & { nombre: s
 export async function faltaParaEmitir(c: Ejecutor, e: Emision): Promise<string[]> {
   const cual = `${e.establecimiento}-${e.punto}`;
   const [establecimiento, punto] = [await obtenerEstablecimiento(c, e.establecimiento), await obtenerPunto(c, e.establecimiento, e.punto)];
-  if (!establecimiento?.activo || !punto?.activo) return [`El punto ${cual} está inactivo`];
+  const inactivos = [...(establecimiento?.activo ? [] : [`El establecimiento ${e.establecimiento}`]), ...(punto?.activo ? [] : [`El punto ${cual}`])];
+  if (inactivos.length > 0) return inactivos.map((x) => `${x} está inactivo: se activa en «Factura electrónica»`);
   const ambiente = await leerConfig('sifen.ambiente', c);
   const fecha = ahoraParaguay().slice(0, 10);
   const faltan: string[] = [];

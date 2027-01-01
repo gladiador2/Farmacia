@@ -6,22 +6,6 @@
   text-overflow: ellipsis;
 }
 
-/* Con un filtro más, la barra puede no alcanzar: baja de renglón en lugar de apretar lo que ya tiene. */
-div.barra {
-  flex-wrap: wrap;
-  height: auto;
-  min-height: 62px;
-  padding-block: 10px;
-}
-
-/* Primero cede el buscador. */
-@media (min-width: 651px) {
-  .barra > div:first-child {
-    flex: 1 1 220px;
-    max-width: 360px;
-  }
-}
-
 /* En las tablas nada baja de renglón. Un nombre de sucursal sí, antes que esconder la última columna. */
 td.sucursal {
   min-width: 96px;
@@ -41,6 +25,7 @@ div.titulo {
   flex: 1 1 260px;
 }
 
+/* Lo que va junto: si la barra no alcanza, baja de renglón entero. */
 .grupo {
   display: flex;
   flex-wrap: wrap;

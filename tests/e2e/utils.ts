@@ -162,6 +162,12 @@ export interface ArticuloNuevo {
     /** Precio de lista (caja): mayor que `precio`. */
     precioLista?: number
     condicionVenta?: 'venta_libre' | 'bajo_receta' | 'controlado_psicotropico'
+    /** «Pruebas E2E» si no se dice. */
+    categoria?: string
+    /** En qué se cuenta el stock; «unidad» si no se dice. */
+    unidad?: string
+    /** Con este stock o menos, la tarjeta y las alertas avisan. */
+    stockMinimo?: number
     lotes: LoteNuevo[]
 }
 
@@ -185,8 +191,8 @@ export async function crearArticulo(a: ArticuloNuevo): Promise<ArticuloCreado> {
         await c.query('BEGIN')
         const { rows: [art] } = await c.query<{ id: number }>(
             `INSERT INTO pos.articulos (sku, nombre_comercial, categoria, rubro, laboratorio, unidad_base, controla_lote, condicion_venta, es_controlado, stock_minimo, color, icono)
-             VALUES ($1, $2, 'Pruebas E2E', 'farmacia', 'Laboratorio E2E', 'unidad', true, $3, $4, 0, 'mint', '◈') RETURNING id`,
-            [a.sku, a.nombre, a.condicionVenta ?? 'venta_libre', a.condicionVenta === 'controlado_psicotropico']
+             VALUES ($1, $2, $5, 'farmacia', 'Laboratorio E2E', $6, true, $3, $4, $7, 'mint', '◈') RETURNING id`,
+            [a.sku, a.nombre, a.condicionVenta ?? 'venta_libre', a.condicionVenta === 'controlado_psicotropico', a.categoria ?? 'Pruebas E2E', a.unidad ?? 'unidad', a.stockMinimo ?? 0]
         )
         const { rows: [pres] } = await c.query<{ id: number }>(
             `INSERT INTO pos.presentaciones (articulo_id, nombre, factor, precio, precio_lista, codigo_item, es_base, orden)

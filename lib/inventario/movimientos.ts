@@ -13,6 +13,7 @@ import { bajaPorVencimiento } from '../farmacia/fefo.ts'
 import { contar, fechaDia } from '../format.ts'
 import { enCual, exigirActual, soloLaActual, sucursalDe } from '../sucursales/alcance.ts'
 import type { ActorPos, SucursalRef } from '../sucursales/alcance.ts'
+import { exigirSucursalAbierta } from '../sucursales/sucursales.ts'
 import { AVISOS_INGRESO, avisosDelIngreso } from './avisos-ingreso.ts'
 import type { LoteQueEntra } from './avisos-ingreso.ts'
 import { contextoLotes } from './lotes.ts'
@@ -148,6 +149,7 @@ export async function ingresarMercaderia(datos: IngresoEntrada, actor: ActorPos)
                 const previo = await ingresoRegistrado(c, idempotencia, hash, actor)
                 if (previo) return previo
             }
+            await exigirSucursalAbierta(c, sucursalId)
             const articuloIds = [...new Set(d.items.map((i) => i.articuloId))]
             await bloquearArticulosYLotes(c, articuloIds, [])
             const articulos = await consultar<{ id: number; nombre_comercial: string; controla_lote: boolean; activo: boolean }>(
@@ -300,6 +302,7 @@ export async function ajustar(datos: AjusteEntrada, actor: ActorPos): Promise<Re
                 throw new ErrorPos('SIN_PERMISO', 'Ajustar un medicamento controlado exige el permiso farmacia.controlados.ajustar')
             }
             if (d.tipo === 'baja_vencimiento') await exigirVencido(c, lote)
+            await exigirSucursalAbierta(c, lote.sucursal_id)
             await bloquearArticulosYLotes(c, [lote.articulo_id], [d.loteId])
             const cantidad = d.tipo === 'ajuste_positivo' ? d.cantidad : -d.cantidad
             const hecho = await ajusteYaHecho(c, d, lote.numero, cantidad, usuarioId)

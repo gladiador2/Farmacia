@@ -595,7 +595,7 @@
 
     .panel {
         justify-content: flex-start;
-        padding-top: clamp(26px, 8vh, 64px);
+        padding-top: clamp(26px, calc(var(--alto-ventana) * 0.08), 64px);
         gap: 14px;
     }
 

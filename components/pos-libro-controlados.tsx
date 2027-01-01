@@ -98,7 +98,7 @@ export default function PosLibroControlados() {
     </div>
 
     <div className={styles.tablePanel}>
-      <div className={`${styles.tableToolbar} ${filtro.hay ? deFiltro.barra : ''}`}>
+      <div className={styles.tableToolbar}>
         <FiltroSucursal filtro={filtro} onCambio={alCambiarDeSucursal} deAUna/>
         <label className={styles.cardSelectLabel}><span>Artículo</span>
           <select value={articuloId ?? ''} onChange={(e) => setArticuloId(e.target.value ? Number(e.target.value) : null)} disabled={!articulos?.length}>
@@ -106,8 +106,10 @@ export default function PosLibroControlados() {
             {articulos?.map((a) => <option key={a.id} value={a.id}>{a.nombre} · {a.sku}{a.esControlado ? '' : ' (ya no es controlado)'}</option>)}
           </select>
         </label>
-        <label className={styles.cardSelectLabel}><span>Desde</span><input type="date" value={desde} max={hasta || undefined} onChange={(e) => setDesde(e.target.value)}/></label>
-        <label className={styles.cardSelectLabel}><span>Hasta</span><input type="date" value={hasta} min={desde || undefined} onChange={(e) => setHasta(e.target.value)}/></label>
+        <div className={deFiltro.grupo}>
+          <label className={styles.cardSelectLabel}><span>Desde</span><input type="date" value={desde} max={hasta || undefined} onChange={(e) => setDesde(e.target.value)}/></label>
+          <label className={styles.cardSelectLabel}><span>Hasta</span><input type="date" value={hasta} min={desde || undefined} onChange={(e) => setHasta(e.target.value)}/></label>
+        </div>
         <button className={styles.secondaryButton} onClick={() => void verificar(false)} disabled={verificando || articuloId === null}><ShieldCheck size={15}/> {verificando ? 'Verificando…' : 'Verificar este artículo'}</button>
       </div>
 

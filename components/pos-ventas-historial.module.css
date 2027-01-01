@@ -1,0 +1,24 @@
+/* Historial de ventas: el detalle de una venta. Cuánto puede medir de alto lo pone .kudeModal (pos-workspace.module.css). */
+section.detalle {
+    width: min(100%, 980px);
+}
+
+/* Estado, cliente, factura y caja: en un renglón o, si no entran, en los que hagan falta. */
+.datos {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 6px 8px;
+    padding-top: 2px;
+}
+
+@media (max-width: 850px) {
+    .datos {
+        justify-content: flex-start;
+    }
+
+    .datos > button {
+        margin-left: auto;
+    }
+}

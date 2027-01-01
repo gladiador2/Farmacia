@@ -1,5 +1,7 @@
 // La pantalla de la terminal: recuerda cómo se ve la venta, la campana avisa solo si hay algo pendiente, Esc cierra el diálogo de
-// arriba y no el de abajo, mientras carga no dice que no hay nada, y las páginas llevan las cabeceras de seguridad.
+// arriba y no el de abajo, mientras carga no dice que no hay nada, la venta entra con cualquier ancho y tamaño de letra, y las páginas
+// llevan las cabeceras de seguridad.
+import type { Page } from '@playwright/test'
 import { abrirCobro, abrirVenta, agregar, crearArticulo, demorar, dialogoResultado, entrar, expect, menu, test, ventaRegistrada } from './utils.ts'
 
 test('E2E-TER-01: Táctil o Clásico se elige solo en el punto de venta y la terminal lo recuerda', async ({ page }) => {
@@ -117,6 +119,53 @@ test('E2E-TER-04: mientras carga dice que está cargando; que no hay nada, solo 
         seguir()
         await expect(cargando, seccion).toHaveCount(0)
     }
+})
+
+/** Lo que se ve mal en la venta táctil: algo que se sale de la ventana o de su tarjeta, o una venta que quedó sin forma de verla. */
+const malEnTactil = (page: Page): Promise<string[]> => page.evaluate(() => {
+    const caja = (e?: Element | null) => e?.getBoundingClientRect() ?? new DOMRect()
+    const seccion = (titulo: string) => [...document.querySelectorAll('h2')].find((h) => h.textContent === titulo)?.closest('section')
+    const catalogo = seccion('Productos')
+    const [venta, resumen] = [caja(seccion('Venta actual')), caja([...document.querySelectorAll('button')].find((b) => b.textContent?.includes('Ver la venta')))]
+    const mal: string[] = []
+    const sobra = document.documentElement.scrollWidth - document.documentElement.clientWidth
+    if (sobra > 0) mal.push(`la página se corre ${sobra} px de costado`)
+    if (venta.width === 0 || venta.left < 0 || venta.right > innerWidth + 1) mal.push('la venta queda afuera')
+    if (venta.left < caja(catalogo).right - 1 && (resumen.height === 0 || resumen.bottom > innerHeight)) mal.push('la venta está más abajo y no hay con qué verla')
+    for (const tarjeta of catalogo?.querySelectorAll('article') ?? []) {
+        const partes = [...tarjeta.querySelectorAll('*')]
+        mal.push(...partes.filter((e) => caja(e).right > caja(tarjeta).right + 0.5).map((e) => `«${e.textContent}» se sale de su tarjeta`))
+        const [aviso, categoria] = [caja(partes.find((e) => /^\d+ \S+$/.test(e.textContent?.trim() ?? ''))), caja(tarjeta.querySelector('small'))]
+        if (aviso.width > 0 && aviso.left < categoria.right && aviso.top < categoria.bottom) mal.push('el aviso de stock tapa la categoría')
+    }
+    return mal
+})
+
+test('E2E-TER-06: en Táctil entra todo, sea cual sea el ancho y el tamaño de letra: la venta al lado o, si no hay lugar, a un toque', async ({ page }) => {
+    const nombre = 'E2E Angosta'
+    const lotes = (numero: string) => [{ numero, diasVencimiento: 300, saldo: 12 }]
+    await crearArticulo({ sku: 'E2E-TER-A1', nombre: `${nombre} con aviso`, categoria: 'Antiinflamatorios', unidad: 'comprimido', stockMinimo: 20, precio: 1250000, lotes: lotes('LOTE-CON-NUMERO-LARGO-01') })
+    await crearArticulo({ sku: 'E2E-TER-A2', nombre: `${nombre} con precio de lista`, unidad: 'comprimido', precio: 1250000, precioLista: 1480000, lotes: lotes('ANG-2') })
+    await entrar(page, 'administrador')
+    await agregar(page, nombre, `${nombre} con aviso`, 'Unidad', 2)
+    await expect(page.getByRole('article')).toHaveCount(2)
+
+    const tamano = (escala: string) => page.evaluate((e) => { document.documentElement.dataset.escala = e }, escala)
+    const fallas: string[] = []
+    for (const escala of ['90', '100', '110', '125']) {
+        await tamano(escala)
+        for (const width of [390, 650, 651, 768, 800, 851, 900, 960, 1024, 1080, 1121, 1180, 1280, 1366, 1440, 1500, 1920]) {
+            await page.setViewportSize({ width, height: 768 })
+            fallas.push(...(await malEnTactil(page)).map((m) => `${width} px al ${escala} %: ${m}`))
+        }
+    }
+    expect(fallas).toEqual([])
+
+    // Sin lugar para las dos, «Ver la venta» baja hasta el total.
+    await tamano('125')
+    await page.setViewportSize({ width: 900, height: 768 })
+    await page.getByRole('button', { name: /^Ver la venta \(1\)/ }).click()
+    await expect(page.getByRole('button', { name: /^Cobrar/ })).toBeInViewport({ ratio: 1 })
 })
 
 test('E2E-SEG-01: las páginas llevan las cabeceras de seguridad y ninguna respuesta dice con qué está hecho el sistema', async ({ page }) => {

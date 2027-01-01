@@ -1,12 +1,5 @@
 /* Punto de venta en Clásico: productos y venta en dos grillas, una arriba de la otra, con el total siempre a la vista.
    Cada grilla se desplaza adentro de su caja; la página, no (.pantallaFija en pos-workspace.module.css). */
-.raiz {
-    display: flex;
-    flex: 1;
-    min-width: 0;
-    min-height: 0;
-}
-
 .contenido {
     display: flex;
     flex: 1;

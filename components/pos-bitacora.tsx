@@ -74,7 +74,7 @@ export default function PosBitacora() {
       <button className={styles.secondaryButton} onClick={() => setVersion((v) => v + 1)}><RefreshCw size={15}/> Actualizar</button>
     </div>
     <div className={styles.tablePanel}>
-      <div className={`${styles.tableToolbar} ${filtro.hay ? deFiltro.barra : ''}`}>
+      <div className={styles.tableToolbar}>
         <FiltroSucursal filtro={filtro} onCambio={() => filtrar(() => setListado(null))}/>
         <label className={styles.cardSelectLabel}><span>Acción</span>
           <select value={accion} onChange={(e) => filtrar(() => setAccion(e.target.value))}>
@@ -91,8 +91,10 @@ export default function PosBitacora() {
             {opciones.usuarios.map((u) => <option key={u.id} value={u.id}>{u.nombre}</option>)}
           </select>
         </label>
-        <label className={styles.cardSelectLabel}><span>Desde</span><input type="date" value={desde} max={hasta || undefined} onChange={(e) => filtrar(() => setDesde(e.target.value))}/></label>
-        <label className={styles.cardSelectLabel}><span>Hasta</span><input type="date" value={hasta} min={desde || undefined} onChange={(e) => filtrar(() => setHasta(e.target.value))}/></label>
+        <div className={deFiltro.grupo}>
+          <label className={styles.cardSelectLabel}><span>Desde</span><input type="date" value={desde} max={hasta || undefined} onChange={(e) => filtrar(() => setDesde(e.target.value))}/></label>
+          <label className={styles.cardSelectLabel}><span>Hasta</span><input type="date" value={hasta} min={desde || undefined} onChange={(e) => filtrar(() => setHasta(e.target.value))}/></label>
+        </div>
         <label className={styles.switchLabel}><input type="checkbox" checked={fallidas} onChange={(e) => filtrar(() => setFallidas(e.target.checked))}/> Solo fallidas</label>
       </div>
       {error && <p className={styles.logoError} role="alert">{error}</p>}

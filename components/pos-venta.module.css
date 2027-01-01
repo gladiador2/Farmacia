@@ -1,4 +1,18 @@
-/* Punto de venta: el cobro y el resumen de la venta en el celular. */
+/* Punto de venta: el lugar que ocupa, el cobro y el resumen de la venta cuando el carrito queda debajo del catálogo. */
+.raiz {
+    display: flex;
+    flex: 1;
+    min-width: 0;
+    min-height: 0;
+}
+
+/* Táctil: según el ancho de esta caja se acomoda lo de adentro. El aviso y los diálogos van afuera. */
+.zona {
+    display: flex;
+    flex: 1;
+    min-width: 0;
+    container-type: inline-size;
+}
 
 /* Cobro: el detalle se desplaza y el pie (el error y «Confirmar cobro») queda siempre a la vista. */
 section.cobro {
@@ -75,38 +89,46 @@ section.cobro {
     gap: 8px;
 }
 
-/* En el celular el carrito queda debajo del catálogo: cuánto va la venta se ve siempre y un toque lleva al carrito. */
+/* Cuando el carrito queda debajo del catálogo, cuánto va la venta se ve siempre y un toque lleva al carrito. */
 .resumen {
+    position: sticky;
+    bottom: 10px;
+    z-index: 3;
     display: none;
+    align-items: center;
+    gap: 9px;
+    min-height: 46px;
+    margin: 0 12px 6px;
+    padding: 0 14px;
+    border: 0;
+    border-radius: var(--radio);
+    background: var(--acento);
+    box-shadow: 0 6px 18px color-mix(in oklab, var(--sombra-tinte) 22%, transparent);
+}
+
+.resumen > * {
+    color: var(--acento-texto);
+    font-size: 13px;
+    font-weight: 700;
+}
+
+.resumen > b {
+    margin-left: auto;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+}
+
+/* El mismo ancho con el que .workspace lo pasa abajo (pos-workspace.module.css). */
+@container (max-width: 585px) {
+    .resumen {
+        display: flex;
+    }
 }
 
 @media (max-width: 650px) {
     .resumen {
-        position: sticky;
         bottom: 63px;
-        z-index: 3;
         display: flex;
-        align-items: center;
-        gap: 9px;
-        min-height: 46px;
-        margin: 0 12px 6px;
-        padding: 0 14px;
-        border: 0;
-        border-radius: var(--radio);
-        background: var(--acento);
-        box-shadow: 0 6px 18px color-mix(in oklab, var(--sombra-tinte) 22%, transparent);
-    }
-
-    .resumen > * {
-        color: var(--acento-texto);
-        font-size: 13px;
-        font-weight: 700;
-    }
-
-    .resumen > b {
-        margin-left: auto;
-        font-variant-numeric: tabular-nums;
-        white-space: nowrap;
     }
 
     /* Al llegar desde el resumen, la barra de secciones no tapa «Cobrar». */

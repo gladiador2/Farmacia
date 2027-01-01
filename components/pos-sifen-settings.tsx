@@ -6,13 +6,14 @@ import { ErrorApiPos, llamarApi } from '@/lib/api-cliente'
 import { contar, fechaDe, fechaDia } from '@/lib/format'
 import {
   activarCertificado, textoFaltante, cambiarAjusteEmision, cambiarAjusteSifen, cambiarCscTimbrado, cambiarEmisor, cargarCertificado, catalogoSifen,
-  crearEstablecimiento, crearNumeracion, crearPunto, crearTimbrado, editarNumeracion, editarTimbrado, ErrorSifen, huecosNumeracion,
-  obtenerConfiguracion, saludSifen, semaforoSifen,
+  crearEstablecimiento, crearNumeracion, crearPunto, crearTimbrado, editarEstablecimiento, editarNumeracion, editarPunto, editarTimbrado, ErrorSifen,
+  huecosNumeracion, obtenerConfiguracion, saludSifen, semaforoSifen,
   type AjusteEmisionSifen, type ConfiguracionCompleta, type ElementoCatalogo, type HuecosNumeracion, type SaludSistema, type SemaforoSifen,
 } from '@/lib/sifen-api'
 import { unaSola } from '@/lib/sucursales/alcance'
 import { leerArchivoBase64 } from './archivo-base64'
 import { useSesion } from './pos-sesion-provider'
+import tablas from './pos-caja.module.css'
 import styles from './pos-workspace.module.css'
 
 type Pestana = 'general' | 'empresa' | 'timbrados' | 'certificado'
@@ -151,6 +152,16 @@ function General({ config, hacer }: { config: ConfiguracionCompleta; hacer: Hace
   </>
 }
 
+/** En el celular, lo que no entra va abajo del código: el botón queda a la vista. */
+const TABLA = `${styles.dataTable} ${tablas.compacta}`, ABAJO = `${tablas.detalle} ${tablas.enAngosta}`
+
+/** Con un establecimiento o un punto inactivo no se factura: desactivarlo se pregunta. */
+function BotonActivo({ cual, activo, onCambiar }: { cual: string; activo: boolean; onCambiar: () => void }) {
+  return <button type="button" className={styles.rowAction} aria-label={`${activo ? 'Desactivar' : 'Activar'} el ${cual}`} onClick={() => {
+    if (!activo || window.confirm(`¿Desactivar el ${cual}? Con él no se va a poder facturar hasta que se active de nuevo.`)) onCambiar()
+  }}>{activo ? 'Desactivar' : 'Activar'}</button>
+}
+
 function Empresa({ config, hacer }: { config: ConfiguracionCompleta; hacer: Hacer }) {
   const e0 = config.emisor
   const [emisor, setEmisor] = useState({ ruc: e0?.ruc ?? '', razonSocial: e0?.razonSocial ?? '', nombreFantasia: e0?.nombreFantasia ?? '', tipoContribuyente: e0?.tipoContribuyente ?? 2, tipoRegimen: e0?.tipoRegimen ?? null })
@@ -175,7 +186,18 @@ function Empresa({ config, hacer }: { config: ConfiguracionCompleta; hacer: Hace
       </form>
     </Seccion>
     <Seccion titulo="Establecimientos">
-      <ul className={styles.moduleFeatures}>{config.establecimientos.map((x) => <li key={x.codigo}><b>{x.codigo}</b> {x.denominacion ?? ''} · {x.direccion} {x.numeroCasa} · {x.ciudadDescripcion} · puntos: {x.puntos.map((p) => p.codigo).join(', ') || 'ninguno'}{x.activo ? '' : ' (inactivo)'}</li>)}</ul>
+      <div className={`${styles.tableWrap} ${tablas.lista}`}><table className={TABLA}><thead><tr><th>ESTABLECIMIENTO</th><th className={tablas.enAncha}>DIRECCIÓN</th><th>ESTADO</th><th></th></tr></thead>
+        <tbody>{config.establecimientos.map(({ codigo, denominacion, direccion, numeroCasa, complementoDireccion1, complementoDireccion2, ciudad, ciudadDescripcion, telefono, email, activo, puntos }) => {
+          const calle = `${direccion} ${numeroCasa}`, ciudadYPuntos = `${ciudadDescripcion}${puntos.length === 0 ? ' · sin punto de expedición' : ''}`
+          return <tr key={codigo}>
+            <td><b>{codigo}</b>{denominacion && <small>{denominacion}</small>}<span className={ABAJO}>{calle} · {ciudadYPuntos}</span></td>
+            <td className={tablas.enAncha}>{calle}<span className={tablas.detalle}>{ciudadYPuntos}</span></td>
+            <td>{activo ? 'activo' : 'inactivo'}</td>
+            <td><BotonActivo cual={`establecimiento ${codigo}`} activo={activo} onCambiar={() => void hacer(
+              () => editarEstablecimiento(codigo, { denominacion, direccion, numeroCasa, complementoDireccion1, complementoDireccion2, ciudad, telefono, email, activo: !activo }),
+              `Establecimiento ${codigo} ${activo ? 'desactivado' : 'activado'}`)}/></td>
+          </tr>
+        })}</tbody></table></div>
       <form className={FORMULARIO} onSubmit={(e) => { e.preventDefault(); void hacer(() => crearEstablecimiento({ ...est, denominacion: est.denominacion || null }), `Establecimiento ${est.codigo} creado`) }}>
         <label>Código<input required pattern="\d{3}" value={est.codigo} onChange={(e) => setEst({ ...est, codigo: e.target.value })} placeholder="001"/></label>
         <label>Denominación<input value={est.denominacion} maxLength={30} onChange={(e) => setEst({ ...est, denominacion: e.target.value })}/></label>
@@ -189,6 +211,12 @@ function Empresa({ config, hacer }: { config: ConfiguracionCompleta; hacer: Hace
       </form>
     </Seccion>
     <Seccion titulo="Puntos de expedición">
+      <div className={`${styles.tableWrap} ${tablas.lista}`}><table className={TABLA}><thead><tr><th>PUNTO</th><th className={tablas.enAncha}>DESCRIPCIÓN</th><th>ESTADO</th><th></th></tr></thead>
+        <tbody>{config.establecimientos.flatMap((e) => e.puntos.map(({ codigo, descripcion, activo }) => ({ codigo, descripcion, activo, de: e.codigo, cual: `${e.codigo}-${codigo}` }))).map(({ codigo, descripcion, activo, de, cual }) => <tr key={cual}>
+          <td><b>{cual}</b>{descripcion && <span className={ABAJO}>{descripcion}</span>}</td>
+          <td className={tablas.enAncha}>{descripcion ?? '—'}</td>
+          <td>{activo ? 'activo' : 'inactivo'}</td>
+          <td><BotonActivo cual={`punto ${cual}`} activo={activo} onCambiar={() => void hacer(() => editarPunto(de, codigo, { descripcion, activo: !activo }), `Punto ${cual} ${activo ? 'desactivado' : 'activado'}`)}/></td></tr>)}</tbody></table></div>
       <form className={FORMULARIO} onSubmit={(e) => { e.preventDefault(); void hacer(() => crearPunto(punto.establecimiento, { codigo: punto.codigo, descripcion: punto.descripcion || null }), `Punto ${punto.codigo} creado`) }}>
         <label>Establecimiento<select value={punto.establecimiento} onChange={(e) => setPunto({ ...punto, establecimiento: e.target.value })}>{config.establecimientos.map((x) => <option key={x.codigo} value={x.codigo}>{x.codigo}</option>)}</select></label>
         <label>Código<input required pattern="\d{3}" value={punto.codigo} onChange={(e) => setPunto({ ...punto, codigo: e.target.value })} placeholder="001"/></label>

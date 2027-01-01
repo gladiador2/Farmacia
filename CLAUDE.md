@@ -114,6 +114,9 @@ corepack pnpm sifen:generar-clave     # Nueva SIFEN_CLAVE_CIFRADO
 - Color, espaciado, redondeo y tipografía salen **siempre** del sistema de diseño de `app/globals.css`
   (`var(--acento)`, `var(--superficie)`, `var(--texto)`, `var(--radio)`, `var(--alto-control)`…): un color literal
   no cambia con el tema ni con el modo oscuro. Lo controla `lib/pos/pruebas/estilos-tokens.test.ts` (U-EST-01)
+- **Nada queda cortado, en ningún ancho ni tamaño de letra.** El tamaño elegido es un `zoom`, y ni `@media` ni `vh` lo ven: el lugar que
+  hay se mide con `@container`, con porcentajes en `clamp()` y con `var(--alto-ventana)` (en `components/` no va `vh`: U-EST-03). Lo que
+  no entra en un renglón baja al otro
 - Reusar las clases que ya existen (`pos-workspace.module.css`); lo nuevo, en su propio `*.module.css` con tokens
 - Nombres en kebab-case para archivos componentes y PascalCase para componentes React
 - Código de farmacia sin punto y coma y con comillas simples; en `lib/` imports relativos con `.ts`, `import type`,
@@ -587,7 +590,9 @@ aplicar 0012 y 0013 a una base que se usa pide el visto bueno del usuario y un r
 - **Administrarlas** (`lib/sucursales/administrar.ts`, sección «Sucursales»): va aparte de `sucursales.ts`, que lo carga cada pedido y no
   puede arrastrar el motor. Nace cerrada, y al crear la segunda se le escribe a la primera el establecimiento de «Emisión por defecto».
   Se activa cuando `faltantes` está vacío y se cierra cuando no le queda nada a medias: `abrirCaja` vuelve a mirar, con la caja
-  trabada, que su sucursal siga activa. Lo que no pueda quedar pendiente en una cerrada se agrega en `exigirTerminada`.
+  trabada, que su sucursal siga activa. Lo que no pueda quedar pendiente en una cerrada se agrega en `exigirTerminada`. Lo que guarda algo
+  en una sucursal sin una caja abierta (ingresos, ajustes, lotes, cajas) pide `exigirSucursalAbierta` antes que cualquier otro bloqueo:
+  si la están cerrando, espera y se rechaza (I-SUC-60).
 - **La pantalla** es de una sola sucursal, `useSesion().sucursal`, y no cambia mientras está abierta: `irASucursal` guarda la cookie y
   recarga, así no queda a la vista nada de la anterior. Se fija al abrirla porque `router.refresh()` vuelve a leer la cookie, que puede ser
   la que eligió otra pestaña. Los dos clientes la mandan (`lib/sucursales/navegador.ts`); un `REQUIERE_SUCURSAL` abre el diálogo de
@@ -609,3 +614,23 @@ aplicar 0012 y 0013 a una base que se usa pide el visto bueno del usuario y un r
   Cada comando usa una sola base para todo, y repartido en varias no se ve que dos pruebas se chocan: antes de terminar, los dos enteros.
   Verificado el 2027-01-01: `tsc`, `test` 481/481, `build`, `test:e2e` 104/104, `sifen:tipos`, `sifen:verificar-parches`, `sifen:prueba`
   y `sifen:prueba:next` 17/17. Sin probar: SIFEN real, una base con años de movimientos y el ticket en papel de 80 mm.
+
+## Detalles menores (2027-01-01)
+
+Pedido del usuario: «corrige los detalles menores», los cinco que había dejado anotados la revisión final de las sucursales. En la rama
+`multisucursal`, sin publicar. Sin migraciones.
+
+- **Táctil** se salía de costado con algunos anchos, sobre todo al 125 %. El lugar que hay para vender lo mide `.zona`
+  (`pos-venta.module.css`): las columnas ceden, las tarjetas pasan a dos por fila y, con menos de 585 px, la venta baja y aparece «Ver la
+  venta», como en el celular. Una `@container` sin nombre mira el contenedor más cercano: adentro de una tarjeta es `.productCard`, no
+  `.zona`. Donde ya entraba no cambió (comparado píxel por píxel). E2E-TER-06.
+- **Detalle de una venta** (`pos-ventas-historial.module.css`): al 125 % el diálogo era más alto que la pantalla. E2E-CEL-05.
+- **«Factura electrónica» › Empresa:** los establecimientos y los puntos van en tablas, con «Desactivar» y «Activar». El `PUT` de un
+  establecimiento reemplaza todos sus datos: `editarEstablecimiento` los pide completos. E2E-SIF-01.
+- **Menú:** «SISTEMA» queda separado de la última sección aunque no entren todas. E2E-APA-04.
+- **Guardar algo en una sucursal mientras la cierran:** ver «Administrarlas», arriba. I-SUC-60.
+
+Al comprobarlos apareció otro, también corregido:
+
+- **Filtros cortados** en Ventas, Kardex, el libro y la bitácora: en una tablet parada no se llegaba a «Hasta». `.tableToolbar` baja de
+  renglón, y lo que va junto (las dos fechas) va en `deFiltro.grupo`. E2E-APA-03 mide todas las secciones en cinco tamaños.

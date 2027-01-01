@@ -98,7 +98,7 @@ export function OperacionesCaja({ arqueoId, soloManuales, version = 0 }: { arque
 
   const filtro = (valor: TipoMovimientoCaja | null, texto: string) => <button key={texto} type="button" className={tipo === valor ? styles.filterSelected : ''} aria-pressed={tipo === valor} onClick={() => { setTipo(valor); setPagina(1) }}>{texto}</button>
   return <div className={styles.tablePanel}>
-    <div className={`${styles.tableToolbar} ${propio.barra}`}>
+    <div className={styles.tableToolbar}>
       <b>{soloManuales ? 'Ingresos y retiros' : 'Operaciones'}</b>
       {!soloManuales && <div className={`${styles.filterPills} ${propio.filtros}`} role="group" aria-label="Ver un tipo de operación">{filtro(null, 'Todas')}{TIPOS_MOVIMIENTO_CAJA.map((t) => filtro(t, NOMBRE_FILA[t]))}</div>}
     </div>

@@ -1,9 +1,9 @@
 // E2E-APA-01/02: apariencia configurable (tema, modo claro/oscuro, densidad y tamaño).
 // Lo que elige una terminal queda en su navegador; lo que guarda un administrador queda en los ajustes y es
 // con lo que arranca una terminal nueva, incluida la pantalla de ingreso. E2E-APA-03: en todas las secciones los campos se
-// ven como campos, nada se ensancha más que la pantalla del celular y el texto de los botones entra en su alto.
+// ven como campos, nada se ensancha más que la pantalla ni queda cortado y el texto de los botones entra en su alto. E2E-APA-04: el menú.
 import { recorrerPantallas } from './recorrido.ts'
-import { entrar, expect, otroNavegador, test } from './utils.ts'
+import { entrar, expect, menu, otroNavegador, test } from './utils.ts'
 
 const ATRIBUTO = (nombre: string) => `html[${nombre}]`
 
@@ -63,7 +63,18 @@ test('E2E-APA-02: el administrador guarda la apariencia de la farmacia y la usa 
     }
 })
 
-test('E2E-APA-03: en todas las secciones los campos tienen marco, las casillas van al lado de su texto y el celular no se desplaza de costado', async ({ page }) => {
+test('E2E-APA-04: en el menú, «Sistema» queda separado de la última sección también cuando no entran todas', async ({ page }) => {
+    await entrar(page, 'administrador')
+    const ultima = menu(page, 'Bitácora'), titulo = page.getByText('SISTEMA', { exact: true })
+    for (const height of [1080, 900, 768, 590]) for (const escala of ['100', '125']) {
+        await page.setViewportSize({ width: 1366, height })
+        await page.evaluate((e) => { document.documentElement.dataset.escala = e }, escala)
+        const [a, b] = [await ultima.boundingBox(), await titulo.boundingBox()]
+        expect(b!.y - (a!.y + a!.height), `${height} px al ${escala} %`).toBeGreaterThanOrEqual(16)
+    }
+})
+
+test('E2E-APA-03: en todas las secciones los campos tienen marco, las casillas van al lado de su texto y nada se sale de la pantalla ni queda cortado', async ({ page }) => {
     await entrar(page, 'administrador')
     const { fallas, campos } = await recorrerPantallas(page)
     expect(fallas).toEqual([])

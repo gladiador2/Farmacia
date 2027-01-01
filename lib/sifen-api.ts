@@ -166,7 +166,8 @@ export interface AjusteEmisionSifen {
 
 export const cambiarEmisor = (d: DatosEmisorSifen) => llamar<ConfiguracionCompleta>('PUT', '/configuracion/emisor', d)
 export const crearEstablecimiento = (d: DatosEstablecimientoSifen & { codigo: string }) => llamar<ConfiguracionCompleta>('POST', '/configuracion/establecimientos', d)
-export const editarEstablecimiento = (codigo: string, d: DatosEstablecimientoSifen & { activo: boolean }) =>
+/** Reemplaza todos los datos: el que no se manda queda vacío. */
+export const editarEstablecimiento = (codigo: string, d: Required<DatosEstablecimientoSifen> & { activo: boolean }) =>
   llamar<ConfiguracionCompleta>('PUT', `/configuracion/establecimientos/${encodeURIComponent(codigo)}`, d)
 export const crearPunto = (establecimiento: string, d: { codigo: string; descripcion: string | null }) =>
   llamar<ConfiguracionCompleta>('POST', `/configuracion/establecimientos/${encodeURIComponent(establecimiento)}/puntos`, d)

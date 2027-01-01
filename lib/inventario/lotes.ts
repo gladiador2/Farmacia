@@ -12,6 +12,7 @@ import { nivelVencimiento } from '../farmacia/vencimientos.ts'
 import type { NivelVencimiento } from '../farmacia/vencimientos.ts'
 import { exigirActual } from '../sucursales/alcance.ts'
 import type { ActorPos } from '../sucursales/alcance.ts'
+import { exigirSucursalAbierta } from '../sucursales/sucursales.ts'
 
 export interface ContextoLotes extends ContextoFefo {
     umbrales: readonly [number, number, number]
@@ -119,6 +120,7 @@ export async function cambiarEstadoLote(loteId: number, datos: z.input<typeof es
         const [lote] = await consultar<{ estado: EstadoLote; articulo_id: number; sucursal_id: number }>('SELECT estado, articulo_id, sucursal_id FROM pos.lotes WHERE id = $1', [loteId], c)
         if (!lote) throw new ErrorPos('NO_ENCONTRADO', 'No existe el lote')
         exigirActual(actor.alcance, lote.sucursal_id, 'No existe el lote')
+        await exigirSucursalAbierta(c, lote.sucursal_id)
         // Mismo orden de bloqueo que las ventas.
         await c.query('SELECT id FROM pos.articulos WHERE id = $1 FOR UPDATE', [lote.articulo_id])
         // sucursal: por id, y ya se comprobó que es de la actual
