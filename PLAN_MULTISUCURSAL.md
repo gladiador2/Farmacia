@@ -3,9 +3,9 @@
 > **Para quien lo programe (agente o persona):** SUB-SKILL OBLIGATORIA: `superpowers:subagent-driven-development` o
 > `superpowers:executing-plans`, tarea por tarea. Los pasos llevan casillas (`- [ ]`) para ir marcando.
 
-**Fecha:** 2026-12-31 · **Estado:** hechas las 20 tareas y corregido lo que encontró la revisión final, en la rama `multisucursal`. Sin
-publicar: ninguna base de la farmacia tiene todavía las migraciones 0012 y 0013. Desde la sección 1 se lee como se escribió, antes de
-empezar; lo que se midió y se corrigió al final está en el anexo B, y lo que se decidió en el camino, en el C.
+**Fecha:** 2026-12-31 · **Estado:** hechas las 20 tareas, corregido lo que encontró la revisión final y publicado en la demo el
+2027-01-01, con las migraciones 0012 y 0013 y una sola sucursal. Desde la sección 1 se lee como se escribió, antes de empezar; lo que se
+midió y se corrigió al final está en el anexo B, y lo que se decidió en el camino, en el C.
 
 **Objetivo:** que la farmacia trabaje con varias sucursales en un solo sistema, y que cada usuario vea y opere solo las
 suyas, salvo que su rol tenga el permiso de ver todas.
@@ -47,7 +47,7 @@ pantalla y 373 de las 374 de datos. La que falta compara la lista de permisos, y
 Las dos primeras cambian el plan de raíz: hay que tenerlas antes de empezar. Las demás se pueden cambiar sobre la marcha.
 
 **Respondidas el 2026-12-31:** la 1 (mismo RUC) y la 2 (se vende con internet, con un solo servidor). Las demás se hicieron como dice la
-propuesta. La 9 espera el visto bueno: es para aplicar 0013 en la base de la farmacia.
+propuesta. La 9 (aplicar 0013 en la base de la farmacia) se aprobó el 2027-01-01.
 
 | # | Pregunta | Propuesta | Si la respuesta es otra |
 |---|---|---|---|
@@ -854,7 +854,7 @@ sucursal: `lib/inventario/movimientos.test.ts`, `lib/pos/pruebas/migraciones.tes
   rechaza a las otras sucursales) y el respaldo diario.
 - [x] Verificación completa: estándar, `test:e2e`, `sifen:tipos`, `sifen:prueba`, `sifen:prueba:next`, `sifen:verificar-parches`, `build`.
 - [x] Commit: «Permitir más de una sucursal».
-- [ ] Publicar, con el visto bueno del usuario: respaldo con `pg_dump`, `pos:migrar`, código, y comprobar una venta **antes** de crear la
+- [x] Publicar, con el visto bueno del usuario: respaldo con `pg_dump`, `pos:migrar`, código, y comprobar una venta **antes** de crear la
   segunda. Hasta ahí se deshace con `deshacer_0013.sql`.
 
 **Está terminado cuando** un usuario de Norte con todos los permisos menos los de sucursales recorre todas las rutas con datos de
@@ -1044,6 +1044,7 @@ Al terminar de programarlo, el 2027-01-01, sobre la rama y también con bases te
 |---|---|
 | Los mismos 182 pedidos contra el programa publicado y contra el nuevo, con una sola sucursal | Los mismos códigos, textos y números. El nuevo manda algunos campos más y los dos permisos nuevos |
 | Ensayo de la publicación: programa publicado, respaldo, 0012 y 0013, programa nuevo, `deshacer_0013.sql`, programa publicado y migrar de nuevo | Se vendió en cada paso |
+| Copia de la base de la demo: el programa publicado con 0012, el nuevo solo con 0012 y el nuevo con 0013, aplicadas con el servidor andando | Un turno de caja entero en cada paso, sin errores. 0012 agrega filas en tres tablas y crea dos; 0013 no toca datos |
 | Un día dejado a medias con el programa publicado (caja abierta, factura sin contestar, una anulación y una devolución pendientes) y migrado | 98 consultas comparadas antes y después: lo mismo, con esos campos de más. Lo pendiente se terminó y las sesiones abiertas siguieron |
 | 0012 y 0013 sobre una base inventada de cinco años: 550.000 ventas, 1.160.000 movimientos de stock, 600.000 renglones de bitácora | 4 segundos las dos |
 | Las listas sobre esa base, con una sola sucursal | Parecidas a las de hoy. La que más cambia es el Kardex: de 101 a 156 ms |
@@ -1141,7 +1142,7 @@ Lo que el plan no decía, o decía de otra forma, y cómo se resolvió. La últi
 | M20 | I-SUC-51 se retira, como dice el plan, y su segunda mitad (con una sola nada cambia al administrarla) queda como I-SUC-54 | La primera era del tope | — |
 | M20 | docs/SIFEN.md no se tocó aunque el plan lo nombra | Ya hablaba de las sucursales desde M13 y M14 | — |
 | M20 | Además de lo que pide el plan se hizo un ensayo de la publicación en una base propia (programa publicado → respaldo → 0012 y 0013 → programa nuevo → deshacer → programa publicado → migrar de nuevo) | Es lo que se va a hacer en la base del usuario | — |
-| M20 | El paso «Publicar» del plan queda sin marcar | Pide el visto bueno del usuario (decisión 9) | La rama no llega a la demo hasta que lo dé |
+| M20 | El paso «Publicar» se hizo aparte, el 2027-01-01: 0012 antes de subir el programa y 0013 cuando el nuevo ya contestaba | Pedía el visto bueno del usuario (decisión 9). 0012 sirve para los dos programas, así que la demo no deja de vender mientras Amplify compila, y si no compila sigue la versión anterior | `pos:migrar` aplica las dos juntas: para separarlas se le pasó a `aplicarMigraciones` una carpeta sin la 0013 |
 | Final | En «Usuarios», de alguien que también trabaja en otra sucursal se dice eso, sin decir en cuál | Explica por qué no se lo puede editar desde ahí | Quien administra los usuarios de una se entera de que esa persona trabaja además en otra |
 | Final | Quien administra usuarios y ve todas las sucursales puede cambiarle la clave a alguien de cualquiera que pueda lo mismo o menos que él | Las cuentas son de la empresa, alguien tiene que poder devolverle la entrada a un cajero y queda en la bitácora | Con esa clave podría vender, a nombre de otro, en una sucursal donde no trabaja |
 | Final | Las facturas que SIFEN rechazó o que no se pudieron enviar no frenan el cierre de una sucursal; las que todavía no contestó, sí | Las primeras ya tienen respuesta y se ven en «Facturación», y una vieja que nadie va a corregir la dejaría sin poder cerrarse | Para corregirlas hay que volver a abrirla |

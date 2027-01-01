@@ -84,8 +84,8 @@ Código que lo declara explícitamente: "No hay persistencia ni base de datos", 
   cada base antes de usar el código nuevo. En la de Neon (la demo) ya están, desde el 2026-12-30.
 - `0011_cajas.sql` (2026-12-30), igual: sin ella la pantalla principal no abre. En la de Neon ya está, desde el
   2026-12-31.
-- `0012_sucursales.sql` y `0013_varias_sucursales.sql` (2026-12-31) todavía no están en ninguna base: van con el código de la rama
-  `multisucursal`, con la farmacia cerrada y un respaldo antes ([DEPLOYMENT.md](./DEPLOYMENT.md) §5).
+- `0012_sucursales.sql` y `0013_varias_sucursales.sql` (2026-12-31), igual. En la de Neon ya están, desde el 2027-01-01. En otra que se
+  use, con la farmacia cerrada y un respaldo antes ([DEPLOYMENT.md](./DEPLOYMENT.md) §5).
 - En la base de la demo (Neon) están además los 45 medicamentos de `corepack pnpm pos:catalogo-paraguay`, sin stock, desde
   el 2026-12-30. En la `farmacia` local hay que correr el comando.
 - **Regla:** solo tocar la base principal `farmacia` y, para pruebas, bases temporales `*_test`. Los corredores de
@@ -121,7 +121,7 @@ T56 (retiro de lo viejo, 2026-12-23).
 | Venta | `lib/ventas/`, `lib/farmacia/{fefo,recetas}.ts`, `components/pos-{venta,lote-combobox,receta-dialog,autorizacion-dialog}.tsx` | FEFO con selector de lote, cambio de lote con motivo y autorización, recetas, idempotencia, concurrencia entre cajas |
 | Anulación y devolución | `lib/ventas/{anular-venta,devoluciones,conciliar}.ts`, `components/pos-{ventas-historial,devolucion-dialog}.tsx` | Reversión exacta al mismo lote; saga de nota de crédito; conciliador cada 60 s |
 | Caja | `lib/caja/`, `components/pos-{caja,caja-provider,caja-abrir,caja-cerrar,arqueo,arqueos-anteriores,cajas-admin}.tsx` | Arqueo por totales de cada medio de pago: ventas, anulaciones, notas de crédito, ingresos y retiros; una o más cajas; el cajero cuenta sin ver las cuentas |
-| Sucursales | `lib/sucursales/`, `components/pos-{sucursal,sucursales,filtro-sucursal,usuario-sucursales}.tsx` | Varias con el mismo RUC y un solo servidor. Cada una con su stock, sus cajas, su libro y su establecimiento; cada usuario ve solo las suyas, salvo permiso. Con una sola nada cambia. En la rama `multisucursal`, sin publicar |
+| Sucursales | `lib/sucursales/`, `components/pos-{sucursal,sucursales,filtro-sucursal,usuario-sucursales}.tsx` | Varias con el mismo RUC y un solo servidor. Cada una con su stock, sus cajas, su libro y su establecimiento; cada usuario ve solo las suyas, salvo permiso. Con una sola nada cambia |
 | Controlados | `lib/farmacia/libro.ts`, `components/pos-libro-controlados.tsx` | Libro con hash encadenado, exportar CSV, verificar |
 | Comprobantes | `lib/comprobantes/`, `components/pos-{comprobantes-config,ticket-preview}.tsx` | Plantillas versionadas; reimpresión fiel; KuDE histórico |
 | Auditoría | `lib/pos/bitacora.ts`, `components/pos-bitacora.tsx` | Bitácora que no se borra |
@@ -136,8 +136,7 @@ Lo que queda:
 - Las pantallas las recorre el E2E y tuvieron una revisión visual por capturas (2026-12-23); falta que el personal de
   la farmacia las use en el mostrador.
 - Las reglas de recetas y controlados deben validarse con el regente y la normativa de la DNVS antes de producción.
-- Publicar las sucursales: respaldo, migraciones 0012 y 0013 y el código de la rama, con el visto bueno del dueño. Antes de abrir la
-  segunda, los trámites de [docs/FARMACIA.md](./docs/FARMACIA.md) §13.
+- Antes de abrir la segunda sucursal, los trámites de [docs/FARMACIA.md](./docs/FARMACIA.md) §13.
 - Fase 12 de `PLAN.md`: certificado real, SIFEN de pruebas y producción.
 
 Guías: [docs/FARMACIA.md](./docs/FARMACIA.md) (operación), [docs/SIFEN.md](./docs/SIFEN.md) (facturación) y

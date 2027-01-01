@@ -10,8 +10,8 @@ Plan de desarrollo a partir del estado actual del proyecto (versión preparada p
 > (tareas T01–T56) y están hechas. Lo que sigue de este plan es la fase 12 (SIFEN de pruebas y producción) y la 13
 > (opcional). La operación diaria está en [docs/FARMACIA.md](./docs/FARMACIA.md).
 >
-> **Varias sucursales (2026-12-31):** tiene su propio plan, [PLAN_MULTISUCURSAL.md](./PLAN_MULTISUCURSAL.md), hecho en la rama
-> `multisucursal` y sin publicar.
+> **Varias sucursales (2026-12-31):** tiene su propio plan, [PLAN_MULTISUCURSAL.md](./PLAN_MULTISUCURSAL.md), hecho y
+> publicado en la demo (2027-01-01).
 
 ---
 
@@ -289,15 +289,14 @@ comprobantes, concurrencia y permisos).
 
 ---
 
-## Varias sucursales — HECHA (2026-12-31), sin publicar: ver [PLAN_MULTISUCURSAL.md](./PLAN_MULTISUCURSAL.md)
+## Varias sucursales — HECHA (2026-12-31) y publicada en la demo (2027-01-01): ver [PLAN_MULTISUCURSAL.md](./PLAN_MULTISUCURSAL.md)
 
 Va aparte de las fases porque no depende de la 12. Una empresa con un solo RUC, una base y un servidor; cada sucursal con su stock,
-sus cajas, su libro de controlados y su establecimiento, y cada usuario con las suyas. Está en la rama `multisucursal`, con las
-migraciones `0012` y `0013` de `db/pos`.
+sus cajas, su libro de controlados y su establecimiento, y cada usuario con las suyas. Lleva las migraciones `0012` y `0013`
+de `db/pos`; para una base que ya se usa, los pasos están en [DEPLOYMENT.md](./DEPLOYMENT.md) §5.
 
-Falta publicarla (respaldo, migraciones y código: [DEPLOYMENT.md](./DEPLOYMENT.md) §5) y, para abrir la segunda, los trámites de
-[docs/FARMACIA.md](./docs/FARMACIA.md) §13. Lo que quedó para después está en la sección 16 de ese plan: traspasos con nota de remisión,
-precios por sucursal y ver el stock de las otras.
+Para abrir la segunda faltan los trámites de [docs/FARMACIA.md](./docs/FARMACIA.md) §13. Lo que quedó para después está en la sección 16
+de ese plan: traspasos con nota de remisión, precios por sucursal y ver el stock de las otras.
 
 ---
 

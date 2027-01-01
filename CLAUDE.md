@@ -7,8 +7,8 @@ Next.js, React y Tailwind CSS; hoy tiene PostgreSQL, usuarios y permisos, catál
 factura electrónica SIFEN, arqueo de caja, medicamentos controlados, comprobantes y pruebas E2E.
 
 **Estado:** `SPEC_TECNICO.md` (T01–T56) reemplazó las fases 8–11 de `PLAN.md`; están hechas todas (detalle al final
-de este archivo). Varias sucursales (`PLAN_MULTISUCURSAL.md`) está hecho en la rama `multisucursal`, sin publicar. Lo que sigue es la
-fase 12 de `PLAN.md` (certificado real y SIFEN de producción).
+de este archivo). Varias sucursales (`PLAN_MULTISUCURSAL.md`) está hecho y publicado en la demo. Lo que sigue es la fase 12 de `PLAN.md`
+(certificado real y SIFEN de producción).
 Contexto en `CONTEXT.md`; operación de la farmacia en `docs/FARMACIA.md`; facturación en `docs/SIFEN.md`; base de
 datos en `DB-CONNECTION.md`; reglas de código en `PROGRAMMING-RULES.md`.
 
@@ -70,7 +70,7 @@ farmacia/
 ✅ Pantallas de configuración SIFEN, de ticket/KuDE y de ajustes del POS; descuentos por línea con tope  
 ✅ Facturación por período (hoy, 7 o 30 días, mes, año) con todos los comprobantes  
 ✅ Apariencia configurable por terminal (6 temas, claro/oscuro/automático, densidad, tamaño, bordes, contraste)  
-✅ Varias sucursales con un mismo RUC: cada una con su stock, sus cajas, su libro y su factura, y cada usuario con las suyas (sin publicar)  
+✅ Varias sucursales con un mismo RUC: cada una con su stock, sus cajas, su libro y su factura, y cada usuario con las suyas  
 ❌ Certificado real y SIFEN de producción (`PLAN.md` fase 12)  
 
 ## 🚀 Comandos Disponibles
@@ -541,8 +541,9 @@ Migración `0011_cajas.sql` (solo agrega). El uso está en `docs/FARMACIA.md` §
 
 Pedido del usuario: «hacer esta aplicacion multisucursal sin romper nada, permisos por roles para que los usuarios no puedan ver
 cosas de otra sucursal a no ser tengan el permiso». Decidió: mismo RUC para todas y un solo servidor (se vende con internet). Las
-reglas, el modelo y las tareas (M01–M20, hechas) están en `PLAN_MULTISUCURSAL.md`; el código, en la rama `multisucursal`. Sin publicar:
-aplicar 0012 y 0013 a una base que se usa pide el visto bueno del usuario y un respaldo antes (`DEPLOYMENT.md` §5).
+reglas, el modelo y las tareas (M01–M20, hechas) están en `PLAN_MULTISUCURSAL.md`. Publicado en la demo el 2027-01-01, a pedido del usuario
+(«merge en main y aplica los cambios en neon»), con una sola sucursal. Aplicar 0012 y 0013 a otra base que se use pide su visto bueno y un
+respaldo antes (`DEPLOYMENT.md` §5). En la demo no crear la segunda sin preguntar: con dos ya no se puede deshacer.
 
 - **Con una sola sucursal nada cambia**: ni un texto, ni un dato, ni un permiso. Es la regla que no se negocia.
 - **Base** (0012 y 0013): `sucursal_id` en lo que es de un local, sin valor por defecto, y claves foráneas de dos columnas que impiden
@@ -619,8 +620,8 @@ aplicar 0012 y 0013 a una base que se usa pide el visto bueno del usuario y un r
 
 ## Detalles menores (2027-01-01)
 
-Pedido del usuario: «corrige los detalles menores», los cinco que había dejado anotados la revisión final de las sucursales. En la rama
-`multisucursal`, sin publicar. Sin migraciones.
+Pedido del usuario: «corrige los detalles menores», los cinco que había dejado anotados la revisión final de las sucursales. Sin
+migraciones. Publicado el mismo día, junto con las sucursales.
 
 - **Táctil** se salía de costado con algunos anchos, sobre todo al 125 %. El lugar que hay para vender lo mide `.zona`
   (`pos-venta.module.css`): las columnas ceden, las tarjetas pasan a dos por fila y, con menos de 585 px, la venta baja y aparece «Ver la
