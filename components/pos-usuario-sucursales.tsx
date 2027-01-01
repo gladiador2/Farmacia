@@ -38,7 +38,7 @@ export function SucursalesDeUsuario({ u, roles, onGuardar }: { u: UsuarioListado
 
   if (!edicion) return <>
     {todas ? `${donde ? `${donde} · ve` : 'Ve'} todas` : donde || 'Ninguna'}{' '}
-    <button type="button" className={styles.rowAction} disabled={!u.editable} aria-label={`Cambiar las sucursales de ${u.usuario}`} onClick={() => setEdicion({ ids: u.sucursales.map((s) => s.id), todas })}>Cambiar</button>
+    <button type="button" className={styles.rowAction} disabled={!u.editable && !u.soloSucursales} aria-label={`Cambiar las sucursales de ${u.usuario}`} onClick={() => setEdicion({ ids: u.sucursales.map((s) => s.id), todas })}>Cambiar</button>
   </>
 
   async function guardar({ ids, todas: puedeVer }: { ids: number[]; todas: boolean }) {

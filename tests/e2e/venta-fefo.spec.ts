@@ -73,5 +73,5 @@ test('E2E-FEFO-02: escanear el código del blíster agrega el blíster con su lo
     const lote = selectorLote(page, NOMBRE)
     await expect(lote).toHaveValue(String(pa30))
     await expect(lote.locator('option:checked')).toContainText('FEFO')
-    await expect(page.getByText('Gs. 9.500').first()).toBeVisible()
+    await expect(page.getByRole('button', { name: /^Cobrar F8/ })).toContainText('Gs. 9.500')
 })

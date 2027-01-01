@@ -136,7 +136,7 @@ test('roles: crear, editar permisos (sincroniza sifen.usuarios.rol); los de fáb
     await editarRol(id, { permisos: ['articulos.ver', 'ventas.crear'] }, actor)
     assert.equal((await filaUsuario(u.id)).rol, 'operador')
     assert.ok((await permisosDeUsuario(u.id)).has('ventas.crear'))
-    const cajero = (await listarRoles()).find((r) => r.codigo === 'cajero')
+    const cajero = (await listarRoles(actor)).find((r) => r.codigo === 'cajero')
     assert.ok(cajero)
     await assert.rejects(() => editarRol(cajero.id, { codigo: 'otro_codigo' }, actor), esCodigo('ESTADO_NO_PERMITE'))
     await assert.rejects(() => crearRol({ codigo: 'consultor_prueba', nombre: 'X', permisos: [] }, actor), esCodigo('CONFLICTO'))

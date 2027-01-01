@@ -170,7 +170,7 @@ test('E2E-CAR-06: si la sesión vence al cobrar, la venta no queda; un cobro sin
     const art = await crearArticulo({ sku: 'E2E-CAR-G', nombre, precio: 1500, lotes: [{ numero: 'CAR-V', diasVencimiento: 300, saldo: 10 }] })
     const u = await entrar(page, 'cajero')
     const vencerAlCobrar = async () => {
-        await vencerSesion(u)
+        await vencerSesion(page, u)
         await page.getByRole('button', { name: 'Confirmar cobro' }).click()
         await expect(page).toHaveURL(/\/login\?motivo=expirada/)
         await entrar(page, 'cajero')

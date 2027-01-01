@@ -10,7 +10,7 @@ import { consultar, enTransaccion, pool } from '../pos/db.ts'
 import type { Ejecutor } from '../pos/db.ts'
 import { ErrorPos, traducirErrorPg } from '../pos/errores.ts'
 import type { ListaSucursales, SucursalDetalle } from '../pos-types.ts'
-import { emisionPorDefecto, existePunto, faltaParaEmitir, puntosActivos } from '../sifen/pos-puente.ts'
+import { emisionPorDefecto, existePunto, faltaParaEmitir, hayEnCurso, puntosActivos } from '../sifen/pos-puente.ts'
 import type { ActorPos } from './alcance.ts'
 
 const nombre = z.string({ error: 'Falta el nombre de la sucursal' }).trim().min(1, 'Falta el nombre de la sucursal').max(60, 'Nombre de la sucursal: hasta 60 caracteres')
@@ -132,6 +132,8 @@ async function exigirTerminada(c: PoolClient, s: FilaSucursal, confirmado: boole
         c
     )
     if (sinConfirmar) throw no('Tiene anulaciones o devoluciones sin confirmar: esperá la respuesta de SIFEN o resolvelas en «Ventas»')
+    // La que rechace con la sucursal cerrada no se podría anular sin volver a abrirla.
+    if (s.establecimiento !== null && (await hayEnCurso(c, s.establecimiento))) throw no('SIFEN todavía no contestó todos sus comprobantes: esperá la respuesta')
     const enEspera = cajas.find((k) => k.enEspera)
     if (enEspera) throw no(`«${enEspera.nombre}» tiene operaciones que entran en su próximo arqueo: abrila y cerrala antes`)
     if (productos > 0 && !confirmado) {

@@ -32,7 +32,7 @@ before(async () => {
     const u = await crearUsuarioConRol('administrador')
     ;({ centro, norte } = await dosSucursales(u.id))
     admin = await actorDeProceso(u.id)
-    const deCajero = (await listarRoles()).find((r) => r.codigo === 'cajero')?.permisos ?? []
+    const deCajero = (await listarRoles(admin)).find((r) => r.codigo === 'cajero')?.permisos ?? []
     await crearRol({ codigo: 'encargado', nombre: 'Encargado', permisos: [...deCajero, 'usuarios.administrar'] }, admin)
     encargado = await actorDeProceso((await crearUsuarioConRol('encargado', [], [norte.id])).id)
     cajeroDeCentro = await crearUsuarioConRol('cajero', [], [centro.id])
@@ -95,16 +95,16 @@ test('I-SUC-14: no toca a quien puede más, no da lo que no tiene y no cambia lo
     await assert.rejects(crearUsuario(datos('regente', [norte.id]), encargado), NO_LO_TIENE)
     assert.deepEqual([...(await permisosDeUsuario(suyo.id))].filter((p) => !encargado.permisos.has(p)), [])
 
-    const rol = (await listarRoles()).find((r) => r.codigo === 'encargado')
+    const rol = (await listarRoles(encargado)).find((r) => r.codigo === 'encargado')
     const deLaEmpresa = esError('SIN_PERMISO', /^Los roles son de toda la empresa/)
     await assert.rejects(editarRol(rol?.id ?? 0, { permisos: rol?.permisos ?? [] }, encargado), deLaEmpresa)
     await assert.rejects(crearRol({ codigo: 'del_encargado', nombre: 'X', permisos: ['ventas.crear'] }, encargado), deLaEmpresa)
 })
 
-test('I-SUC-15: asigna solo donde trabaja, y a quien también trabaja en otra no se la quita ni se entera', async () => {
+test('I-SUC-15: asigna solo donde trabaja, y a quien también trabaja en otra no se la quita ni sabe en cuál', async () => {
     const deLasDos = await crearUsuarioConRol('cajero', [], [centro.id, norte.id])
     assert.deepEqual((await listarUsuarios(encargado)).find((u) => u.id === deLasDos.id)?.sucursales, [{ id: norte.id, nombre: 'Norte' }])
-    await editarUsuario(deLasDos.id, { sucursales: [norte.id], nombre: 'Editado' }, encargado)
+    await editarUsuario(deLasDos.id, { sucursales: [norte.id] }, encargado)
     assert.deepEqual(await trabajaEn(deLasDos.id), [centro.id, norte.id])
 
     const soloLasSuyas = esError('SIN_PERMISO', /^Solo podés asignar las sucursales donde trabajás$/)
@@ -118,6 +118,44 @@ test('I-SUC-15: asigna solo donde trabaja, y a quien también trabaja en otra no
 
     const [b] = await consultar<{ detalle: unknown }>("SELECT detalle FROM pos.bitacora WHERE accion = 'usuario.cambiar_permisos' AND entidad_id = $1 ORDER BY id DESC LIMIT 1", [String(deLasDos.id)])
     assert.deepEqual(b.detalle, { sucursales: ['Norte'] })
+})
+
+test('I-SUC-57: los roles son los mismos para todos, y de cada uno se cuentan solo los usuarios que ve quien pregunta', async () => {
+    await crearUsuarioConRol('regente', [], [centro.id])
+    const cuentas = async (actor: ActorPos) => {
+        const usuarios = await listarUsuarios(actor)
+        return (await listarRoles(actor)).map((r) => ({ rol: r.codigo, dice: r.usuarios, ve: usuarios.filter((u) => u.roles.includes(r.codigo)).length }))
+    }
+    const [deNorte, deTodas] = [await cuentas(encargado), await cuentas(admin)]
+    for (const c of [...deNorte, ...deTodas]) assert.equal(c.dice, c.ve, c.rol)
+    assert.deepEqual(deNorte.map((c) => c.rol), deTodas.map((c) => c.rol))
+    assert.ok(deTodas.some((c, i) => c.dice > deNorte[i].dice))
+})
+
+test('I-SUC-55: la cuenta de quien también trabaja en una que no ve no la cambia: con su clave entraría a la otra', async () => {
+    const TAMBIEN_EN_OTRA = esError('SIN_PERMISO', /^También trabaja en otra sucursal: /)
+    const deLasDos = await crearUsuarioConRol('cajero', [], [centro.id, norte.id])
+    const suyo = await crearUsuarioConRol('cajero', [], [norte.id])
+    await assert.rejects(restablecerClave(deLasDos.id, encargado), TAMBIEN_EN_OTRA)
+    // Lo que se le cambie vale también allá: un permiso de más, o dejarlo sin entrar.
+    for (const cambios of [{ nombre: 'X' }, { perfil: { cargo: 'X' } }, { roles: ['cajero'] }, { excepciones: [] }, { activo: false }, { sucursales: [], activo: false }]) {
+        await assert.rejects(editarUsuario(deLasDos.id, cambios, encargado), TAMBIEN_EN_OTRA, JSON.stringify(cambios))
+    }
+    assert.deepEqual(await trabajaEn(deLasDos.id), [centro.id, norte.id])
+
+    const puede = async (actor: ActorPos, id: number) => {
+        const u = (await listarUsuarios(actor)).find((x) => x.id === id)
+        return u && { editable: u.editable, soloSucursales: u.soloSucursales }
+    }
+    assert.deepEqual(await puede(encargado, deLasDos.id), { editable: false, soloSucursales: true })
+    assert.deepEqual(await puede(encargado, suyo.id), { editable: true, soloSucursales: false })
+    assert.deepEqual(await puede(encargado, (await crearUsuarioConRol('regente', [], [centro.id, norte.id])).id), { editable: false, soloSucursales: false })
+
+    // Quien ve las dos, sí.
+    const deAmbas = await actorDeProceso((await crearUsuarioConRol('encargado', [], [centro.id, norte.id])).id, norte.id)
+    assert.deepEqual(await puede(deAmbas, deLasDos.id), { editable: true, soloSucursales: false })
+    await editarUsuario(deLasDos.id, { nombre: 'Otro nombre' }, deAmbas)
+    assert.ok(await restablecerClave(deLasDos.id, deAmbas))
 })
 
 test('quien ve todas y no las administra tampoco abre las demás: ni con el permiso que tiene ni con la clave de un administrador', async () => {

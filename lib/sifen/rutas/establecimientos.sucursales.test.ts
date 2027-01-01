@@ -22,6 +22,7 @@ import { manejarErrorV1 } from './respuesta.ts'
 
 const INEXISTENTE = 987654
 const DE_OTRA = { codigo: 'SIN_PERMISO', mensaje: 'Es de otra sucursal: cambiá a esa para seguir' }
+const SOLO_MIRA = { codigo: 'SIN_PERMISO', mensaje: 'En esta sucursal solo podés ver los datos: está cerrada o no trabajás en ella' }
 const DE_LA_EMPRESA = { codigo: 'SIN_PERMISO', mensaje: 'Es de toda la empresa: lo hace quien ve todas las sucursales' }
 const NO_EXISTE = { codigo: 'NO_ENCONTRADO', mensaje: 'No existe el documento.' }
 
@@ -237,6 +238,11 @@ test('I-SUC-44: quien ve todas mira lo de Centro, pero lo toca solo desde Centro
     assert.deepEqual([inutilizarla.estado, inutilizarla.error], [403, DE_OTRA])
     assert.equal(((await bien(veTodas, `GET /documentos/${enCentro.id}`)).data as Documento).estado, 'aprobado')
 
+    // Parado en ella tampoco, y no le dice que cambie a la que ya está: no trabaja ahí o está cerrada.
+    const enCentroSinTrabajar = { ...veTodas, alcance: veTodas.alcance && { ...veTodas.alcance, actual: '001', opera: null } }
+    assert.deepEqual((await pedir(enCentroSinTrabajar, `POST /documentos/${enCentro.id}/cancelar`, { motivo: 'No debería poder' })).error, SOLO_MIRA)
+    assert.deepEqual((await pedir(enCentroSinTrabajar, `POST /documentos/${enNorte.id}/cancelar`, { motivo: 'No debería poder' })).error, DE_OTRA)
+
     // En la suya, sí; y la administradora, en cualquiera donde esté parada.
     const deNorteAhora = await facturar('002')
     await bien(veTodas, `POST /documentos/${deNorteAhora.id}/cancelar`, { motivo: 'Cargada por error' })
@@ -246,6 +252,33 @@ test('I-SUC-44: quien ve todas mira lo de Centro, pero lo toca solo desde Centro
     const otraDeCentro = await facturar('001')
     assert.deepEqual((await pedir(enOtro, `POST /documentos/${otraDeCentro.id}/cancelar`, { motivo: 'Cargada por error' })).error, DE_OTRA)
     await bien(enSuLugar, `POST /documentos/${otraDeCentro.id}/cancelar`, { motivo: 'Cargada por error' })
+})
+
+test('I-SUC-58: la salud del sistema cuenta solo los documentos que ve quien la pide', async () => {
+    const contar = async (quien: SesionSifen) => {
+        const { cola, lotesEnProceso, advertencias } = (await bien(quien, 'GET /sistema/salud')).data as { cola: Record<string, number>; lotesEnProceso: number; advertencias: string[] }
+        assert.equal(advertencias.some((a) => a.includes('en error')), cola.enError > 0)
+        return [cola.pendientes, cola.enError, cola.trabados, lotesEnProceso]
+    }
+    const cuentas = async () => [...(await contar(deNorte)), ...(await contar(veTodas))]
+    const antes = await cuentas()
+    const cambio = async () => (await cuentas()).map((n, i) => n - antes[i])
+    const [lote] = await consultar<{ id: number }>("INSERT INTO sifen.lotes (ambiente, numero_lote) VALUES ('test', '58') RETURNING id")
+    const poner = (d: Documento, estado: string, loteId: number | null = null) =>
+        consultar('UPDATE sifen.documentos SET estado = $2, lote_id = $3 WHERE id = $1', [d.id, estado, loteId])
+    try {
+        await poner(enCentro, 'error')
+        assert.deepEqual(await cambio(), [0, 0, 0, 0, 0, 1, 0, 1])
+        await poner(enCentro, 'en_lote', lote.id)
+        assert.deepEqual(await cambio(), [0, 0, 0, 0, 0, 0, 0, 1])
+        await poner(enNorte, 'en_lote', lote.id)
+        assert.deepEqual(await cambio(), [0, 0, 0, 1, 0, 0, 0, 1])
+        await poner(enNorte, 'error')
+        assert.deepEqual(await cambio(), [0, 1, 0, 0, 0, 1, 0, 1])
+    } finally {
+        for (const d of [enCentro, enNorte]) await poner(d, 'aprobado')
+        await consultar('DELETE FROM sifen.lotes WHERE id = $1', [lote.id])
+    }
 })
 
 test('I-SUC-44: un establecimiento que no es de ninguna sucursal lo ve solo quien ve todas', async () => {

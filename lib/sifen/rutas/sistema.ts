@@ -1,6 +1,8 @@
 // Salud del sistema, logs y llamadas a SIFEN (§10.9).
+// ADAPTADO para farmacia: la salud cuenta solo los documentos de los establecimientos que dice la puerta (seguridad/establecimientos.ts).
 import { Router } from '../http/express.ts';
 import { z } from 'zod';
+import { establecimientosDe } from '../seguridad/establecimientos.ts';
 import { requerirCapacidad } from '../seguridad/requerirCapacidad.ts';
 import { leerLogs, listarLlamadasApi, saludSistema } from '../servicios/sistema.ts';
 import { responderOk, validarConsulta } from './respuesta.ts';
@@ -22,7 +24,7 @@ const esquemaLlamadas = z.strictObject({
 export const rutasSistema = Router();
 
 rutasSistema.get('/sistema/salud', ver, async (_req, res) => {
-  responderOk(res, await saludSistema());
+  responderOk(res, await saludSistema(establecimientosDe(res)));
 });
 
 rutasSistema.get('/sistema/logs', ver, validarConsulta(esquemaLogs), async (_req, res) => {

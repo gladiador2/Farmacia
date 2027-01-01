@@ -99,7 +99,7 @@ export const restablecerClaveRuta = conPermiso<ConId>('usuarios.administrar', as
 })
 
 /** GET /api/roles */
-export const listarRolesRuta = conPermiso('usuarios.administrar', async () => Response.json(ok(await listarRoles())))
+export const listarRolesRuta = conPermiso('usuarios.administrar', async (_req, _ctx, s) => Response.json(ok(await listarRoles(actorDe(s)))))
 
 /** POST /api/roles */
 export const crearRolRuta = conPermiso('usuarios.administrar', async (req, _ctx, s) => {

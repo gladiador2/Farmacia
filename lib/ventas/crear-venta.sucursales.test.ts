@@ -143,6 +143,9 @@ test('I-SUC-33: firma quien trabaja en la sucursal, y la firma vale solo en ella
     await assert.rejects(firmar(regenteCentro, cajeroNorte.actor, contexto), falla('SIN_PERMISO', 'Quien autoriza no trabaja en esta sucursal'))
     const fallidas = await consultar("SELECT detalle FROM pos.bitacora WHERE accion = 'autorizacion.fallida' AND usuario_id = $1", [regenteCentro.id])
     assert.deepEqual(fallidas, [{ detalle: { motivo: 'otra_sucursal', permiso: DISPENSAR } }])
+    // Verla no alcanza: hay que trabajar en ella.
+    const laMira = await crearUsuarioConRol('regente', [{ permiso: 'sucursales.ver_todas', concedido: true }], [centro.id])
+    await assert.rejects(firmar(laMira, cajeroNorte.actor, contexto), falla('SIN_PERMISO', 'Quien autoriza no trabaja en esta sucursal'))
 
     const deAca = await firmar(regenteNorte, cajeroNorte.actor, contexto)
     assert.deepEqual(await consultar('SELECT sucursal_id FROM pos.autorizaciones WHERE id = $1', [deAca.id]), [{ sucursal_id: norte.id }])
@@ -169,4 +172,20 @@ test('I-SUC-34: una receta que ya se usó en otra sucursal avisa; a quien no la 
 
     await crearVenta(pedido(p, p.enNorte, { recetasRepetidas: [receta.numero] }, receta), regenteNorte.actor)
     assert.deepEqual(await saldos(p), [9, 9])
+})
+
+test('I-SUC-56: la bitácora de una receta repetida da los números de las ventas de su sucursal y, de las demás, solo cuándo fueron', async () => {
+    const p = await producto({ condicionVenta: 'controlado_psicotropico' })
+    const receta = recetaNueva()
+    const vender = async (lote: number, actor: ActorPos) =>
+        (await crearVenta(pedido(p, lote, { recetasRepetidas: [receta.numero] }, receta), actor)).venta.id
+    const anotado = async (ventaId: number) =>
+        (await consultar("SELECT detalle FROM pos.bitacora WHERE accion = 'receta.repetida' AND entidad_id = $1", [String(ventaId)])).map((f) => f.detalle)
+
+    await vender(p.enCentro, enCentro)
+    // Da lo mismo que quien vende vea las dos: la lee después quien trabaja solo en esta.
+    const primera = await vender(p.enNorte, enNorte)
+    assert.deepEqual(await anotado(primera), [{ receta: receta.numero, ventasAnteriores: [], enOtrasSucursales: [HOY] }])
+    const segunda = await vender(p.enNorte, regenteNorte.actor)
+    assert.deepEqual(await anotado(segunda), [{ receta: receta.numero, ventasAnteriores: [primera], enOtrasSucursales: [HOY] }])
 })

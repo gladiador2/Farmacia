@@ -80,7 +80,7 @@ function FilaUsuario({ u, roles, propio, conSucursales, onCambio }: { u: Usuario
     <td className={styles.productRowActions}>
       <button type="button" className={styles.rowAction} disabled={propio || !u.editable} onClick={() => void editar({ activo: !u.activo }, `${u.usuario} ${u.activo ? 'desactivado' : 'activado'}`)}>{u.activo ? 'Desactivar' : 'Activar'}</button>
       <button type="button" className={styles.rowAction} disabled={!u.editable} onClick={() => void restablecer()}>Restablecer clave</button>
-      {!u.editable && <small>Tiene permisos que vos no tenés</small>}
+      {!u.editable && <small>{u.soloSucursales ? 'También trabaja en otra sucursal' : 'Tiene permisos que vos no tenés'}</small>}
       {error && <small className={styles.logoError} role="alert">{error}</small>}
     </td>
   </tr>

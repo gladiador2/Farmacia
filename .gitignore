@@ -39,6 +39,9 @@ amplify/.build/
 # facturación electrónica: certificado materializado, caché y logs de lib/sifen (SIFEN_DATA_DIR)
 /datos/
 
+# respaldos de la base (llevan clientes, claves y el certificado): van en datos/respaldos, y por si quedan en otro lado
+*.dump
+
 # Claude Code: configuración local con tokens (no subir)
 /.claude/settings.json
 /.claude/settings.local.json

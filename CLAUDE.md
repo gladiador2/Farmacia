@@ -181,7 +181,7 @@ corepack pnpm sifen:generar-clave     # Nueva SIFEN_CLAVE_CIFRADO
 
 ---
 
-**Última actualización:** 2026-12-31  
+**Última actualización:** 2027-01-01  
 **Versión del Stack:** Next.js 16.4.6, React 19, TypeScript 5.7.3
 
 ## Progreso de SPEC_TECNICO (T01–T56 hechos)
@@ -559,7 +559,8 @@ aplicar 0012 y 0013 a una base que se usa pide el visto bueno del usuario y un r
   `enCual`, que dice «en otra sucursal» a quien no la ve.
 - **La venta:** FEFO, lotes, caja y firma del regente son los de la sucursal; un lote de otra se contesta como uno de otro producto. El
   bloqueo de los artículos sigue siendo de toda la empresa. La clave del cobro se busca en todas: el que quedó registrado en otra
-  contesta `CONFLICTO` con su número. Una receta usada en otra avisa siempre, y a quien no la ve solo le dice la fecha.
+  contesta `CONFLICTO` con su número. Una receta usada en otra avisa siempre, y a quien no la ve solo le dice la fecha; lo mismo guarda la
+  bitácora, sin mirar quién la hizo.
 - **Historial:** una venta se mira si se ve su sucursal, y se anula o se devuelve solo desde ella: a las demás `acciones` llega negado con
   el texto de `impedimento`, el mismo que lanza `exigirActual`. Lo que cambia algo por mirarlo (conciliar) va después de comprobar que se
   ve. Lo que SIFEN confirma solo no mira desde dónde: el stock y la plata vuelven a la que vendió, aunque ya haya cerrado.
@@ -580,8 +581,9 @@ aplicar 0012 y 0013 a una base que se usa pide el visto bueno del usuario y un r
   sucursal se arma con `soloLaActual(alcance)`.
 - **Usuarios** (`lib/auth/limites-usuarios.ts`): con varias sucursales, quien administra usuarios sin administrar las sucursales no da un
   permiso que no tiene, no le cambia los datos ni la clave a quien puede más y asigna solo donde trabaja. A los de otra sucursal no
-  los ve, y si alguien también trabaja en otra, editarlo no se la quita. Los roles los cambia solo quien ve todas. En la pantalla,
-  «ver todas» es una excepción del usuario y se guarda solo si cambia lo que ya da su rol (`pos-usuario-sucursales.tsx`).
+  los ve, y a quien también trabaja en otra solo lo pone o lo saca de la suya (`trabajaEnOtra`): con su clave entraría allá, y lo que se
+  le cambie vale en las dos. Los roles los cambia solo quien ve todas, y cada uno cuenta los usuarios que ve. En la pantalla, «ver todas»
+  es una excepción del usuario y se guarda solo si cambia lo que ya da su rol (`pos-usuario-sucursales.tsx`).
 - **Administrarlas** (`lib/sucursales/administrar.ts`, sección «Sucursales»): va aparte de `sucursales.ts`, que lo carga cada pedido y no
   puede arrastrar el motor. Nace cerrada, y al crear la segunda se le escribe a la primera el establecimiento de «Emisión por defecto».
   Se activa cuando `faltantes` está vacío y se cierra cuando no le queda nada a medias: `abrirCaja` vuelve a mirar, con la caja
@@ -589,7 +591,8 @@ aplicar 0012 y 0013 a una base que se usa pide el visto bueno del usuario y un r
 - **La pantalla** es de una sola sucursal, `useSesion().sucursal`, y no cambia mientras está abierta: `irASucursal` guarda la cookie y
   recarga, así no queda a la vista nada de la anterior. Se fija al abrirla porque `router.refresh()` vuelve a leer la cookie, que puede ser
   la que eligió otra pestaña. Los dos clientes la mandan (`lib/sucursales/navegador.ts`); un `REQUIERE_SUCURSAL` abre el diálogo de
-  `components/pos-sucursal.tsx`. Lo que se muestra solo con varias pregunta `unaSola(usuario.alcance)`.
+  `components/pos-sucursal.tsx` y renueva la sesión una sola vez: cada renovación hace que las pantallas pidan lo suyo de nuevo, y si se lo
+  negaban otra vez no terminaba nunca (E2E-SUC-04). Lo que se muestra solo con varias pregunta `unaSola(usuario.alcance)`.
 - **Las listas** (`components/pos-filtro-sucursal.tsx`): `useFiltroSucursal` empieza en la de la pantalla. `parametro` va en `?sucursal=`; en
   `onCambio` se vacía lo que había, para que nada de una quede con el nombre de otra; la columna sale solo con «Todas». Lo que se opera
   pregunta `filtro.motivo` (la lista) o `impedimento` (el renglón) y, donde irían los botones, va `AvisoSucursal`. Con una sola no
@@ -597,11 +600,12 @@ aplicar 0012 y 0013 a una base que se usa pide el visto bueno del usuario y un r
 - **La venta sin cobrar** queda guardada con su sucursal. La de otra no se repone: se vuelve a ella o se descarta. Con un cobro en duda y
   algo en el carrito no se cambia de sucursal: en la otra se cobraría de nuevo.
 - **Aislamiento** (`lib/pos/pruebas/aislamiento.sucursales.test.ts`): Centro se llena por donde se llena de verdad, marcado, y alguien que
-  puede hacer de todo pero solo en Norte recorre todas las rutas del POS y del motor: la marca no puede salir en ninguna respuesta y nada
-  de Centro puede cambiar. Si dos comprobaciones cuidan lo mismo (`obtenerVenta` y `exigirVentaVisible`, `cerrarArqueo` y `trabarCaja`),
-  la prueba falla recién cuando faltan las dos.
+  puede hacer de todo pero solo en Norte recorre todas las rutas del POS y del motor: la marca no puede salir en ninguna respuesta, nada
+  de Centro puede cambiar y, pase lo que pase ahí, a Norte no le cambia nada, ni un número (I-SUC-59). Si dos comprobaciones cuidan lo
+  mismo (`obtenerVenta` y `exigirVentaVisible`, `cerrarArqueo` y `trabarCaja`), la prueba falla recién cuando faltan las dos.
 - **Pruebas:** los `*.sucursales.test.ts` corren en `farmacia_pos_sucursales_test`, con dos sucursales (`dosSucursales()` en
   `lib/pos/pruebas/fixtures.ts`: Centro, 001, y Norte, 002). Lo que se prueba con una sola no puede compartir la base con ellos. En el
   E2E, `sucursales.spec.ts` corre después de todas las demás y abre la segunda; sola, `corepack pnpm test:e2e -- sucursales --no-deps`.
-  Verificado: `tsc`, `test` 476/476, `build`, `test:e2e` 104/104, `sifen:tipos`, `sifen:verificar-parches`, `sifen:prueba` y
-  `sifen:prueba:next` 17/17. Sin probar: SIFEN real, una base con años de movimientos y el ticket en papel de 80 mm.
+  Cada comando usa una sola base para todo, y repartido en varias no se ve que dos pruebas se chocan: antes de terminar, los dos enteros.
+  Verificado el 2027-01-01: `tsc`, `test` 481/481, `build`, `test:e2e` 104/104, `sifen:tipos`, `sifen:verificar-parches`, `sifen:prueba`
+  y `sifen:prueba:next` 17/17. Sin probar: SIFEN real, una base con años de movimientos y el ticket en papel de 80 mm.

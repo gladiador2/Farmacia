@@ -43,7 +43,7 @@ test('E2E-ACC-02: la sesión vence con la pantalla abierta → «Tu sesión term
     await agregar(page, 'ibuprofeno', 'Ibuprofeno 400 mg', 'Comprimido')
     await expect(page.getByText('1 línea', { exact: true })).toBeVisible()
 
-    await vencerSesion(u)
+    await vencerSesion(page, u)
     // La siguiente acción (buscar) recibe 401 y la interfaz lleva al login.
     await page.getByLabel('Buscar producto').fill('paracetamol')
     await expect(page).toHaveURL(/\/login\?motivo=expirada/)

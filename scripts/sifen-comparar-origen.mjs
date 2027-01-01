@@ -47,6 +47,7 @@ const ADAPTADOS = {
     'rutas/index.ts': '71f4dc0dc903119d7f716fbb721f451708499aa4395f398805b18424121cddea',
     'rutas/numeracion.ts': '90a8533f4c8655ab56489ae15553edaa52c29eff487e3b3fb62d2f756d900f74',
     'rutas/salud.ts': 'f1b0bdb64139482a71901c3e52b42f7095f13114d6617c441de566a49b95aeed',
+    'rutas/sistema.ts': 'c0ae9fcf12afd4e60b6889de34118ad077152a1a6f41b758413ec15d31748eee',
     'seguridad/autenticar.ts': 'fd869a84d6071d9cd6734bbf8d96d6fde408f19bd8e7509af83cbb9cea5bdfbf',
     'seguridad/requerirCapacidad.ts': 'af6926a64ab99679455e4829a9f3b575845f0f71abe2aebec11b07b448ee97c1',
     'servicios/documentos.ts': 'a0a50f14b3f2aff9cab50a0d43b002d2582d10f95e8c9eb06c4d0ecbe2673bb1',

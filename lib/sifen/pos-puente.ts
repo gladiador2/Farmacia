@@ -63,6 +63,16 @@ export async function faltaParaEmitir(c: Ejecutor, e: Emision): Promise<string[]
   return faltan;
 }
 
+/** Si ese establecimiento tiene comprobantes que SIFEN todavía no contestó, en el ambiente configurado. */
+export async function hayEnCurso(c: Ejecutor, establecimiento: string): Promise<boolean> {
+  const filas = await consultar(
+    "SELECT 1 FROM sifen.documentos WHERE establecimiento = $1 AND ambiente = $2 AND estado IN ('pendiente', 'enviando', 'en_lote') LIMIT 1",
+    [establecimiento, await leerConfig('sifen.ambiente', c)],
+    c,
+  );
+  return filas.length > 0;
+}
+
 export interface SnapshotEmisor {
   ruc: string | null;
   razonSocial: string | null;

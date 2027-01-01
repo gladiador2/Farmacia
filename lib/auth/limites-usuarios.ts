@@ -22,6 +22,15 @@ export function exigirAlcanzaA(actor: ActorPos, permisos: ReadonlySet<Permiso>):
     if (!alcanzaA(actor, permisos)) throw new ErrorPos('SIN_PERMISO', 'Tiene permisos que vos no tenés: lo cambia alguien que también los tenga')
 }
 
+/**
+ * Si trabaja también en alguna que el actor no ve. Con su cuenta se entra a esa, y lo que se le cambie vale allá: el actor solo lo pone o
+ * lo saca de las suyas.
+ */
+export const trabajaEnOtra = (actor: ActorPos, sucursales: readonly number[]): boolean => {
+    const visibles = idsVisibles(actor.alcance)
+    return !actor.alcance.todas && sucursales.some((id) => !visibles.includes(id))
+}
+
 export function exigirPuedeDar(actor: ActorPos, antes: ReadonlySet<Permiso>, despues: ReadonlySet<Permiso>): void {
     if (sinLimites(actor)) return
     const nuevos = [...despues].filter((p) => !antes.has(p))

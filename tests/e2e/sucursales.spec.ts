@@ -10,7 +10,7 @@ import type { SucursalDePrueba } from '../../lib/pos/pruebas/fixtures.ts'
 import { recorrerPantallas } from './recorrido.ts'
 import {
     abrirCajaApi, abrirCobro, abrirVenta, agregar, apiComo, cajasApi, cerrarCajaApi, cerrarResultado, cobrar, consultarBase, contraste, cortados, crearArticulo, datoDe, demorar,
-    dialogoCobro, dialogoResultado, entrar, expect, menu, otroNavegador, perderRespuesta, saldoLote, test, usuario, ventaRegistrada,
+    dialogoCobro, dialogoResultado, entrar, expect, menu, otroNavegador, perderRespuesta, saldoLote, sinPedidos, test, usuario, ventaRegistrada,
 } from './utils.ts'
 import type { ArticuloCreado, ClaveE2E } from './utils.ts'
 
@@ -325,9 +325,12 @@ test.describe('con Centro y Norte', () => {
         await agregar(page, nombre, nombre, 'Unidad')
         const cobro = await abrirCobro(page)
 
+        await sinPedidos(page)
         await trabajaEn('cajero', [centro])
         await cobro.getByRole('button', { name: 'Confirmar cobro' }).click()
         await expect(dialogo(page)).toContainText('Ya no podés ver esa sucursal: elegí otra')
+        // Mientras elige, la pantalla no vuelve a pedir una y otra vez lo que le negaron.
+        await sinPedidos(page)
         await expect(dialogo(page).getByRole('button', { name: 'Cerrar' })).toHaveCount(0)
         await page.keyboard.press('Escape')
         await expect(dialogo(page)).toBeVisible()
@@ -339,6 +342,7 @@ test.describe('con Centro y Norte', () => {
         await page.getByRole('button', { name: 'Descartar' }).click()
 
         // Otra vez, y ahora sale.
+        await sinPedidos(page)
         await trabajaEn('cajero', [norte])
         await menu(page, 'Productos').click()
         await expect(dialogo(page)).toBeVisible()
@@ -375,6 +379,20 @@ test.describe('con Centro y Norte', () => {
         await fila('auxiliar').getByRole('button', { name: 'Guardar' }).click()
         await expect(fila('auxiliar').getByRole('alert')).toHaveText('Elegí en qué sucursales trabaja')
         await fila('auxiliar').getByRole('button', { name: 'Cancelar' }).click()
+
+        // Con la cuenta de quien también trabaja en otra se entra a esa: desde acá solo se lo saca de la propia.
+        await trabajaEn('cajero', [centro, norte])
+        await menu(page, 'Productos').click()
+        await menu(page, 'Usuarios').click()
+        await expect(fila('cajero')).toContainText('También trabaja en otra sucursal')
+        await expect(fila('cajero')).not.toContainText('Norte')
+        const habilitados = fila('cajero').getByRole('button').or(fila('cajero').getByRole('combobox')).and(page.locator(':enabled'))
+        await expect(habilitados).toHaveText(['Cambiar'])
+        await habilitados.click()
+        await fila('cajero').getByRole('checkbox', { name: 'Centro' }).uncheck()
+        await fila('cajero').getByRole('button', { name: 'Guardar' }).click()
+        await expect(fila('cajero')).toHaveCount(0)
+        expect(await consultarBase('SELECT sucursal_id FROM pos.usuario_sucursales WHERE usuario_id = $1', [usuario('cajero').id])).toEqual([{ sucursal_id: norte.id }])
 
         const nuevo = page.getByRole('form', { name: 'Nuevo usuario' })
         await nuevo.getByLabel('Usuario').fill('e2e_de_centro')

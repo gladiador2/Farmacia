@@ -22,7 +22,7 @@ export const CLASE_DE_RUTA: Readonly<Record<string, ClaseRuta>> = {
   'GET /catalogos/:nombre': 'libre',
   'GET /plantillas': 'libre',
   'GET /configuracion/kude/logo': 'libre',
-  'GET /sistema/salud': 'libre',
+  'GET /sistema/salud': 'libre', // cuenta solo los documentos que ve quien pregunta
   'GET /sifen/semaforo': 'libre',
   'POST /sifen/consulta-ruc': 'libre',
   'POST /sifen/consulta-cdc': 'libre',
@@ -108,7 +108,8 @@ function losPedidos(consulta: Query, a: AlcanceSifen | null): readonly string[] 
 /** Lo que no ve se contesta igual que lo que no existe; lo que ve se toca solo si es de donde está trabajando. */
 function exigir(a: AlcanceSifen, establecimiento: string | undefined, toca: boolean, noExiste: string): void {
   if (establecimiento === undefined || !(a.todas || a.visibles.includes(establecimiento))) throw new ErrorApi('NO_ENCONTRADO', noExiste);
-  if (toca && establecimiento !== a.opera) throw sinPermiso('Es de otra sucursal: cambiá a esa para seguir');
+  if (!toca || establecimiento === a.opera) return;
+  throw sinPermiso(establecimiento === a.actual ? 'En esta sucursal solo podés ver los datos: está cerrada o no trabajás en ella' : 'Es de otra sucursal: cambiá a esa para seguir');
 }
 
 async function limitar(clase: ClaseRuta | undefined, req: Request, params: Record<string, string>, a: AlcanceSifen): Promise<void> {

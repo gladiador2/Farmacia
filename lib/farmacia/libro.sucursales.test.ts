@@ -51,6 +51,10 @@ test('I-SUC-25: el libro de cada sucursal empieza en el folio 1 y su saldo es el
     assert.deepEqual(resumen(await consultarLibro(articuloId, HOY, norte.id)), [{ id: norte.id, nombre: 'Norte' }, 0, 8, [[1, 'apertura', 8]]])
     const deLaLista = async (id: number) => (await articulosConLibro(id)).filter((a) => a.id === articuloId).map((a) => [a.folios, a.saldo])
     assert.deepEqual([await deLaLista(centro.id), await deLaLista(norte.id)], [[[2, 20]], [[1, 8]]])
+    // El período que sigue empieza con lo que le quedó a cada una.
+    const manana = hoyParaguay(new Date(Date.now() + 86_400_000))
+    const inicial = async (id: number) => (await consultarLibro(articuloId, { desde: manana, hasta: manana }, id)).saldoInicial
+    assert.deepEqual([await inicial(centro.id), await inicial(norte.id)], [20, 8])
 
     // Con más de una sucursal, el CSV y su nombre dicen de cuál es.
     const { csv, nombreArchivo } = await exportarLibro(articuloId, HOY, norte.id, admin.id)

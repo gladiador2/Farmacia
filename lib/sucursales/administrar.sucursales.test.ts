@@ -41,6 +41,7 @@ after(async () => {
             }
             await c.query('DELETE FROM pos.sucursales WHERE id = $1', [s.id])
         }
+        await c.query("DELETE FROM sifen.documentos WHERE establecimiento = '003'")
         await c.query("DELETE FROM sifen.numeraciones WHERE establecimiento = '003'")
         await c.query("DELETE FROM sifen.puntos_expedicion WHERE establecimiento = '003'")
         await c.query("DELETE FROM sifen.establecimientos WHERE codigo = '003'")
@@ -151,6 +152,15 @@ test('I-SUC-52: la que ya estaba se queda con su establecimiento; la nueva nace 
     await assert.rejects(editar({ establecimiento: '002' }), falla('VALIDACION', /establecimiento/))
 })
 
+/** Una factura suya que todavía no se mandó. */
+const facturaPendiente = async (): Promise<number> =>
+    (await consultar<{ id: number }>(
+        `INSERT INTO sifen.documentos (ambiente, tipo_documento, numeracion_id, establecimiento, punto, numero, cdc, fecha_emision, origen, formato_entrada, modo_envio,
+                receptor_tipo, receptor_nombre, total, json_entrada, json_completo, xml_firmado, firmado_en)
+         SELECT 'test', 1, id, '003', '001', 1, repeat('3', 44), now(), 'integracion', 'minimo', 'sincrono', 'innominado', 'Sin Nombre', 1000, '{}', '{}', '', now()
+         FROM sifen.numeraciones WHERE establecimiento = '003' AND tipo_documento = 1 RETURNING id`
+    ))[0].id
+
 test('I-SUC-53: no se cierra la única activa, ni con la caja abierta o algo sin confirmar; con stock, hay que confirmarlo', async () => {
     const enSur = await actorDeProceso(admin.id, sur.id)
     const [caja] = await cajasPara(enSur)
@@ -179,6 +189,13 @@ test('I-SUC-53: no se cierra la única activa, ni con la caja abierta o algo sin
     await consultar("INSERT INTO pos.devoluciones (sucursal_id, venta_id, motivo_sifen, motivo, total, usuario_id, caja_id) VALUES ($1, $2, 2, 'A medias', 500, $3, $4)", [sur.id, ventaId, admin.id, caja.id])
     await noCierra(SIN_CONFIRMAR)
     await consultar("UPDATE pos.devoluciones SET estado = 'fallida' WHERE venta_id = $1", [ventaId])
+    // Si SIFEN rechaza una factura con la sucursal cerrada, ahí ya no se puede arreglar.
+    const factura = await facturaPendiente()
+    for (const estado of ['pendiente', 'enviando']) {
+        await consultar('UPDATE sifen.documentos SET estado = $2 WHERE id = $1', [factura, estado])
+        await noCierra('SIFEN todavía no contestó todos sus comprobantes: esperá la respuesta')
+    }
+    await consultar("UPDATE sifen.documentos SET estado = 'aprobado', aprobado_en = now() WHERE id = $1", [factura])
     // Plata que se confirmó con la caja cerrada y todavía no entró en ningún arqueo.
     await consultar("INSERT INTO pos.movimientos_caja (sucursal_id, caja_id, tipo, medio, monto, venta_id, usuario_id) VALUES ($1, $2, 'anulacion', 'efectivo', -1000, $3, $4)", [sur.id, caja.id, ventaId, admin.id])
     await noCierra('«Caja 1» tiene operaciones que entran en su próximo arqueo: abrila y cerrala antes')

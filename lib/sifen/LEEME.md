@@ -23,7 +23,7 @@ extensión `.ts`) y sus reglas de tipos, más estrictas que las del resto de far
 | Tipo | Archivos |
 |---|---|
 | Copias idénticas (salvo `.js` → `.ts` en los imports) | `completado/*` (menos `documento.ts`), `correo/*`, `domain/*` (menos `catalogos.ts` y `esquemas.ts`), `nucleo/{conciliacion,contexto,emision,posproceso}.ts`, `repositorios/*` (menos `documentos.ts`, `eventos.ts` y `resumen.ts`), `seguridad/cifrado.ts`, `servicios/*` (menos `documentos.ts`, `numeracion.ts` y `sistema.ts`), `sifen/{libConfig,respuestas,semaforo}.ts`, `utils/{describirError,xml}.ts` |
-| Copias con `from 'express'` → `from '../http/express.ts'` | `rutas/{catalogos,plantillas,respuesta,sifen,sistema}.ts` |
+| Copias con `from 'express'` → `from '../http/express.ts'` | `rutas/{catalogos,plantillas,respuesta,sifen}.ts` |
 | Adaptadas | ver la tabla siguiente |
 | Nuevas | `arranque.ts`, `http/express.ts`, `repositorios/resumen.ts` y `rutas/resumen.ts` (los comprobantes de un período, para «Facturación»), `seguridad/establecimientos.ts`, `seguridad/ip.ts`, `utils/global.ts`, `utils/interop.ts`, `pruebas/flujo-completo.test.ts`, `pruebas/configurar.ts`, `tsconfig.json` |
 | No copiadas | usuarios, sesiones, tokens de integración, auditoría por API, el asistente de consultas (SQLCoder/Ollama), la CLI y el servidor Express (`app.ts`, `servidor.ts`) |
@@ -41,7 +41,7 @@ extensión `.ts`) y sus reglas de tipos, más estrictas que las del resto de far
 | `sifen/parches.ts` | `import(/* webpackIgnore: true */ ...)` del script de verificación |
 | `seguridad/autenticar.ts`, `seguridad/requerirCapacidad.ts` | Actor = usuario de la sesión del POS (`req.sesion`); cada capacidad exige un permiso del POS (SPEC 7.1); `verificarPeticion` sigue contra CSRF y DNS rebinding |
 | `rutas/index.ts` | Monta las rutas bajo `/api/sifen`, atiende el `Request` de Next.js, recibe la sesión del POS y pone primero la puerta de los establecimientos |
-| `repositorios/{documentos,eventos}.ts`, `servicios/{documentos,numeracion}.ts`, `rutas/{documentos,numeracion,configuracion}.ts` | Los listados, los números y la configuración muestran solo los establecimientos que dejó anotados la puerta (ver «Varias sucursales») |
+| `repositorios/{documentos,eventos}.ts`, `servicios/{documentos,numeracion,sistema}.ts`, `rutas/{documentos,numeracion,configuracion,sistema}.ts` | Los listados, los números, la configuración y lo que cuenta la salud del sistema son solo de los establecimientos que dejó anotados la puerta (ver «Varias sucursales») |
 | `servicios/documentos.ts` | La nota de crédito sale con el establecimiento y el punto de su factura (`valoresEmisionDe`), no con los de «Emisión por defecto»: con varias sucursales son de otra |
 | `rutas/salud.ts`, `servicios/sistema.ts` | Comentarios y datos del servidor (no hay host/puerto propios ni `AUTH_MODE`) |
 | `utils/logger.ts` | Sin el registro de peticiones de Express; el logger no falla si falta la carpeta |

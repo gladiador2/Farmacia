@@ -9,7 +9,7 @@ import type { ActorPos, SucursalRef } from '../sucursales/alcance.ts'
 import { PERMISOS, ROL_ADMINISTRADOR, permisosEfectivos } from './catalogo-permisos.ts'
 import type { Permiso } from './catalogo-permisos.ts'
 import { generarClave, hashearClave, validarClave } from './claves.ts'
-import { alcanzaA, exigirAlcanzaA, exigirPuedeDar, exigirVeTodas, sucursalesQueQuedan, veTodas } from './limites-usuarios.ts'
+import { alcanzaA, exigirAlcanzaA, exigirPuedeDar, exigirVeTodas, sucursalesQueQuedan, trabajaEnOtra, veTodas } from './limites-usuarios.ts'
 
 // Serializa las operaciones que pueden dejar al sistema sin administrador.
 const BLOQUEO_ADMINISTRADORES = 7_100_001
@@ -228,12 +228,16 @@ export async function crearUsuario(datos: DatosCrearUsuario, actor: ActorPos | n
     }
 }
 
-/** Los de quien se va a cambiar. A quien no comparte una sucursal con el actor se le contesta como si no existiera. */
-async function permisosDelEditado(c: Ejecutor, usuarioId: number, actor: ActorPos): Promise<Set<Permiso>> {
-    const visibles = idsVisibles(actor.alcance)
-    if (!actor.alcance.todas && !(await sucursalesDe(c, usuarioId)).some((id) => visibles.includes(id))) throw new ErrorPos('NO_ENCONTRADO', 'No existe el usuario')
+/**
+ * Los de quien se va a cambiar. A quien no comparte una sucursal con el actor se le contesta como si no existiera; a quien además
+ * trabaja en otra que el actor no ve, solo se le cambian las sucursales.
+ */
+async function permisosDelEditado(c: Ejecutor, usuarioId: number, actor: ActorPos, soloSucursales = false): Promise<Set<Permiso>> {
+    const visibles = idsVisibles(actor.alcance), suyas = await sucursalesDe(c, usuarioId)
+    if (!actor.alcance.todas && !suyas.some((id) => visibles.includes(id))) throw new ErrorPos('NO_ENCONTRADO', 'No existe el usuario')
     const permisos = await permisosDeUsuario(usuarioId, c)
     exigirAlcanzaA(actor, permisos)
+    if (!soloSucursales && trabajaEnOtra(actor, suyas)) throw new ErrorPos('SIN_PERMISO', 'También trabaja en otra sucursal: su cuenta la cambia quien ve todas')
     return permisos
 }
 
@@ -243,7 +247,7 @@ export async function editarUsuario(usuarioId: number, cambios: CambiosUsuario, 
         await c.query('SELECT pg_advisory_xact_lock($1)', [BLOQUEO_ADMINISTRADORES])
         const [actual] = await consultar<{ activo: boolean }>('SELECT activo FROM sifen.usuarios WHERE id = $1 FOR UPDATE', [usuarioId], c)
         if (!actual) throw new ErrorPos('NO_ENCONTRADO', 'No existe el usuario')
-        const permisosAntes = await permisosDelEditado(c, usuarioId, actor)
+        const permisosAntes = await permisosDelEditado(c, usuarioId, actor, Object.entries(d).every(([campo, v]) => campo === 'sucursales' || v === undefined))
         const eraAdminActivo = actual.activo && (await rolesDeUsuario(usuarioId, c)).includes(ROL_ADMINISTRADOR)
 
         if (d.nombre !== undefined || d.email !== undefined) {
@@ -338,17 +342,19 @@ export interface UsuarioListado {
     perfil: { documento: string | null; registroProfesional: string | null; cargo: string | null }
     /** Donde trabaja, de las que ve quien lo pide. */
     sucursales: SucursalRef[]
-    /** false: tiene permisos que quien lo pide no tiene. */
+    /** false: tiene permisos que quien lo pide no tiene, o trabaja también en una sucursal que no ve. */
     editable: boolean
+    /** Por lo segundo: lo puede poner o sacar de las suyas, y nada más. */
+    soloSucursales: boolean
 }
 
 /** Quien no ve todas las sucursales, solo a los que trabajan en alguna de las suyas. */
 export async function listarUsuarios(actor: ActorPos, ejecutor: Ejecutor = pool): Promise<UsuarioListado[]> {
-    const deRol = new Map((await listarRoles(ejecutor)).map((r) => [r.codigo, r.permisos]))
+    const deRol = new Map((await listarRoles(actor, ejecutor)).map((r) => [r.codigo, r.permisos]))
     const filas = await consultar<{
         id: number; usuario: string; nombre: string; email: string | null; activo: boolean; debe_cambiar_clave: boolean
         bloqueado_hasta: Date | null; ultimo_acceso_en: Date | null; roles: string[]; excepciones: Excepcion[]; sucursales: SucursalRef[]
-        documento: string | null; registro_profesional: string | null; cargo: string | null
+        documento: string | null; registro_profesional: string | null; cargo: string | null; en_otra: boolean
     }>(
         `SELECT u.id, u.usuario, u.nombre, u.email, u.activo, u.debe_cambiar_clave, u.bloqueado_hasta, u.ultimo_acceso_en,
                 coalesce((SELECT array_agg(r.codigo ORDER BY r.codigo) FROM pos.usuario_roles ur JOIN pos.roles r ON r.id = ur.rol_id
@@ -356,6 +362,7 @@ export async function listarUsuarios(actor: ActorPos, ejecutor: Ejecutor = pool)
                 coalesce((SELECT json_agg(json_build_object('permiso', up.permiso, 'concedido', up.concedido) ORDER BY up.permiso)
                           FROM pos.usuario_permisos up WHERE up.usuario_id = u.id), '[]') AS excepciones,
                 coalesce(t.sucursales, '[]') AS sucursales,
+                NOT $2 AND EXISTS (SELECT 1 FROM pos.usuario_sucursales us WHERE us.usuario_id = u.id AND us.sucursal_id <> ALL($1::int[])) AS en_otra,
                 p.documento, p.registro_profesional, p.cargo
          FROM sifen.usuarios u
          LEFT JOIN pos.perfiles_usuario p ON p.usuario_id = u.id
@@ -367,6 +374,7 @@ export async function listarUsuarios(actor: ActorPos, ejecutor: Ejecutor = pool)
         [idsVisibles(actor.alcance), actor.alcance.todas],
         ejecutor
     )
+    const alcanza = (f: (typeof filas)[number]) => alcanzaA(actor, permisosEfectivos(f.roles, f.roles.flatMap((r) => deRol.get(r) ?? []), f.excepciones))
     return filas.map((f) => ({
         id: f.id,
         usuario: f.usuario,
@@ -380,7 +388,8 @@ export async function listarUsuarios(actor: ActorPos, ejecutor: Ejecutor = pool)
         excepciones: f.excepciones,
         perfil: { documento: f.documento, registroProfesional: f.registro_profesional, cargo: f.cargo },
         sucursales: f.sucursales,
-        editable: alcanzaA(actor, permisosEfectivos(f.roles, f.roles.flatMap((r) => deRol.get(r) ?? []), f.excepciones)),
+        editable: !f.en_otra && alcanza(f),
+        soloSucursales: f.en_otra && alcanza(f),
     }))
 }
 
@@ -391,16 +400,18 @@ export interface RolListado {
     descripcion: string | null
     esSistema: boolean
     permisos: Permiso[]
+    /** Cuántos lo tienen, de los que ve quien lo pide. */
     usuarios: number
 }
 
-export async function listarRoles(ejecutor: Ejecutor = pool): Promise<RolListado[]> {
+export async function listarRoles(actor: ActorPos, ejecutor: Ejecutor = pool): Promise<RolListado[]> {
     const filas = await consultar<{ id: number; codigo: string; nombre: string; descripcion: string | null; es_sistema: boolean; permisos: string[]; usuarios: number }>(
         `SELECT r.id, r.codigo, r.nombre, r.descripcion, r.es_sistema,
                 coalesce((SELECT array_agg(rp.permiso ORDER BY rp.permiso) FROM pos.rol_permisos rp WHERE rp.rol_id = r.id), '{}') AS permisos,
-                (SELECT count(*)::int FROM pos.usuario_roles ur WHERE ur.rol_id = r.id) AS usuarios
+                (SELECT count(*)::int FROM pos.usuario_roles ur WHERE ur.rol_id = r.id
+                 AND ($2 OR EXISTS (SELECT 1 FROM pos.usuario_sucursales us WHERE us.usuario_id = ur.usuario_id AND us.sucursal_id = ANY($1::int[])))) AS usuarios
          FROM pos.roles r ORDER BY r.es_sistema DESC, r.nombre`,
-        [],
+        [idsVisibles(actor.alcance), actor.alcance.todas],
         ejecutor
     )
     return filas.map((f) => ({

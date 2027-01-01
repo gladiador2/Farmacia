@@ -10,9 +10,11 @@ import type { RecetaEntrada } from './recetas.ts'
 export interface RecetaUsada {
     /** El número, como se escribió en esta venta. */
     receta: string
-    /** Las ventas anteriores (las últimas 5), la más nueva primero. */
+    /** Las ventas anteriores de esta sucursal (de las últimas 5), la más nueva primero. */
     ventas: number[]
-    /** Las mismas ventas en texto: cuándo y qué se llevó. De una sucursal que no ve quien vende, solo cuándo. */
+    /** Las de otra, solo cuándo fueron: esto va a la bitácora, que la lee quien quizás no las ve. */
+    enOtras: string[]
+    /** Todas en texto, para quien vende: cuándo y qué se llevó. De una sucursal que no ve, solo cuándo. */
     usos: string[]
 }
 
@@ -51,7 +53,8 @@ export async function recetaUsada(c: PoolClient, r: RecetaEntrada, alcance: Alca
         const donde = v.sucursal_id === alcance.actual ? '' : ` ${enCual(alcance, v.sucursal_id)}`
         return `Venta N° ${v.id}${donde} del ${v.fecha}: ${v.items}`
     })
-    return { receta: r.numero, ventas: ventas.map((v) => v.id), usos }
+    const deAca = (v: { sucursal_id: number }) => v.sucursal_id === alcance.actual
+    return { receta: r.numero, ventas: ventas.filter(deAca).map((v) => v.id), enOtras: ventas.filter((v) => !deAca(v)).map((v) => v.fecha), usos }
 }
 
 /** `La receta N° 55 ya se usó. Venta N° 12 del 29/12/2026: 1× Clonazepam 2 mg (Caja x 30).` */

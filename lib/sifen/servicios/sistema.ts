@@ -1,5 +1,6 @@
 // Salud del sistema, logs y llamadas a SIFEN (§10.9).
-// ADAPTADO para farmacia: la sesión y los permisos son los del POS (no se pueden desactivar) y el servidor es el de Next.js.
+// ADAPTADO para farmacia: la sesión y los permisos son los del POS (no se pueden desactivar), el servidor es el de Next.js y se
+// cuentan solo los documentos de los establecimientos que ve quien pregunta (seguridad/establecimientos.ts).
 import fs from 'node:fs';
 import path from 'node:path';
 import { VALORES_POR_DEFECTO, leerConfig } from '../config/configuracion.ts';
@@ -41,16 +42,21 @@ function versionesDeLibrerias(): Record<string, string> {
 
 interface Conteos { pendientes: number; enError: number; trabados: number; lotes: number }
 
-async function contar(ambiente: string): Promise<Conteos> {
+/** `establecimientos`: null = todos. */
+async function contar(ambiente: string, establecimientos: readonly string[] | null): Promise<Conteos> {
   const [d] = await consultar<{ pendientes: string; en_error: string; trabados: string }>(
     `SELECT count(*) FILTER (WHERE estado = 'pendiente')::text AS pendientes,
             count(*) FILTER (WHERE estado = 'error')::text AS en_error,
             count(*) FILTER (WHERE (estado = 'enviando' AND estado_cambiado_en < now() - interval '10 minutes')
                                 OR (estado = 'en_lote' AND estado_cambiado_en < now() - interval '24 hours'))::text AS trabados
-       FROM documentos WHERE ambiente = $1`,
-    [ambiente],
+       FROM documentos WHERE ambiente = $1 AND ($2::text[] IS NULL OR establecimiento = ANY($2))`,
+    [ambiente, establecimientos],
   );
-  const [l] = await consultar<{ n: string }>(`SELECT count(*)::text AS n FROM lotes WHERE estado = 'en_proceso' AND ambiente = $1`, [ambiente]);
+  const [l] = await consultar<{ n: string }>(
+    `SELECT count(*)::text AS n FROM lotes l WHERE l.estado = 'en_proceso' AND l.ambiente = $1
+       AND ($2::text[] IS NULL OR EXISTS (SELECT 1 FROM documentos d WHERE d.lote_id = l.id AND d.establecimiento = ANY($2)))`,
+    [ambiente, establecimientos],
+  );
   return {
     pendientes: Number(d?.pendientes ?? 0),
     enError: Number(d?.en_error ?? 0),
@@ -59,7 +65,7 @@ async function contar(ambiente: string): Promise<Conteos> {
   };
 }
 
-export async function saludSistema(): Promise<SaludSistema> {
+export async function saludSistema(establecimientos: readonly string[] | null): Promise<SaludSistema> {
   const ahora = new Date();
   // Con la base caída la configuración no se puede leer: se usan los valores por defecto y la salud responde 'error'.
   let ambiente = VALORES_POR_DEFECTO['sifen.ambiente'];
@@ -79,7 +85,7 @@ export async function saludSistema(): Promise<SaludSistema> {
     const t0 = process.hrtime.bigint();
     await consultar('SELECT 1');
     latenciaMs = Math.round(Number(process.hrtime.bigint() - t0) / 1e6);
-    conteos = await contar(ambiente);
+    conteos = await contar(ambiente, establecimientos);
     const c = await obtenerCertificadoActivo();
     if (c !== null) {
       certificado = { configurado: true, diasRestantes: diasRestantes(c.validoHasta, ahora), vencido: !certificadoVigente(c, ahora) };

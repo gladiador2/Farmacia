@@ -48,6 +48,7 @@ test('E2E-HIS-01: buscar por factura, cédula y CDC; una venta anulada se ve y s
 
     // El estado se distingue por el color, no solo por la palabra.
     await page.getByRole('button', { name: 'Actualizar' }).click()
-    const color = (venta: number, texto: string) => page.getByRole('row').filter({ hasText: `N° ${venta}` }).getByText(texto, { exact: true }).evaluate((e) => getComputedStyle(e).color)
+    const filaDe = (venta: number) => page.getByRole('row').filter({ has: page.getByText(`N° ${venta}`, { exact: true }) })
+    const color = (venta: number, texto: string) => filaDe(venta).getByText(texto, { exact: true }).evaluate((e) => getComputedStyle(e).color)
     expect(await color(id, 'Anulada')).not.toBe(await color(vigente, 'Confirmada'))
 })

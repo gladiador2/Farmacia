@@ -232,11 +232,11 @@ porque puede ser el resto de una entrega parcial, pero alguien tiene que decidir
   no sirve: el sistema pide otra.
 - Si vende el regente (o el administrador), las ve en el cobro y sigue con «Autorizar y cobrar».
 
-En la bitácora queda como `receta.repetida`: la receta, las ventas anteriores y quién lo autorizó. Se toma por la misma
-receta la que tiene el mismo número, sin mirar letras, guiones ni ceros adelante, y además la misma matrícula del
-prescriptor o el mismo documento del paciente; sin número («S/N»), también tiene que coincidir la fecha. No cuentan las
-ventas anuladas ni lo que se devolvió entero. Vale para psicotrópicos y estupefacientes: con las demás recetas el sistema
-no avisa.
+En la bitácora queda como `receta.repetida`: la receta, las ventas anteriores y quién lo autorizó. De las ventas de otra
+sucursal (§13) queda solo la fecha. Se toma por la misma receta la que tiene el mismo número, sin mirar letras, guiones ni
+ceros adelante, y además la misma matrícula del prescriptor o el mismo documento del paciente; sin número («S/N»), también
+tiene que coincidir la fecha. No cuentan las ventas anuladas ni lo que se devolvió entero. Vale para psicotrópicos y
+estupefacientes: con las demás recetas el sistema no avisa.
 
 ### Descuentos
 
@@ -504,7 +504,8 @@ momento cambiar «Emisión por defecto» solo vale para lo que se emite a mano.
 
 «Cerrar» no borra nada: sus ventas, sus facturas y su libro se siguen viendo, y se puede volver a activar. En una cerrada no se
 vende, no se ingresa ni se ajusta stock y no se abre ninguna caja. Para cerrarla no puede quedar nada a medias: sus cajas van
-cerradas con su arqueo y sus anulaciones y devoluciones, confirmadas. Si todavía tiene stock, el sistema avisa y pide confirmar.
+cerradas con su arqueo, sus anulaciones y devoluciones, confirmadas, y sus comprobantes, con la respuesta de SIFEN. Si todavía tiene
+stock, el sistema avisa y pide confirmar.
 Siempre queda una activa por lo menos, y el establecimiento de una cerrada no se puede usar en otra.
 
 ### Pasar mercadería de una a otra
@@ -541,4 +542,5 @@ En «Usuarios», la columna «Sucursales» dice dónde trabaja cada uno; se camb
 - Quien no trabaja en una sucursal y no ve todas no encuentra nada de ella: ni sus ventas, ni su stock, ni sus usuarios.
 - Quien administra las sucursales (`sucursales.administrar`) ve todas y puede trabajar en cualquiera.
 - Un encargado que administra usuarios pero no sucursales asigna solo donde él trabaja, no puede dar un permiso que no tiene y no
-  toca a quien puede más que él. Los roles los cambia quien ve todas: valen para toda la empresa.
+  toca a quien puede más que él. A quien también trabaja en otra sucursal solo lo pone o lo saca de la suya: su rol, su clave y si
+  está activo valen en las dos, y los cambia quien ve todas. Los roles también, porque son de toda la empresa.

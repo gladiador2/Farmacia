@@ -3,8 +3,9 @@
 > **Para quien lo programe (agente o persona):** SUB-SKILL OBLIGATORIA: `superpowers:subagent-driven-development` o
 > `superpowers:executing-plans`, tarea por tarea. Los pasos llevan casillas (`- [ ]`) para ir marcando.
 
-**Fecha:** 2026-12-31 · **Estado:** hechas las 20 tareas, en la rama `multisucursal`. Sin publicar: ninguna base de la farmacia tiene
-todavía las migraciones 0012 y 0013. Desde la sección 1 se lee como se escribió, antes de empezar.
+**Fecha:** 2026-12-31 · **Estado:** hechas las 20 tareas y corregido lo que encontró la revisión final, en la rama `multisucursal`. Sin
+publicar: ninguna base de la farmacia tiene todavía las migraciones 0012 y 0013. Desde la sección 1 se lee como se escribió, antes de
+empezar; lo que se midió y se corrigió al final está en el anexo B, y lo que se decidió en el camino, en el C.
 
 **Objetivo:** que la farmacia trabaje con varias sucursales en un solo sistema, y que cada usuario vea y opere solo las
 suyas, salvo que su rol tenga el permiso de ver todas.
@@ -1037,5 +1038,124 @@ Probado el 2026-12-31 sobre el código de `d2ac8eb`, en una copia fuera del proy
 | Su nota de crédito, con el código de hoy | Sale `001-001-0000002`: es lo que corrige M13 |
 | Lista de 50 productos con 5.000 artículos, 60.000 lotes y 3 sucursales | 42 ms con la vista nueva; 116 ms con la de hoy |
 
-**No se probó:** nada de las etapas 2 a 8 (es lo que hay que programar), SIFEN real, una base con años de movimientos, ni varias
-sucursales vendiendo a la vez contra un servidor remoto.
+Al terminar de programarlo, el 2027-01-01, sobre la rama y también con bases temporales:
+
+| Qué | Resultado |
+|---|---|
+| Los mismos 182 pedidos contra el programa publicado y contra el nuevo, con una sola sucursal | Los mismos códigos, textos y números. El nuevo manda algunos campos más y los dos permisos nuevos |
+| Ensayo de la publicación: programa publicado, respaldo, 0012 y 0013, programa nuevo, `deshacer_0013.sql`, programa publicado y migrar de nuevo | Se vendió en cada paso |
+| Un día dejado a medias con el programa publicado (caja abierta, factura sin contestar, una anulación y una devolución pendientes) y migrado | 98 consultas comparadas antes y después: lo mismo, con esos campos de más. Lo pendiente se terminó y las sesiones abiertas siguieron |
+| 0012 y 0013 sobre una base inventada de cinco años: 550.000 ventas, 1.160.000 movimientos de stock, 600.000 renglones de bitácora | 4 segundos las dos |
+| Las listas sobre esa base, con una sola sucursal | Parecidas a las de hoy. La que más cambia es el Kardex: de 101 a 156 ms |
+| La misma venta, el mismo ingreso o el mismo movimiento de caja mandado a la vez desde las dos sucursales (55 veces) | Queda uno solo, y el otro dice en cuál quedó |
+| Lo que contesta cada ruta a alguien de Norte con los datos de Centro y sin ellos | Cambiaban dos números, ya corregidos: los usuarios de cada rol y los documentos en error de la salud del sistema. Ahora lo compara una prueba (I-SUC-59) |
+| 50 comprobaciones del programa rotas a propósito, de a una | Las pruebas atraparon 48. Para las otras dos (quién puede firmar y el saldo inicial del libro) se agregó la suya |
+
+Lo que encontró la revisión final de toda la rama, ya corregido:
+
+- Un encargado de Norte podía cambiarle la clave a alguien que también trabaja en Centro, y entrar a Centro con su cuenta (I-SUC-55).
+- La lista de roles y la salud del sistema contaban lo de todas las sucursales (I-SUC-57 e I-SUC-58).
+- La bitácora de una receta repetida daba el número de la venta de la otra sucursal (I-SUC-56).
+- Se podía cerrar una sucursal con facturas que SIFEN todavía no había contestado (I-SUC-53).
+- Si a alguien le sacaban la sucursal con la pantalla abierta, la pantalla repetía los mismos pedidos sin parar (E2E-SUC-04).
+- `DEPLOYMENT.md` dejaba el respaldo de la base en una carpeta que se sube al repositorio, no decía parar el servidor y compilaba
+  después de migrar.
+- Con los comandos enteros fallaban una prueba de datos (I-SUC-48) y dos de pantalla (E2E-COMP-01 y E2E-FEFO-02), que se chocaban con
+  otras. Se corrían repartidas en varias bases y no se veía. El programa estaba bien.
+
+**No se probó:** SIFEN real, una base verdadera con años de movimientos, varias sucursales vendiendo a la vez contra un servidor remoto, ni
+el ticket en papel de 80 mm.
+
+## Anexo C · Decisiones tomadas al programarlo
+
+Lo que el plan no decía, o decía de otra forma, y cómo se resolvió. La última columna es lo que cuesta si no convence; «—», nada.
+
+| Tarea | Qué se decidió | Por qué | Si no convence |
+|---|---|---|---|
+| M02 | El 002 se carga con una función nueva en lib/sifen/pruebas/configurar.ts (no estaba en la lista de archivos) | Reusa los pedidos de configurarSifenPrueba en vez de copiarlos | — |
+| M02 | fixtures suma ventaCargada() (venta por SQL) | La piden I-SUC-05 y I-SUC-30, y con 0013 no se puede vender hasta M11 | — |
+| M04 | rutas-protegidas.test.ts no se tocó | No tiene lista de carpetas: descubre los módulos por las rutas | — |
+| M04 | actorDeProceso sin sucursal elige primero una donde el usuario trabaja y recién después la primera activa | A un regente con «ver todas» asignado a Norte lo paraba en Centro, donde no puede operar | Solo guiones y pruebas |
+| M04 | El ingreso y el cambio de clave también contestan en qué sucursal queda la sesión (lib/auth/rutas.ts, no estaba en la lista) | Si no, decían «falta elegir» aunque la terminal ya la tuviera | — |
+| M05 | «salvo que sea administrador» se leyó como «salvo que vea todas» (ver_todas o administrar) | La sección 3 pide un auditor que ve todas y no trabaja en ninguna | Si está mal, a un auditor habría que asignarle alguna |
+| M05 | Los límites (no dar lo que no tiene, no tocar a quien puede más) valen para todo el que no administra las sucursales, también si ve todas | Si no, un gerente con «ver todas» entra con la clave de un administrador y se saltea la regla | Un gerente no puede dar permisos que no tiene |
+| M05 | Quien no administra las sucursales no agrega ni quita aquellas donde no trabaja (el plan decía «no quita las que no ve») | Cubre también una cerrada y a quien ve todas | — |
+| M05 | Las reglas van en lib/auth/limites-usuarios.ts, archivo nuevo | usuarios.ts ya tiene 450 líneas | — |
+| M07 | Las pruebas reciben quien pide en `u.actor` (crearUsuarioConRol) y la única sucursal en CASA_CENTRAL | El plan pedía cambiar las llamadas, no decía cómo | Solo pruebas |
+| M07 | Crear o editar un producto pide tener elegida la sucursal, aunque el producto sea de la empresa | La respuesta trae su stock | Quien tiene varias la elige antes |
+| M08 | El aviso de factura repetida nombra la otra sucursal, el ingreso, la fecha y quién la cargó solo si quien carga ve esa sucursal; si no, «en otra sucursal» | El plan pedía el texto corto para Norte y recibe el alcance | — |
+| M08 | Si la factura está en la propia y en otra, el aviso es por la propia | Es la que se puede revisar | — |
+| M09 | Una sucursal cerrada no avisa stock bajo | No repone | Si se la quiere ver igual, es una condición en la consulta |
+| M09 | Con varias sucursales, el CSV del libro suma una primera columna «sucursal» y la nombra en el archivo | Un archivo suelto tiene que decir de cuál es | — |
+| M09 | exportarLibro conserva usuarioId e ip además de la sucursal (el plan solo nombra la sucursal) | La bitácora los necesita | — |
+| M10 | cajasPara acepta además qué sucursales listar (GET /api/cajas?sucursal=, como dice §10); sin decirlas, las de la actual | El filtro de los arqueos de M19 lo necesita | — |
+| M10 | ArqueoDetalle también suma `sucursal` (el plan lo pide solo en ArqueoResumen) | El impreso y el detalle la nombran | — |
+| M10 | La clave de un ingreso o retiro manual que ya quedó anotado en otra sucursal contesta CONFLICTO con `enCual`, igual que los ingresos de mercadería | El plan no lo decía | — |
+| M11 | La firma de un regente que no trabaja ahí contesta «Quien autoriza no trabaja en esta sucursal» y queda en la bitácora con motivo otra_sucursal | El plan no daba el texto | — |
+| M11 | El cobro repetido en otra sucursal da el número de la venta también a quien no la ve | El plan lo pide y es un número interno, sin datos | Si molesta, se saca del texto |
+| M11 | La bitácora de una receta repetida guarda los números de las ventas anteriores aunque sean de otra sucursal. **Cambió en la revisión final:** los de otra sucursal ya no se guardan | Es para el auditor | — |
+| M12 | En una venta de otra sucursal «Anular» y «Devolver» llegan negados siempre con el texto de la sucursal, también si la venta ya estaba anulada | El plan lo dice así y es lo que le importa a quien no puede tocarla | Se ve un motivo menos preciso en una venta ya anulada de otra sucursal |
+| M13 | La nota de crédito del POS sale con la emisión de HOY de la sucursal que vendió (emisionDe), no con la de la factura como dice el plan | Regla 1: una farmacia con una sola sucursal que se mudó y dio de baja su establecimiento viejo puede seguir devolviendo facturas viejas, como hoy; con varias es lo mismo, porque sucursal y establecimiento van uno a uno | Si a una sucursal se le cambia el establecimiento, la nota sale con el nuevo |
+| M13 | valoresEmisionDe (la nota de crédito de la API del motor) cae en la «Emisión por defecto» si el establecimiento o el punto de la factura ya no están activos | Lo mismo que hoy | — |
+| M13 | servicios/documentos.ts pasa a ADAPTADO con el hash del original calculado deshaciendo el cambio de los imports (BackendApp no está en esta PC) | El método se verificó con las dos copias puras del historial (kude/kude.ts y rutas/documentos.ts) | Si el hash no fuera el del original, sifen:comparar-origen avisaría de más |
+| M14 | La puerta toma la ruta del propio enrutador (req.ruta) y no de su lectura de req.path, como decía el plan | Así no puede clasificar un pedido distinto del que atiende la ruta | — |
+| M14 | ?establecimiento= también se acepta con una sola sucursal (filtra) | La pantalla «Factura electrónica» pide siempre «todos»; antes era un 400 y ninguna pantalla lo mandaba | — |
+| M14 | Con límite, GET /configuracion deja en blanco «Emisión por defecto» si es de otra sucursal | El plan solo pide que no nombre el 001 | Quien no ve todas ve esos campos vacíos |
+| M14 | Numeraciones, huecos y configuración se filtran en la ruta, no en la consulta | Así servicios/configuracion.ts sigue siendo copia pura | Se calculan huecos de todas y se descartan |
+| M14 | Quien ve todas recibe por defecto la configuración de la sucursal actual; «Factura electrónica» pide «todos» | Como en las demás pantallas, por defecto se ve donde se está | — |
+| M14 | Los documentos de un establecimiento que no es de ninguna sucursal los ve solo quien ve todas y nadie los toca por la API | Es lo que dice el plan (opera = el único donde puede cancelar) | Con varias sucursales, una factura vieja de un establecimiento sin sucursal no se cancela por la API; la venta se anula desde el Historial |
+| M14 | El usuario «todos los permisos menos los de sucursales» de las pruebas es un regente con excepciones | Al administrador no se le puede sacar nada | — |
+| M15 | Lo que es de toda la empresa sale en la bitácora solo cuando quien ve todas pide «todas»; por defecto se ve la sucursal actual, como en las demás listas | El plan no dice cuándo | Para ver quién cambió un permiso hay que elegir «Todas las sucursales» |
+| M15 | El aviso aceptado al ingresar mercadería (comprobante repetido) se guarda sin nombrar la otra sucursal (soloLaActual) | La bitácora la lee quien quizás no la ve | Quien ve todas lee «en otra sucursal» y no cuál; una consulta más, solo cuando hay avisos |
+| M16 | matriz-acceso.test.ts y consultas-sucursal.test.ts no se tocaron | La matriz ya pasa `alcance` desde M14 y PENDIENTES ya estaba vacío | — |
+| M16 | Quien ve todas recibe 200 al editar cuentas de usuario (no 403) | Las cuentas son de la empresa (M05) | Alguien con usuarios.administrar + ver_todas edita cuentas de otra sucursal que puedan igual o menos que él |
+| M16 | Tres listas sin control positivo en esta prueba (farmacia/verificar, documentos/resumen, numeracion/huecos) | Lo tienen I-SUC-26 y I-SUC-43 | — |
+| M17 | leerCarrito devuelve la sucursal de la venta guardada en lugar de recibirla como tercer parámetro | La pantalla necesita saber en cuál quedó para ofrecer volver | — |
+| M17 | useSesion().sucursal nunca es null (sin sucursal la pantalla no se dibuja) y queda fija mientras la página está abierta | router.refresh() la cambiaba por la que eligió otra pestaña | — |
+| M17 | La pregunta por la venta sin cobrar está adentro del diálogo y no es un window.confirm; al cambiar, la venta queda guardada en su sucursal | El plan no dice cómo preguntar | — |
+| M17 | Con un cobro en duda y el carrito VACÍO sí se puede cambiar de sucursal (el plan decía «no deja») | Ahí ya no hay nada para confirmar, y en la otra se sigue avisando | Alguien puede descartar el aviso sin mirar «Ventas» |
+| M17 | Se quitó fetchPos de lib/api-cliente.ts | No lo usaba nadie desde T56 y habría que haberle agregado la cabecera | — |
+| M17 | app/page.tsx no se tocó, aunque el plan lo nombra | Ya le llega el alcance por la sesión (M04) | — |
+| M18 | La administración va en lib/sucursales/administrar.ts y no en sucursales.ts como dice el plan | Ese lo carga cada pedido y arrastraría el motor SIFEN a todas las rutas | — |
+| M18 | GET /api/sucursales devuelve también los puntos de expedición libres | Quien administra sucursales puede no tener facturacion_electronica.ver | Esa persona ve códigos y nombres de establecimientos |
+| M18 | La «Caja 1» de una sucursal nueva no va aparte en la bitácora | Nace con ella y la entrada de la sucursal alcanza | Quien busque caja.crear no la encuentra |
+| M18 | Para cerrar una sucursal tampoco puede quedar plata esperando el próximo arqueo | Cerrada no se abre más su caja y no entraría en ninguno | Hay que abrir y cerrar la caja una vez más antes de cerrarla |
+| M18 | Los faltantes son oraciones completas, se calculan también para las activas y «alguien trabaje ahí» se pide solo mientras está cerrada | A una activa se le puede ir el último usuario sin que deje de servir | Una activa sin usuarios no avisa |
+| M18 | Se exige numeración de factura y de nota de crédito aunque se venda con comprobante interno (literal del plan) | Se puede pasar a facturar en cualquier momento | Quien no factura igual tiene que cargarla para abrir otra |
+| M18 | abrirCaja vuelve a mirar, con la caja trabada, que la sucursal siga activa | Entre que se cierra y que alguien abre podía quedar una caja abierta en una cerrada | — |
+| M18 | Activar también completa los «S/L» de los productos que no controlan lote | Los creados mientras estaba cerrada no lo tenían | — |
+| M18 | «Activar» queda habilitado aunque falte algo (contesta el servidor y la lista se refresca) y «Cerrar» no se ofrece en la única activa | Lo que falta pudo completarse en otra pantalla | Un clic de más |
+| M18 | En «Usuarios» solo se toca la excepción sucursales.ver_todas y no se guarda lo que ya da el rol | Si después cambia el rol, la excepción guardada taparía el cambio | — |
+| M19 | La columna «Sucursal» sale solo con «Todas» (el plan la pide siempre que se vea más de una) | Con una elegida, el nombre se repetiría en cada renglón y el filtro ya lo dice | — |
+| M19 | A quien trabaja en varias pero no ve todas, la última opción del filtro le dice «Todas las tuyas» | «Todas» le diría algo que no es | — |
+| M19 | Los diálogos de abrir la caja, ingreso y retiro de efectivo no nombran la sucursal; sí el ingreso de mercadería, el ajuste y el cierre | Son los que pide el plan, y el encabezado la dice siempre | — |
+| M19 | El filtro por caja se oculta con «Todas» | Los nombres de las cajas se repiten entre sucursales | Para buscar los arqueos de una caja hay que elegir antes su sucursal |
+| M19 | El aviso de solo lectura va sin botón «Cambiar de sucursal» cuando cambiar no serviría | Llevaría a otra donde tampoco trabaja | — |
+| M19 | A quien no ve todas las sucursales se le quita el botón de la seguridad del motor y el de la identidad del negocio, con el motivo | El servidor ya se lo negaba (M14) y el botón fallaba | — |
+| M19 | «Ajustes del POS», el logo y «Ticket y KuDE» siguen el permiso de siempre y solo dicen que valen para todas | Es lo que pide el plan | Alguien de una sola sucursal con ajustes.editar o comprobantes.configurar cambia lo de todas |
+| M19 | La campana cuenta las alertas de la sucursal en la que se está, aunque la lista muestre otra | Es donde se puede hacer algo | Quien ve todas mira las demás con el filtro |
+| M19 | El selector del filtro mide 190 px como mucho | Con un nombre largo empujaba los demás filtros a otro renglón | El nombre se lee entero recién al desplegarlo |
+| M20 | Se quitó del programa la pregunta de si la base admite varias sucursales (admiteVarias/puedeCrear) | El tope ya no existe después de 0013 | El programa nuevo sobre una base que quedó en 0012 contestaría un conflicto genérico al crear la segunda |
+| M20 | I-SUC-51 se retira, como dice el plan, y su segunda mitad (con una sola nada cambia al administrarla) queda como I-SUC-54 | La primera era del tope | — |
+| M20 | docs/SIFEN.md no se tocó aunque el plan lo nombra | Ya hablaba de las sucursales desde M13 y M14 | — |
+| M20 | Además de lo que pide el plan se hizo un ensayo de la publicación en una base propia (programa publicado → respaldo → 0012 y 0013 → programa nuevo → deshacer → programa publicado → migrar de nuevo) | Es lo que se va a hacer en la base del usuario | — |
+| M20 | El paso «Publicar» del plan queda sin marcar | Pide el visto bueno del usuario (decisión 9) | La rama no llega a la demo hasta que lo dé |
+| Final | En «Usuarios», de alguien que también trabaja en otra sucursal se dice eso, sin decir en cuál | Explica por qué no se lo puede editar desde ahí | Quien administra los usuarios de una se entera de que esa persona trabaja además en otra |
+| Final | Quien administra usuarios y ve todas las sucursales puede cambiarle la clave a alguien de cualquiera que pueda lo mismo o menos que él | Las cuentas son de la empresa, alguien tiene que poder devolverle la entrada a un cajero y queda en la bitácora | Con esa clave podría vender, a nombre de otro, en una sucursal donde no trabaja |
+| Final | Las facturas que SIFEN rechazó o que no se pudieron enviar no frenan el cierre de una sucursal; las que todavía no contestó, sí | Las primeras ya tienen respuesta y se ven en «Facturación», y una vieja que nadie va a corregir la dejaría sin poder cerrarse | Para corregirlas hay que volver a abrirla |
+| Final | Los dos permisos nuevos y la sección «Sucursales» se ven también con una sola | Lo anuncia el plan (§4) y hacen falta para abrir la segunda | Quien administra ve dos casillas que todavía no cambian nada |
+| Final | El número interno de la venta es uno solo para toda la empresa | Lo dice el plan (§8) | Por los saltos se puede calcular cuánto venden las demás |
+| Final | Los permisos son de la persona y valen igual en todas las sucursales donde trabaja | Es la decisión 5 del plan | Para ser regente en una y cajero en otra hacen falta dos usuarios |
+| Final | Un producto o un precio que se cambia desde una sucursal cambia en todas, y el stock mínimo es uno por producto | El catálogo es de la empresa (plan) | Una sucursal nueva arranca con todo en «stock bajo» hasta que se carga la mercadería |
+| Final | Los ajustes, el logo, el ticket y el KuDE los cambia quien tiene ese permiso, aunque trabaje en una sola | Son de la empresa, como hoy (plan §10 y M19) | Para que no los cambie hay que sacarle el permiso |
+| Final | La receta ya usada y el comprobante de proveedor repetido se avisan aunque hayan sido en otra sucursal | Son las dos excepciones del plan (§3) | Quien trabaja en una se entera de que pasó en otra, sin saber en cuál |
+| Final | «Ya existe el usuario X» sale también si es de otra sucursal, y «Quien autoriza no trabaja en esta sucursal», recién con su clave bien escrita | El nombre de usuario es único en la empresa, y quien escribió la clave ya la tenía | Se sabe que ese nombre está tomado |
+| Final | Al cambiar el control de lote de un producto se avisa que hay stock «en todas las sucursales» | Sin eso no se entiende por qué no se puede (M07) | Quien trabaja en una sabe que en alguna hay stock |
+| Final | Con una sola sucursal, quien administra usuarios sigue pudiendo cambiarle la clave al administrador | Ya era así, y con una sola no cambia nada | Ese permiso conviene darlo solo a alguien de confianza |
+| Final | Consultar un RUC o un CDC en la DNIT no mira la sucursal | La pregunta va afuera y no muestra nada de la base | — |
+| Final | Al recargar la página se abre la última sucursal elegida, que puede ser la de otra pestaña | Previsto en M17, y el encabezado dice en cuál se está | Hay que mirar el encabezado después de recargar |
+| Final | A una sucursal no se le cambia el establecimiento ni se la borra, aunque nunca se haya abierto | De ahí sale de quién es cada factura, y la pantalla lo avisa antes de crearla | Si se elige mal, queda una cerrada de más en la lista y hay que cambiarle el nombre |
+| Final | Las entradas y salidas de la gente de una sucursal las ve en la bitácora solo quien ve todas | La sesión es de la empresa, no de un local (M15) | Un auditor de una sola no ve a qué hora entró cada uno |
+| Final | Mientras se guarda un cobro, los productos del carrito quedan tomados para toda la empresa | Es lo que evita que dos ventas se traben entre sí (plan) | Dos sucursales que cobran lo mismo a la vez se esperan un instante |
+| Final | El límite de 30 ingresos al sistema cada 15 minutos sigue siendo por dirección de internet | Ya era así y alcanza para un cambio de turno | Una sucursal entera que sale a internet con una sola dirección lo comparte |
+| Final | El programa publicado no puede migrar una base que ya tiene 0012 | Para volver atrás no hace falta: se corre el guion y se arranca | — |

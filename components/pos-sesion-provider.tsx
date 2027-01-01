@@ -56,6 +56,7 @@ export default function SesionProvider({ inicial, children }: { inicial: EstadoS
   const [sucursalId] = useState(inicial.usuario?.alcance.actual ?? null)
   const [pedidoSucursal, setPedidoSucursal] = useState<PedidoSucursal | 'cambiar' | null>(null)
   const ultima = useRef(0)
+  const eligiendo = useRef(false)
 
   // Antes que el primer pedido de cualquier pantalla: esos salen de los useEffect, que corren después.
   useLayoutEffect(() => fijarSucursal(sucursalId), [sucursalId])
@@ -97,7 +98,9 @@ export default function SesionProvider({ inicial, children }: { inicial: EstadoS
     const alTerminar = () => terminar('expirada')
     const alPedirSucursal = (e: Event) => {
       setPedidoSucursal((e as CustomEvent<PedidoSucursal>).detail)
-      void renovar()
+      // Con el diálogo abierto ya se preguntó. Cada respuesta cambia la sesión y las pantallas piden lo suyo de nuevo: si se lo vuelven
+      // a negar, no terminaría nunca.
+      if (!eligiendo.current) void renovar()
     }
     const alExpirar = (e: Event) => {
       const iso = (e as CustomEvent<string>).detail
@@ -135,6 +138,7 @@ export default function SesionProvider({ inicial, children }: { inicial: EstadoS
   const sucursal = [usuario, inicial.usuario].flatMap((u) => u?.alcance.sucursales ?? []).find((s) => s.id === sucursalId) ?? null
   const sinSucursal = usuario !== null && (sucursal === null || usuario.alcance.actual !== sucursal.id)
   const eligiendoSucursal = sinSucursal || pedidoSucursal !== null
+  useLayoutEffect(() => { eligiendo.current = eligiendoSucursal }, [eligiendoSucursal])
   const valor = useMemo<ContextoSesion | null>(() => {
     if (!usuario || !sucursal) return null
     const permisos = new Set<Permiso>(usuario.permisos)

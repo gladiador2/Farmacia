@@ -12,7 +12,8 @@ async function reimprimir(page: Page, id: number): Promise<string> {
     await detalle.getByRole('button', { name: 'Reimprimir ticket' }).click()
     const modal = page.getByRole('dialog', { name: `Ticket de la venta N° ${id}` })
     const ticket = modal.getByLabel('Vista previa del ticket')
-    await expect(ticket).toContainText(`${id}`)
+    // El número de la venta está en el título: el ticket de una factura lleva el de la factura, que puede ser otro.
+    await expect(ticket).toContainText(NOMBRE)
     const texto = (await ticket.innerText()).replace(/\s+/g, ' ')
     await modal.getByRole('button', { name: 'Cerrar' }).last().click()
     await expect(modal).toBeHidden()

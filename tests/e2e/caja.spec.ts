@@ -348,6 +348,7 @@ test.describe('en un celular', () => {
         await entra(dialogo(page, 'Abrir la caja'))
         await dialogo(page, 'Abrir la caja').getByLabel('Fondo inicial').fill('1250000')
         await dialogo(page, 'Abrir la caja').getByRole('button', { name: 'Abrir caja' }).click()
+        await expect(dialogo(page, 'Abrir la caja')).toBeHidden()
 
         const venta = await vender(admin, art, 5, { efectivo: 2 * PRECIO, tarjeta_debito: PRECIO, tarjeta_credito: PRECIO, transferencia: PRECIO })
         await esperarFacturaAprobada(admin, venta)

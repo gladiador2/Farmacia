@@ -73,7 +73,7 @@ export interface PlanVenta {
     /** Solo las recetas que usa alguna línea. */
     recetas: RecetaPedido[]
     /** Recetas de controlados que ya se habían usado, con quién lo autorizó (para la bitácora). */
-    recetasRepetidas: { receta: string; ventasAnteriores: number[]; autorizo: number }[]
+    recetasRepetidas: { receta: string; ventasAnteriores: number[]; enOtrasSucursales?: string[]; autorizo: number }[]
     /** Lo que se cobra: la suma de las líneas con el redondeo de la factura. */
     total: number
     descuentoTotal: number
@@ -350,6 +350,7 @@ export async function prepararVenta(c: PoolClient, pedido: PedidoVenta, sesion: 
     const recetasRepetidas = [...repetidas].map(([ref, r]) => ({
         receta: r.receta,
         ventasAnteriores: r.ventas,
+        ...(r.enOtras.length > 0 && { enOtrasSucursales: r.enOtras }),
         autorizo: controladas.find((l) => l.recetaRef === ref)?.autorizadoPor ?? sesion.usuarioId,
     }))
     const recetasUsadas = [...new Set(lineas.map((l) => l.recetaRef).filter((r): r is string => r !== null))]

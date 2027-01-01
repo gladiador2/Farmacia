@@ -1,6 +1,7 @@
 // Ninguna ruta muestra ni deja tocar lo de otra sucursal. En Centro hay de todo, y lo que una persona podría reconocer dice
 // MARCA-CENTRO: el cliente, el lote, la caja, el proveedor, quien vendió, los motivos y la propia sucursal. Alguien de Norte, que puede
-// hacer de todo pero solo en Norte, recorre todas las rutas. Una ruta nueva tiene que entrar en esta tabla (I-SUC-50).
+// hacer de todo pero solo en Norte, recorre todas las rutas; y como una cuenta no lleva marca, también se compara lo que le contestan
+// antes y después de que en Centro pasen cosas (I-SUC-59). Una ruta nueva tiene que entrar en esta tabla (I-SUC-50).
 import { after, before, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomBytes, randomInt, randomUUID } from 'node:crypto'
@@ -43,15 +44,19 @@ import type { SucursalDePrueba, UsuarioDePrueba } from './fixtures.ts'
 import { RAIZ } from './literales-sql.ts'
 
 const MARCA = 'MARCA-CENTRO'
-/** Lo primero de Centro que aparece en una respuesta: una marca, un comprobante de su establecimiento o su dirección. */
-const deCentro = (texto: string): string | null => /MARCA-CENTRO[^"\\]{0,30}|\b001-\d{3}-\d{7}\b|"establecimiento(PorDefecto)?":"001"|Casa central|Avda\. de Prueba/.exec(texto)?.[0] ?? null
+/** Los comprobantes que emitió Centro: el de un proveedor también puede empezar con 001. */
+let facturasDeCentro: ReadonlySet<string> = new Set()
+/** Lo primero de Centro que aparece en una respuesta: una marca, uno de sus comprobantes o su dirección. */
+const deCentro = (texto: string): string | null =>
+    /MARCA-CENTRO[^"\\]{0,30}|"establecimiento(PorDefecto)?":"001"|Casa central|Avda\. de Prueba/.exec(texto)?.[0]
+    ?? texto.match(/\b001-\d{3}-\d{7}\b/g)?.find((n) => facturasDeCentro.has(n)) ?? null
 
 /** Lo que no es de ninguna sucursal, y por qué. */
 const SIN_DATOS_DE_SUCURSAL: Record<string, string> = {
     'auth/login': 'devuelve la sesión de quien entra, igual que auth/sesion',
     'auth/logout': 'cierra la sesión propia',
     'auth/cambiarClave': 'cambia la clave propia',
-    'auth/listarRolesRuta': 'los roles son de la empresa',
+    'auth/listarRolesRuta': 'los roles son de la empresa; cuántos los tienen, I-SUC-57',
     'auth/crearRolRuta': 'los roles son de la empresa: los crea quien ve todas (I-SUC-14)',
     'auth/editarRolRuta': 'los roles son de la empresa: los cambia quien ve todas (I-SUC-14)',
     'caja/nuevaCaja': 'crea una caja en la sucursal actual y devuelve esa',
@@ -68,7 +73,7 @@ const SIN_DATOS_DE_SUCURSAL: Record<string, string> = {
     'GET /catalogos/:nombre': 'tablas de SIFEN',
     'GET /plantillas': 'las plantillas de factura son de la empresa',
     'GET /configuracion/kude/logo': 'el logo es de la empresa',
-    'GET /sistema/salud': 'el certificado, la base y la cola son de la empresa',
+    'GET /sistema/salud': 'el certificado, la base y la cola son de la empresa; los documentos que cuenta, I-SUC-58',
     'GET /sifen/semaforo': 'el estado del servicio de la DNIT',
     'POST /sifen/consulta-ruc': 'pregunta a la DNIT por un contribuyente',
     'POST /sifen/consulta-cdc': 'pregunta a la DNIT por un CDC',
@@ -159,6 +164,9 @@ async function foto(): Promise<Record<string, unknown>> {
     return r
 }
 
+/** Más movimiento en Centro: un usuario, un ingreso, una venta cuya factura queda en error y un retiro. */
+let seguirEnCentro: () => Promise<void>
+
 const PRECIO = 1100
 const unico = randomBytes(3).toString('hex')
 
@@ -229,6 +237,15 @@ async function cargarCentro(): Promise<void> {
     assert.equal(estado, 'aprobado')
     const [{ id: numeracionId }] = await consultar<{ id: number }>('SELECT id FROM sifen.numeraciones WHERE establecimiento = $1 AND tipo_documento = 1 ORDER BY id LIMIT 1', [centro.establecimiento])
     const [{ ultimo }] = await consultar<{ ultimo: number }>('SELECT coalesce(max(id), 0)::int AS ultimo FROM pos.movimientos_caja WHERE arqueo_id = $1', [arqueoAbierto])
+    const emitidos = await consultar<{ numero: string }>('SELECT numero_completo AS numero FROM sifen.documentos WHERE establecimiento = $1', [centro.establecimiento])
+    facturasDeCentro = new Set(emitidos.map((d) => d.numero))
+
+    seguirEnCentro = async () => {
+        await cuenta(`centro_nueva_${unico}`, `${MARCA} auxiliar`)
+        await ingresarMercaderia({ ...ingreso, idempotencia: randomUUID(), comprobante: `G-${randomInt(100_000, 999_999)}`, confirmar: ['lote_por_vencer'] }, s)
+        await consultar("UPDATE sifen.documentos SET estado = 'error' WHERE id = $1", [(await vender(true)).documentoId])
+        await anotarManual(cajaAbierta, { idempotencia: randomUUID(), tipo: 'retiro', monto: 500, motivo: `${MARCA} otra vez al banco` }, s)
+    }
 
     // Los pedidos valen: si la sucursal no se mirara, harían lo que dicen.
     const motivo = 'Desde otra sucursal'
@@ -403,6 +420,27 @@ test('I-SUC-49: quien ve todas mira lo de Centro, y no cambia nada', async () =>
     assert.deepEqual(await foto(), antes)
     // Las cuentas de usuario son de la empresa.
     for (const c of deTipo('cuenta')) assert.equal((await pedir(veTodas, c, norte.id)).estado, 200, c.clave)
+})
+
+test('I-SUC-59: lo que pasa en Centro no le cambia nada, ni un número, a quien trabaja en Norte', async () => {
+    const sueltas = ['auth/listarRolesRuta', 'pos/obtenerAjustes', 'comprobantes/obtener', ...Object.keys(SIN_DATOS_DE_SUCURSAL).filter((r) => r.startsWith('GET '))]
+    // Exportar el libro deja su propio renglón en la bitácora; dice lo mismo que farmacia/libro.
+    const pedidos = [...deTipo('lista').filter((c) => c.cuerpo === undefined && c.clave !== 'farmacia/exportar'), ...sueltas.map((clave): Caso => ({ clave, tipo: 'lista' }))]
+    const contestar = async (token: string, todas: boolean) => {
+        const r: Record<string, string> = {}
+        for (const c of pedidos) {
+            const { estado, texto } = await pedir(token, c, norte.id, todas && c.filtro ? con(c, c.filtro === 'sucursal' ? 'todas' : 'todos') : undefined)
+            // Lo que cambia solo entre dos pedidos iguales: cuándo vence la sesión, cuánto tardó la base y a qué hora se verificó el libro.
+            r[c.clave] = `${estado} ${texto.replace(/"(\w*[eE]xpiraEn|latenciaMs|verificadoEn)":[^,}]*/g, '"$1"')}`
+        }
+        return r
+    }
+    const [suyas, todas] = [await contestar(deNorte, false), await contestar(veTodas, true)]
+    await seguirEnCentro()
+    assert.deepEqual(await contestar(deNorte, false), suyas)
+    // El control: a quien ve todas sí le cambian. Si no, arriba se compararía algo que no se mueve.
+    const despues = await contestar(veTodas, true)
+    for (const c of ['auth/listarRolesRuta', 'farmacia/alertas', 'inventario/movimientos', 'ventas/listar', 'GET /documentos/resumen', 'GET /sistema/salud']) assert.notEqual(despues[c], todas[c], c)
 })
 
 test('I-SUC-50: cada ruta tiene su caso, o dice por qué no hace falta', () => {

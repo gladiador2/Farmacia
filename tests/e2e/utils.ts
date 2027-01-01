@@ -2,7 +2,7 @@
 // (artículos propios de cada prueba y «viajar en el tiempo», SPEC 10.1 «Reloj») y pasos comunes de la venta.
 import { readFileSync } from 'node:fs'
 import { test as base, expect, request } from '@playwright/test'
-import type { APIRequestContext, Browser, BrowserContext, Locator, Page, TestInfo } from '@playwright/test'
+import type { APIRequestContext, Browser, BrowserContext, Locator, Page, Request, TestInfo } from '@playwright/test'
 import pg from 'pg'
 import type { ClaveE2E, RolE2E, UsuarioE2E } from './preparar-base.ts'
 
@@ -77,8 +77,31 @@ export async function entrar(page: Page, clave: ClaveE2E): Promise<UsuarioE2E> {
     return u
 }
 
+/**
+ * Espera a que la pantalla no tenga nada en camino: ningún pedido por volver ni uno nuevo en medio segundo (lo que se busca sale un
+ * instante después de escribirlo). Va antes de cambiarle algo por detrás: así el primero que se lo encuentra es lo que hace la prueba.
+ */
+export async function sinPedidos(page: Page): Promise<void> {
+    const enCamino = new Set<Request>()
+    let nuevos = 0
+    const sale = (r: Request) => {
+        if (!r.url().includes('/api/')) return
+        enCamino.add(r)
+        nuevos++
+    }
+    const vuelve = (r: Request) => void enCamino.delete(r)
+    page.on('request', sale).on('requestfinished', vuelve).on('requestfailed', vuelve)
+    await expect.poll(async () => {
+        nuevos = 0
+        await page.waitForTimeout(500)
+        return nuevos + enCamino.size
+    }, { message: 'la pantalla no deja de pedir cosas' }).toBe(0)
+    page.off('request', sale).off('requestfinished', vuelve).off('requestfailed', vuelve)
+}
+
 /** Viaja en el tiempo: la última sesión del usuario nació hace un día (venció la absoluta y la de inactividad). */
-export async function vencerSesion(u: UsuarioE2E): Promise<void> {
+export async function vencerSesion(page: Page, u: UsuarioE2E): Promise<void> {
+    await sinPedidos(page)
     const cambiadas = await consultarBase(
         `UPDATE pos.sesiones s
          SET creada_en = s.creada_en - interval '1 day', expira_en = s.expira_en - interval '1 day',
